@@ -148,15 +148,28 @@ aggiornato `members`, fatto. Nessun'altra crate lo nomina, quindi non resta codi
   lento, la prima cosa da togliere è `cargo test` dall'**hook** (resta in CI) — mai da entrambi:
   toglierlo da tutti e due è come non averlo.
 
-### Decisioni aperte (da chiudere con Stefano)
+### D12 — Input numerico: solo valori finiti
+Deciso da Stefano il 1/12/2026. Un token è un numero valido solo se `f64::from_str` lo accetta **e**
+il valore è **finito**: quindi `inf`, `-inf`, `nan`, `infinity` e `1e999` (che satura a `inf`) danno
+`RpnError::BadNumber`. Motivo: un `1e999` che diventa `inf` in silenzio è una trappola, e un `nan`
+che entra nello stack semina risultati invalidi senza dirlo.
+Il motore potrà comunque **produrre** valori non finiti (le funzioni scientifiche della fase 6): la
+regola vale sui **token in ingresso**, non sul risultato delle operazioni — non aggiungere controlli
+sul risultato.
+Riga da toccare: `eval_line` in `crates/rpn-core/src/engine.rs`.
+**Come tornare indietro:** si eliminano il controllo `is_finite()` e il test
+`test_non_finite_tokens_are_rejected`, e si aggiorna il commento. Trappola da ricordare: `f64::from_str`
+accetta anche `"infinity"`, `"INF"`, `"+inf"` e satura gli esponenti enormi, quindi la verifica va fatta
+**sul valore**, mai sul testo del token.
 
-1. **Token `inf`, `nan`, `1e999`**: oggi `rpn -e inf` stampa `inf`, `nan` stampa `NaN` e `1e999`
-   satura a `inf`, perché `f64::from_str` li accetta (verificato a mano il 1/12/2026). Da decidere se
-   rifiutarli come `BadNumber` (calcolatrice di soli valori finiti) o accettarli come adesso — un NaN
-   che propaga può essere una feature. **Non l'ho cambiato**: il comportamento attuale è quello osservato.
-2. **Espressione valida che lascia lo stack vuoto**: `rpn -e "3 drop"` esce con `0` e non stampa
-   **niente** su stdout. Da decidere se è la risposta giusta (silenzio = stack vuoto) o se in one-shot
-   serva un segnale esplicito, per non lasciare uno script a interpretare un output vuoto.
+### D13 — One-shot con lo stack vuoto: silenzio, uscita 0
+Deciso da Stefano il 1/12/2026. `rpn -e "3 drop"` esce con `0` e **non stampa nulla** su stdout: il
+silenzio significa "lo stack è vuoto". Quando servisse vederlo, lo dirà `--stack` in REPL (`[]`).
+Nessuna modifica al codice: il comportamento di oggi diventa quello voluto e va **bloccato con un
+test**, per non cambiarlo per sbaglio.
+**Come tornare indietro:** il punto è il ramo `Ok(_)` di `crates/rpn-cli/src/main.rs` quando
+`engine.top()` è `None` — lì sta un marcatore su stderr, oppure un codice di uscita dedicato; insieme
+va aggiornato il test `test_empty_stack_output`.
 
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
@@ -279,7 +292,7 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 |---|---|---|
 | **1** | progetto, repo git + GitHub, toolchain Rust, design, workspace a crate | `cargo build` verde *(fatto)* |
 | **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | **fatto**: 27 test verdi, `clippy -D warnings` pulito, demo `7` e `14` |
-| **3** | REPL: errori non fatali, `--stack`, `?`, `q` | sessione REPL registrata + test su stdin |
+| **3** | REPL (errori non fatali, `--stack`, `?`, `q`, prompt solo se stdin è un terminale) + **D12** (solo valori finiti) | `scripts/check.sh` verde, test su stdin, `rpn -e inf` → `BadNumber` |
 | **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
 | **5** | UI completa su macOS (menu, scorciatoie, dark mode, undo) | percorso registrato a mano + casi limite del motore |
 | **6** | funzioni scientifiche, registri/memoria, undo nel motore | brief separati, test propri + verifica dei casi limite |
