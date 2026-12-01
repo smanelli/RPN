@@ -1,0 +1,5 @@
+[toolchain]
+# Pinna la toolchain: locale e CI compilano con lo stesso compilatore e gli stessi componenti.
+channel = "stable"
+components = ["clippy", "rustfmt"]
+profile = "default"

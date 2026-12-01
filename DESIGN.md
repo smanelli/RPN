@@ -124,6 +124,30 @@ conoscere per sbaglio un pulsante. `[workspace] members` elenca i membri uno per
 **Come tornare indietro:** un frontend che invecchia si elimina — via `crates/rpn-ui-macos`,
 aggiornato `members`, fatto. Nessun'altra crate lo nomina, quindi non resta codice morto.
 
+### D11 — Verifica automatica: uno script, un hook, una pipeline
+
+- **Un solo punto d'ingresso**: `scripts/check.sh` = `cargo fmt --all -- --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test --workspace`. Lo chiamano l'hook git, la CI
+  e la tua mano: "verde" ha **una definizione sola**, quindi la pipeline non può divergere dalla
+  macchina (una suite che passa in locale e fallisce in CI è quasi sempre questo: due definizioni).
+- **A ogni commit**: `.githooks/pre-commit`, **versionato** (`.git/hooks` non lo è) e agganciato con
+  `bash scripts/install-hooks.sh`, che imposta `git config core.hooksPath .githooks`. Con l'hook
+  attivo un test rosso non entra in un commit. Eccezione esplicita: `git commit --no-verify`, da
+  usare dichiarando il motivo nel messaggio.
+- **A ogni push e ogni pull request**: `.github/workflows/ci.yml`, matrice `ubuntu-latest` +
+  `macos-latest` (macOS serve da quando entra `rpn-ui-macos`, fase 4), più un job `release` sui tag
+  `v*` che costruisce il binario, esegue `rpn -e "3 4 +"` e archivia l'artifact.
+- **Toolchain**: `rust-toolchain.toml` pinna `stable` con `clippy` e `rustfmt`, così locale e CI
+  usano lo stesso compilatore invece di due `stable` diversi a distanza di mesi.
+- **Perché non "a ogni `cargo build`"**: Rust non ha un hook pre-build, e mettere i test in
+  `build.rs` significherebbe eseguire i test *dentro* la compilazione dei test (ricorsione) e
+  rallentare ogni build. I punti dove i test si possono davvero imporre sono **commit** e
+  **push/PR**: sono quelli dove li ho messi.
+- **Come tornare indietro:** hook fuori: `git config --unset core.hooksPath` (i file restano
+  versionati ma inerti). CI fuori: cancellare `.github/workflows/ci.yml`. Se lo script diventasse
+  lento, la prima cosa da togliere è `cargo test` dall'**hook** (resta in CI) — mai da entrambi:
+  toglierlo da tutti e due è come non averlo.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
@@ -236,7 +260,8 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 - **integrazione** (`tests/cli.rs`, `std::process::Command` sul binario): tabella
   `(argomenti, stdout atteso, codice di uscita)` che copre one-shot, `-e`, errore su stderr,
   uso errato, REPL alimentato da stdin.
-- Comando unico: `cargo test`. Più `cargo clippy -- -D warnings`.
+- Comando unico: `bash scripts/check.sh` (fmt + clippy + test). Lo stesso comando gira nell'hook
+  pre-commit e nella CI — vedi D11.
 
 ## 8. Fasi
 

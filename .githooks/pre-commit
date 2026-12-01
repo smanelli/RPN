@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Hook versionato: gira a ogni commit e blocca il commit se fmt, clippy o i test falliscono.
+#
+# Installazione (una volta per clone):   bash scripts/install-hooks.sh
+# Saltarlo una volta sola:               git commit --no-verify      (scrivi il motivo nel messaggio)
+# Toglierlo:                             git config --unset core.hooksPath
+#
+# Non copiare questo file in .git/hooks: .git/hooks non è versionato, questo sì.
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "pre-commit: cargo non è nel PATH — sorgente ~/.cargo/env o salta con --no-verify" >&2
+  exit 1
+fi
+
+exec bash "$root/scripts/check.sh"

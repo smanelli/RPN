@@ -19,10 +19,13 @@ La UI dipende dal motore, mai il contrario: cambiare interfaccia significa aggiu
 ## Build e test
 
 ```bash
+bash scripts/check.sh     # fmt + clippy + test: la stessa cosa che girano l'hook e la CI
 cargo build --release     # binario in target/release/rpn
-cargo test                # test unitari + di integrazione
-cargo clippy -- -D warnings
+cargo test --workspace    # solo i test
 ```
+
+`bash scripts/install-hooks.sh` (una volta per clone) fa girare `check.sh` **a ogni commit**;
+la pipeline GitHub Actions lo fa girare a ogni push e pull request (vedi `.github/workflows/ci.yml`).
 
 Toolchain: Rust stable (installato via rustup, `~/.cargo/env` è in `~/.zshrc`).
 
