@@ -1,0 +1,125 @@
+//! Operazioni supportate dal motore RPN.
+//!
+//! Vedi DESIGN.md, §4 e decisione D4.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Dup,
+    Swap,
+    Drop,
+}
+
+impl Op {
+    /// Quanti operandi consuma dallo stack.
+    #[must_use]
+    pub fn arity(self) -> usize {
+        match self {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap => 2,
+            Op::Dup | Op::Drop => 1,
+        }
+    }
+
+    /// `"+" -> Add`, `"DUP" -> Dup` (case-insensitive), `"pi" -> None` finché non esiste.
+    #[must_use]
+    pub fn from_token(token: &str) -> Option<Op> {
+        match token {
+            "+" => Some(Op::Add),
+            "-" => Some(Op::Sub),
+            "*" => Some(Op::Mul),
+            "/" => Some(Op::Div),
+            t if t.eq_ignore_ascii_case("dup") => Some(Op::Dup),
+            t if t.eq_ignore_ascii_case("swap") => Some(Op::Swap),
+            t if t.eq_ignore_ascii_case("drop") => Some(Op::Drop),
+            _ => None,
+        }
+    }
+
+    /// Simbolo canonico per i messaggi d'errore: `"+"`, `"dup"`, …
+    #[must_use]
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Op::Add => "+",
+            Op::Sub => "-",
+            Op::Mul => "*",
+            Op::Div => "/",
+            Op::Dup => "dup",
+            Op::Swap => "swap",
+            Op::Drop => "drop",
+        }
+    }
+}
+
+impl std::fmt::Display for Op {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.symbol())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_arity() {
+        assert_eq!(Op::Add.arity(), 2);
+        assert_eq!(Op::Sub.arity(), 2);
+        assert_eq!(Op::Mul.arity(), 2);
+        assert_eq!(Op::Div.arity(), 2);
+        assert_eq!(Op::Swap.arity(), 2);
+        assert_eq!(Op::Dup.arity(), 1);
+        assert_eq!(Op::Drop.arity(), 1);
+    }
+
+    #[test]
+    fn test_from_token_symbols() {
+        assert_eq!(Op::from_token("+"), Some(Op::Add));
+        assert_eq!(Op::from_token("-"), Some(Op::Sub));
+        assert_eq!(Op::from_token("*"), Some(Op::Mul));
+        assert_eq!(Op::from_token("/"), Some(Op::Div));
+    }
+
+    #[test]
+    fn test_from_token_case_insensitivity() {
+        assert_eq!(Op::from_token("dup"), Some(Op::Dup));
+        assert_eq!(Op::from_token("DUP"), Some(Op::Dup));
+        assert_eq!(Op::from_token("Dup"), Some(Op::Dup));
+
+        assert_eq!(Op::from_token("swap"), Some(Op::Swap));
+        assert_eq!(Op::from_token("SWAP"), Some(Op::Swap));
+        assert_eq!(Op::from_token("sWaP"), Some(Op::Swap));
+
+        assert_eq!(Op::from_token("drop"), Some(Op::Drop));
+        assert_eq!(Op::from_token("DROP"), Some(Op::Drop));
+        assert_eq!(Op::from_token("dRoP"), Some(Op::Drop));
+    }
+
+    #[test]
+    fn test_from_token_invalid() {
+        assert_eq!(Op::from_token("pi"), None);
+        assert_eq!(Op::from_token("foo"), None);
+        assert_eq!(Op::from_token("123"), None);
+        assert_eq!(Op::from_token("++"), None);
+        assert_eq!(Op::from_token(""), None);
+    }
+
+    #[test]
+    fn test_symbol() {
+        assert_eq!(Op::Add.symbol(), "+");
+        assert_eq!(Op::Sub.symbol(), "-");
+        assert_eq!(Op::Mul.symbol(), "*");
+        assert_eq!(Op::Div.symbol(), "/");
+        assert_eq!(Op::Dup.symbol(), "dup");
+        assert_eq!(Op::Swap.symbol(), "swap");
+        assert_eq!(Op::Drop.symbol(), "drop");
+    }
+
+    #[test]
+    fn test_display() {
+        assert_eq!(format!("{}", Op::Add), "+");
+        assert_eq!(format!("{}", Op::Dup), "dup");
+    }
+}

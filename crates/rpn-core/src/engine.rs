@@ -1,0 +1,505 @@
+//! Motore di calcolo RPN.
+//!
+//! Vedi DESIGN.md, §4 e decisioni D4, D5.
+
+use crate::Num;
+use crate::error::RpnError;
+use crate::op::Op;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// Il token era un numero: è stato impilato.
+    Pushed(Num),
+    /// Un'operazione è stata eseguita; `top` è la nuova cima (`None` se lo stack è vuoto, es. dopo `drop`).
+    Applied { op: Op, top: Option<Num> },
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Engine {
+    stack: Vec<Num>,
+}
+
+impl Engine {
+    #[must_use]
+    pub fn new() -> Self {
+        Self { stack: Vec::new() }
+    }
+
+    /// Vista sullo stack, dal basso alla cima.
+    #[must_use]
+    pub fn stack(&self) -> &[Num] {
+        &self.stack
+    }
+
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.stack.len()
+    }
+
+    #[must_use]
+    pub fn top(&self) -> Option<Num> {
+        self.stack.last().copied()
+    }
+
+    pub fn push(&mut self, value: Num) {
+        self.stack.push(value);
+    }
+
+    pub fn clear(&mut self) {
+        self.stack.clear();
+    }
+
+    /// Applica una sola operazione, mutando lo stack.
+    pub fn apply(&mut self, op: Op) -> Result<Outcome, RpnError> {
+        let needed = op.arity();
+        let found = self.stack.len();
+        if found < needed {
+            return Err(RpnError::StackUnderflow { op, needed, found });
+        }
+
+        match op {
+            Op::Add => {
+                let b = self.stack.pop().expect("stack has enough elements");
+                let a = self.stack.pop().expect("stack has enough elements");
+                let res = a + b;
+                self.stack.push(res);
+                Ok(Outcome::Applied { op, top: Some(res) })
+            }
+            Op::Sub => {
+                let b = self.stack.pop().expect("stack has enough elements");
+                let a = self.stack.pop().expect("stack has enough elements");
+                let res = a - b;
+                self.stack.push(res);
+                Ok(Outcome::Applied { op, top: Some(res) })
+            }
+            Op::Mul => {
+                let b = self.stack.pop().expect("stack has enough elements");
+                let a = self.stack.pop().expect("stack has enough elements");
+                let res = a * b;
+                self.stack.push(res);
+                Ok(Outcome::Applied { op, top: Some(res) })
+            }
+            Op::Div => {
+                let b = self.stack[found - 1];
+                if b == 0.0 {
+                    return Err(RpnError::DivisionByZero);
+                }
+                self.stack.pop();
+                let a = self.stack.pop().expect("stack has enough elements");
+                let res = a / b;
+                self.stack.push(res);
+                Ok(Outcome::Applied { op, top: Some(res) })
+            }
+            Op::Dup => {
+                let val = self.stack[found - 1];
+                self.stack.push(val);
+                Ok(Outcome::Applied { op, top: Some(val) })
+            }
+            Op::Swap => {
+                self.stack.swap(found - 1, found - 2);
+                let top = self.stack.last().copied();
+                Ok(Outcome::Applied { op, top })
+            }
+            Op::Drop => {
+                self.stack.pop();
+                let top = self.stack.last().copied();
+                Ok(Outcome::Applied { op, top })
+            }
+        }
+    }
+
+    /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità.
+    /// Ogni `Outcome` corrisponde a un token riuscito: è la granularità su cui si
+    /// costruiranno storia e undo in fase 4, senza cambiare questa firma.
+    pub fn eval_line(&mut self, line: &str) -> Result<Vec<Outcome>, RpnError> {
+        let mut working = self.clone();
+        let mut outcomes = Vec::new();
+
+        for token in line.split_whitespace() {
+            if let Some(op) = Op::from_token(token) {
+                let outcome = working.apply(op)?;
+                outcomes.push(outcome);
+            } else if let Ok(val) = token.parse::<Num>() {
+                working.push(val);
+                outcomes.push(Outcome::Pushed(val));
+            } else if looks_like_number(token) {
+                return Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                });
+            } else {
+                return Err(RpnError::UnknownToken {
+                    token: token.to_string(),
+                });
+            }
+        }
+
+        *self = working;
+        Ok(outcomes)
+    }
+}
+
+fn looks_like_number(token: &str) -> bool {
+    let s = token.strip_prefix(['+', '-']).unwrap_or(token);
+    if s.is_empty() {
+        return false;
+    }
+    if s.starts_with(|c: char| c.is_ascii_digit()) {
+        return true;
+    }
+    if (s.starts_with('.') || s.starts_with(',')) && s.chars().any(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_engine_basic_lifecycle() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.depth(), 0);
+        assert_eq!(engine.top(), None);
+        assert_eq!(engine.stack(), &[]);
+
+        engine.push(42.0);
+        assert_eq!(engine.depth(), 1);
+        assert_eq!(engine.top(), Some(42.0));
+        assert_eq!(engine.stack(), &[42.0]);
+
+        engine.clear();
+        assert_eq!(engine.depth(), 0);
+        assert_eq!(engine.top(), None);
+        assert_eq!(engine.stack(), &[]);
+    }
+
+    #[test]
+    fn test_arithmetic_operations() {
+        let mut engine = Engine::new();
+        let outcomes = engine.eval_line("3 4 +").expect("3 4 + should succeed");
+        assert_eq!(engine.stack(), &[7.0]);
+        assert_eq!(engine.top(), Some(7.0));
+        assert_eq!(
+            outcomes,
+            vec![
+                Outcome::Pushed(3.0),
+                Outcome::Pushed(4.0),
+                Outcome::Applied {
+                    op: Op::Add,
+                    top: Some(7.0)
+                }
+            ]
+        );
+
+        engine.eval_line("2 -").expect("7 - 2 = 5");
+        assert_eq!(engine.stack(), &[5.0]);
+
+        engine.eval_line("3 *").expect("5 * 3 = 15");
+        assert_eq!(engine.stack(), &[15.0]);
+
+        engine.eval_line("6 /").expect("15 / 6 = 2.5");
+        assert_eq!(engine.stack(), &[2.5]);
+    }
+
+    #[test]
+    fn test_float_precision_d7() {
+        let mut engine = Engine::new();
+        engine
+            .eval_line("0.1 0.2 +")
+            .expect("0.1 0.2 + should succeed");
+        assert_eq!(engine.top(), Some(0.1 + 0.2));
+        assert_eq!(format!("{}", engine.top().unwrap()), "0.30000000000000004");
+    }
+
+    #[test]
+    fn test_number_parsing_formats() {
+        let mut engine = Engine::new();
+        engine
+            .eval_line("-0.5 1e3 .5")
+            .expect("valid number formats");
+        assert_eq!(engine.stack(), &[-0.5, 1000.0, 0.5]);
+    }
+
+    #[test]
+    fn test_stack_operations() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 20").expect("push 10 20");
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+
+        let out_dup = engine.apply(Op::Dup).expect("dup");
+        assert_eq!(
+            out_dup,
+            Outcome::Applied {
+                op: Op::Dup,
+                top: Some(20.0)
+            }
+        );
+        assert_eq!(engine.stack(), &[10.0, 20.0, 20.0]);
+
+        let out_drop = engine.apply(Op::Drop).expect("drop");
+        assert_eq!(
+            out_drop,
+            Outcome::Applied {
+                op: Op::Drop,
+                top: Some(20.0)
+            }
+        );
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+
+        let out_swap = engine.apply(Op::Swap).expect("swap");
+        assert_eq!(
+            out_swap,
+            Outcome::Applied {
+                op: Op::Swap,
+                top: Some(10.0)
+            }
+        );
+        assert_eq!(engine.stack(), &[20.0, 10.0]);
+
+        // Drop down to empty
+        engine.apply(Op::Drop).expect("drop 10");
+        let out_last_drop = engine.apply(Op::Drop).expect("drop 20");
+        assert_eq!(
+            out_last_drop,
+            Outcome::Applied {
+                op: Op::Drop,
+                top: None
+            }
+        );
+        assert_eq!(engine.stack(), &[]);
+    }
+
+    #[test]
+    fn test_underflow_all_ops() {
+        let mut engine = Engine::new();
+        // Empty stack: binary ops need 2, found 0
+        assert_eq!(
+            engine.apply(Op::Add),
+            Err(RpnError::StackUnderflow {
+                op: Op::Add,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Sub),
+            Err(RpnError::StackUnderflow {
+                op: Op::Sub,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Mul),
+            Err(RpnError::StackUnderflow {
+                op: Op::Mul,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Div),
+            Err(RpnError::StackUnderflow {
+                op: Op::Div,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Swap),
+            Err(RpnError::StackUnderflow {
+                op: Op::Swap,
+                needed: 2,
+                found: 0
+            })
+        );
+        // Empty stack: unary ops need 1, found 0
+        assert_eq!(
+            engine.apply(Op::Dup),
+            Err(RpnError::StackUnderflow {
+                op: Op::Dup,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Drop),
+            Err(RpnError::StackUnderflow {
+                op: Op::Drop,
+                needed: 1,
+                found: 0
+            })
+        );
+
+        // 1 element: binary ops need 2, found 1
+        engine.push(99.0);
+        assert_eq!(
+            engine.apply(Op::Add),
+            Err(RpnError::StackUnderflow {
+                op: Op::Add,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Sub),
+            Err(RpnError::StackUnderflow {
+                op: Op::Sub,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Mul),
+            Err(RpnError::StackUnderflow {
+                op: Op::Mul,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Div),
+            Err(RpnError::StackUnderflow {
+                op: Op::Div,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Swap),
+            Err(RpnError::StackUnderflow {
+                op: Op::Swap,
+                needed: 2,
+                found: 1
+            })
+        );
+    }
+
+    #[test]
+    fn test_division_by_zero() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.eval_line("4 0 /"), Err(RpnError::DivisionByZero));
+
+        // 0.0 / 0.0 must be DivisionByZero, not NaN
+        let mut engine_zero = Engine::new();
+        assert_eq!(
+            engine_zero.eval_line("0 0 /"),
+            Err(RpnError::DivisionByZero)
+        );
+
+        // Negative zero
+        let mut engine_neg_zero = Engine::new();
+        assert_eq!(
+            engine_neg_zero.eval_line("5 -0.0 /"),
+            Err(RpnError::DivisionByZero)
+        );
+    }
+
+    #[test]
+    fn test_bad_number_vs_unknown_token() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.eval_line("1,5"),
+            Err(RpnError::BadNumber {
+                token: "1,5".to_string()
+            })
+        );
+        assert_eq!(
+            engine.eval_line("3..2"),
+            Err(RpnError::BadNumber {
+                token: "3..2".to_string()
+            })
+        );
+        assert_eq!(
+            engine.eval_line(",5"),
+            Err(RpnError::BadNumber {
+                token: ",5".to_string()
+            })
+        );
+
+        assert_eq!(
+            engine.eval_line("foo"),
+            Err(RpnError::UnknownToken {
+                token: "foo".to_string()
+            })
+        );
+        assert_eq!(
+            engine.eval_line("pi"),
+            Err(RpnError::UnknownToken {
+                token: "pi".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn test_eval_line_is_transactional() {
+        let mut engine = Engine::new();
+        engine.push(10.0);
+        engine.push(20.0);
+
+        // Failing due to unknown token mid-line
+        let res1 = engine.eval_line("3 4 foo 5 +");
+        assert_eq!(
+            res1,
+            Err(RpnError::UnknownToken {
+                token: "foo".to_string()
+            })
+        );
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+
+        // Failing due to bad number mid-line
+        let res2 = engine.eval_line("3 4 1,5 +");
+        assert_eq!(
+            res2,
+            Err(RpnError::BadNumber {
+                token: "1,5".to_string()
+            })
+        );
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+
+        // Failing due to division by zero mid-line
+        let res3 = engine.eval_line("100 0 /");
+        assert_eq!(res3, Err(RpnError::DivisionByZero));
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+
+        // Failing due to stack underflow mid-line
+        let res4 = engine.eval_line("+ + +");
+        assert_eq!(
+            res4,
+            Err(RpnError::StackUnderflow {
+                op: Op::Add,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+    }
+
+    #[test]
+    fn test_empty_and_whitespace_line() {
+        let mut engine = Engine::new();
+        engine.push(7.0);
+
+        let res_empty = engine.eval_line("").expect("empty line is ok");
+        assert_eq!(res_empty, vec![]);
+        assert_eq!(engine.stack(), &[7.0]);
+
+        let res_spaces = engine.eval_line("   \t  \n  ").expect("whitespace is ok");
+        assert_eq!(res_spaces, vec![]);
+        assert_eq!(engine.stack(), &[7.0]);
+    }
+
+    #[test]
+    fn test_case_insensitive_eval_line() {
+        let mut engine = Engine::new();
+        engine.eval_line("5 DUP *").expect("case-insensitive DUP");
+        assert_eq!(engine.top(), Some(25.0));
+
+        engine.eval_line("10 SWAP").expect("swap");
+        assert_eq!(engine.stack(), &[10.0, 25.0]);
+
+        engine.eval_line("DROP").expect("drop");
+        assert_eq!(engine.stack(), &[10.0]);
+    }
+}

@@ -1,9 +1,14 @@
-//! Motore della calcolatrice RPN.
+//! Motore della calcolatrice RPN: stack, operazioni, errori. Non conosce né CLI né UI.
 //!
-//! Fase 1: scheletro. L'API pubblica proposta in `DESIGN.md` viene implementata in fase 2.
+//! Vedi DESIGN.md, §4.
 
-/// Tipo dei numeri sullo stack.
-///
-/// Unico punto di cambio se un giorno si vuole precisione decimale (`rust_decimal`)
-/// o interi a precisione arbitraria (`num-bigint`): vedi DESIGN.md, decisione D2.
+pub mod engine;
+pub mod error;
+pub mod op;
+
+pub use engine::{Engine, Outcome};
+pub use error::RpnError;
+pub use op::Op;
+
+/// Tipo dei numeri sullo stack. Vedi D2.
 pub type Num = f64;

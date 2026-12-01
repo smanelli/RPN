@@ -148,6 +148,16 @@ aggiornato `members`, fatto. Nessun'altra crate lo nomina, quindi non resta codi
   lento, la prima cosa da togliere è `cargo test` dall'**hook** (resta in CI) — mai da entrambi:
   toglierlo da tutti e due è come non averlo.
 
+### Decisioni aperte (da chiudere con Stefano)
+
+1. **Token `inf`, `nan`, `1e999`**: oggi `rpn -e inf` stampa `inf`, `nan` stampa `NaN` e `1e999`
+   satura a `inf`, perché `f64::from_str` li accetta (verificato a mano il 1/12/2026). Da decidere se
+   rifiutarli come `BadNumber` (calcolatrice di soli valori finiti) o accettarli come adesso — un NaN
+   che propaga può essere una feature. **Non l'ho cambiato**: il comportamento attuale è quello osservato.
+2. **Espressione valida che lascia lo stack vuoto**: `rpn -e "3 drop"` esce con `0` e non stampa
+   **niente** su stdout. Da decidere se è la risposta giusta (silenzio = stack vuoto) o se in one-shot
+   serva un segnale esplicito, per non lasciare uno script a interpretare un output vuoto.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
@@ -268,7 +278,7 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 | Fase | Contenuto | Verifica |
 |---|---|---|
 | **1** | progetto, repo git + GitHub, toolchain Rust, design, workspace a crate | `cargo build` verde *(fatto)* |
-| **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | `cargo test` verde, `clippy -D warnings` pulito, demo `rpn 3 4 + -> 7` |
+| **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | **fatto**: 27 test verdi, `clippy -D warnings` pulito, demo `7` e `14` |
 | **3** | REPL: errori non fatali, `--stack`, `?`, `q` | sessione REPL registrata + test su stdin |
 | **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
 | **5** | UI completa su macOS (menu, scorciatoie, dark mode, undo) | percorso registrato a mano + casi limite del motore |
