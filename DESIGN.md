@@ -26,8 +26,8 @@ Dentro:
 - errori tipizzati e non fatali (stack sotto il minimo, divisione per zero, token invalido);
 - suite di test unitari + integrazione end-to-end, senza dipendenze esterne.
 
-Fuori (fasi successive, 4+): funzioni scientifiche, registri/memoria, storia e undo,
-precisione decimale, GUI o web.
+Fuori dall'MVP, ma **in programma**: la UI nativa (fasi 4–5, vedi §9), le funzioni scientifiche,
+i registri/memoria, storia e undo, la precisione decimale.
 
 ## 3. Decisioni
 
@@ -87,7 +87,44 @@ Nessun crate nell'MVP, nemmeno per i test: l'integrazione end-to-end lancia il b
 `std::process::Command`. Una dipendenza si aggiunge solo quando toglie più codice di quanto
 ne porti, e va motivata nel commit.
 
-## 4. API proposta (fase 2)
+### D9 — UI nativa: Rust con i widget di sistema, in una crate separata
+Scelta di Stefano (1/12/2026) fra tre strade poste sul tavolo (widget di sistema in Rust / shell
+SwiftUI + FFI / un solo frontend Tauri 2). Vince la prima: **`objc2-app-kit`**, quindi i controlli
+sono quelli di AppKit (`NSButton`, `NSTextField`, `NSMenu`, …) e il look & feel è quello del Mac
+per costruzione, non per imitazione. Su Windows e Linux la stessa forma con `windows-rs` e
+`gtk4-rs`.
+
+Il vincolo che accompagna la scelta, dettato da Stefano: **il codice di UI deve restare separato
+dal resto**, perché la scelta non è definitiva («proviamo ma non sono convintissimo»). Quindi la UI
+vive in una crate a sé che dipende dal motore, mai il contrario: sostituirla (SwiftUI, Tauri, web)
+significa aggiungere una crate `rpn-ui-*` e togliere la precedente.
+
+Perché no: `egui`/`iced`/`slint` disegnano i widget da sé, quindi sono identici su ogni sistema
+operativo — l'opposto del requisito; `cacao` (l'unico wrapper "comodo" di AppKit in Rust) è fermo
+al 2023 e non va usato. Versioni verificate su crates.io il 1/12/2026: `objc2` 0.6.5,
+`objc2-app-kit` 0.3.2, `gtk4` 0.11.5, `windows` 0.101, `uniffi` 0.33, `tauri` 2.13.
+
+**Come tornare indietro:** è il caso d'uso per cui esiste D10 — la via di ritorno è una nuova
+crate `rpn-ui-*` sopra `rpn-core`. Se un giorno il problema fosse la *resa* e non il linguaggio, la
+seconda candidata è `rpn-ui-macos-swift` (SwiftUI + `uniffi`): Xcode è già installata, ma servono
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` e un secondo build system.
+
+### D10 — Layout: cargo workspace, dipendenze in un verso solo
+```
+crates/rpn-core/      motore: stack, operazioni, errori — zero dipendenze
+crates/rpn-cli/       binario `rpn` — frontend testuale
+crates/rpn-ui-macos/  app macOS con objc2-app-kit — frontend grafico (fase 4)
+```
+
+`rpn-core` non dipende da nessuno; i frontend dipendono da lui. La regola è meccanica e non
+affidata alla disciplina: **Cargo non ammette il verso opposto**, quindi il motore non può
+conoscere per sbaglio un pulsante. `[workspace] members` elenca i membri uno per uno (non
+`crates/*`), così una directory senza `Cargo.toml` non rompe il workspace.
+
+**Come tornare indietro:** un frontend che invecchia si elimina — via `crates/rpn-ui-macos`,
+aggiornato `members`, fatto. Nessun'altra crate lo nomina, quindi non resta codice morto.
+
+## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
 // src/lib.rs
@@ -205,11 +242,36 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 
 | Fase | Contenuto | Verifica |
 |---|---|---|
-| **1** | progetto, repo git, toolchain Rust, questo design | `cargo build` verde *(fatto)* |
-| **2** | `engine`/`op`/`error`, one-shot (`rpn 3 4 +`, `-e`) | `cargo test` verde, `clippy -D warnings` pulito, demo `rpn 3 4 + -> 7` |
-| **3** | REPL con errori non fatali, `--stack`, `?`, `q` | sessione REPL registrata + test su stdin |
-| **4** | scientifica, registri, undo (brief separati) | per estensione: test propri + verifica dei casi limite |
+| **1** | progetto, repo git + GitHub, toolchain Rust, design, workspace a crate | `cargo build` verde *(fatto)* |
+| **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | `cargo test` verde, `clippy -D warnings` pulito, demo `rpn 3 4 + -> 7` |
+| **3** | REPL: errori non fatali, `--stack`, `?`, `q` | sessione REPL registrata + test su stdin |
+| **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
+| **5** | UI completa su macOS (menu, scorciatoie, dark mode, undo) | percorso registrato a mano + casi limite del motore |
+| **6** | funzioni scientifiche, registri/memoria, undo nel motore | brief separati, test propri + verifica dei casi limite |
+| **7** | Windows e Linux (`rpn-ui-windows`, `rpn-ui-linux`) | **non verificabili qui**: servono macchine reali |
 
-Fase 2 e 3 sono scritte da **Gemini CLI locale** (`gemini-3.8-flash`), ognuna seguita dal giro
-di verifica: rileggo il diff, rieseguo io `cargo test` e la demo, e correggo con brief mirati.
+La fase 4 è una **sonda**, non la UI: serve a giudicare la resa di `objc2-app-kit` su una finestra
+sola, *prima* di investire nella UI completa. Se il look & feel non convince, si cambia strada
+(D9) pagando un prototipo, non un mese di lavoro.
+
+Fase 2 e 3 sono scritte da **Gemini CLI locale** (`gemini-3.8-flash`), ognuna seguita dal giro di
+verifica: rileggo il diff, rieseguo io `cargo test` e la demo, e correggo con brief mirati.
 Nessuna fase si considera chiusa sul resoconto del delegato.
+
+## 9. UI nativa (fasi 4–5)
+
+Target: **macOS**. Crate `crates/rpn-ui-macos`, binario `rpn-app`.
+
+- **Widget di sistema**: `NSApplication` + `NSWindow`; il display è un `NSTextField` di sola
+  lettura (monospaziato, allineato a destra); il tastierino è una `NSGridView` di `NSButton`; la
+  barra dei menu è `NSMenu` (`⌘Q`, e `⌘Z` per l'undo quando arriverà).
+- **L'aritmetica resta solo nel motore**: la UI tiene un `rpn_core::Engine` e traduce i click in
+  `Op`/token; nessuna operazione aritmetica nella crate di UI. Un pulsante nuovo si fa aggiungendo
+  un `Op` in `rpn-core` e un `NSButton` che lo invoca.
+- **Solo macOS**: la crate è `#[cfg(target_os = "macos")]`; sugli altri sistemi non entra nei
+  membri del workspace (D10) e il resto continua a compilare.
+- **Avvio**: `cargo run -p rpn-ui-macos`. Il `.app` vero (bundle, icona, `Info.plist`) è un passo a
+  sé della fase 5.
+- **Verifica**: la UI non si testa a unità. Si verifica con uno **screenshot della finestra** (la
+  cattura la fa l'agente pilotando il desktop) più i test del motore, che restano l'unica prova
+  dell'aritmetica: un pulsante che calcola male è un difetto del motore, e lì c'è il test.

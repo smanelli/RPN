@@ -1,0 +1,15 @@
+[package]
+name = "rpn-cli"
+description = "Interfaccia a riga di comando della calcolatrice RPN (frontend testuale del motore)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rpn"
+path = "src/main.rs"
+
+[dependencies]
+rpn-core.workspace = true

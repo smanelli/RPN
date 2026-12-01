@@ -1,18 +1,30 @@
-[package]
-name = "rpn"
+# RPN — workspace.
+#
+# Regola strutturale (vedi DESIGN.md, D9): la dipendenza va in un verso solo.
+#   rpn-core  <- rpn-cli            (il CLI usa il motore)
+#   rpn-core  <- rpn-ui-macos       (la UI usa il motore, fase 4)
+# Mai il contrario: il motore non conosce né CLI né UI. Sostituire la UI
+# significa aggiungere una crate `rpn-ui-*` e cancellarne un'altra, senza
+# toccare rpn-core.
+#
+# I membri sono elencati uno per uno (non `crates/*`) così una directory
+# senza Cargo.toml non rompe il workspace.
+
+[workspace]
+members = ["crates/rpn-core", "crates/rpn-cli"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "Calcolatrice RPN (notazione polacca inversa) da riga di comando"
 license = "MIT"
-publish = false
+authors = ["Stefano Manelli <smanelli@gmail.com>"]
+repository = "https://github.com/smanelli/RPN"
 
-[lib]
-name = "rpn"
-path = "src/lib.rs"
+[workspace.dependencies]
+rpn-core = { path = "crates/rpn-core" }
 
-[[bin]]
-name = "rpn"
-path = "src/main.rs"
-
-[dependencies]
-# MVP: zero dipendenze. Il motore usa solo la std.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
-name = "rpn"
+name = "rpn-cli"
+version = "0.1.0"
+dependencies = [
+ "rpn-core",
+]
+
+[[package]]
+name = "rpn-core"
 version = "0.1.0"
