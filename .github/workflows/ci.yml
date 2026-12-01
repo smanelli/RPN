@@ -2,6 +2,7 @@ name: CI
 
 # A ogni push su main e a ogni pull request. Il job chiama lo stesso script dell'hook locale
 # (scripts/check.sh): una sola definizione di "verde". Vedi DESIGN.md, decisione D11.
+# La build di release sta in release.yml, perché parte solo sui tag.
 on:
   push:
     branches: [main]
@@ -23,24 +24,3 @@ jobs:
         run: rustc --version && cargo --version
       - name: Verifica (fmt, clippy, test)
         run: bash scripts/check.sh
-
-  release:
-    name: build release (${{ matrix.os }})
-    # Solo sui tag v*: costruisce il binario e lo archivia come artifact.
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build
-        run: cargo build --release --workspace
-      - name: Prova a vuoto del binario
-        run: ./target/release/rpn -e "3 4 +" | grep -qx 14
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rpn-${{ matrix.os }}
-          path: target/release/rpn
-          if-no-files-found: error

@@ -1,0 +1,29 @@
+name: Release
+
+# Workflow a sé, non un job dentro ci.yml: un job con `if:` sui tag comparirebbe come "skipped"
+# (col nome non espanso) in OGNI run di push e PR, cioè in ogni check della lista. Sui tag parte
+# solo questo.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: build release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: cargo build --release --workspace
+      - name: Prova a vuoto del binario
+        run: ./target/release/rpn -e "3 4 +" | grep -qx 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpn-${{ matrix.os }}
+          path: target/release/rpn
+          if-no-files-found: error
