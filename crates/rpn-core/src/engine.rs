@@ -1,6 +1,6 @@
 //! Motore di calcolo RPN.
 //!
-//! Vedi DESIGN.md, §4 e decisioni D4, D5.
+//! Vedi DESIGN.md, §4 e decisioni D4, D5, D12.
 
 use crate::Num;
 use crate::error::RpnError;
@@ -108,7 +108,8 @@ impl Engine {
         }
     }
 
-    /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità.
+    /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità
+    /// e D12 per l'accettazione esclusiva di valori finiti.
     /// Ogni `Outcome` corrisponde a un token riuscito: è la granularità su cui si
     /// costruiranno storia e undo in fase 4, senza cambiare questa firma.
     pub fn eval_line(&mut self, line: &str) -> Result<Vec<Outcome>, RpnError> {
@@ -120,6 +121,12 @@ impl Engine {
                 let outcome = working.apply(op)?;
                 outcomes.push(outcome);
             } else if let Ok(val) = token.parse::<Num>() {
+                // D12: un token numerico è valido solo se finito.
+                if !val.is_finite() {
+                    return Err(RpnError::BadNumber {
+                        token: token.to_string(),
+                    });
+                }
                 working.push(val);
                 outcomes.push(Outcome::Pushed(val));
             } else if looks_like_number(token) {
@@ -501,5 +508,46 @@ mod tests {
 
         engine.eval_line("DROP").expect("drop");
         assert_eq!(engine.stack(), &[10.0]);
+    }
+
+    #[test]
+    fn test_non_finite_tokens_are_rejected() {
+        let non_finite_tokens = ["inf", "-inf", "nan", "infinity", "INF", "+inf", "1e999"];
+        for token in non_finite_tokens {
+            let mut engine = Engine::new();
+            let err = engine.eval_line(token).unwrap_err();
+            assert_eq!(
+                err,
+                RpnError::BadNumber {
+                    token: token.to_string()
+                },
+                "Token non finito '{}' avrebbe dovuto produrre BadNumber",
+                token
+            );
+            // Assicura anche che lo stack sia rimasto intatto
+            assert_eq!(engine.depth(), 0);
+        }
+    }
+
+    #[test]
+    fn test_non_finite_results_are_allowed() {
+        let mut engine = Engine::new();
+        let outcomes = engine
+            .eval_line("1e308 1e308 *")
+            .expect("1e308 1e308 * deve essere consentito");
+        let top = engine.top().expect("risultato presente sullo stack");
+        assert!(!top.is_finite());
+        assert!(top.is_infinite() && top.is_sign_positive());
+        assert_eq!(
+            outcomes,
+            vec![
+                Outcome::Pushed(1e308),
+                Outcome::Pushed(1e308),
+                Outcome::Applied {
+                    op: Op::Mul,
+                    top: Some(f64::INFINITY)
+                }
+            ]
+        );
     }
 }

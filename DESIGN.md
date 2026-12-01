@@ -258,8 +258,16 @@ rpn -e "3 4 + 2 *"        -> 14           (one-shot: espressione come stringa)
 rpn                       -> REPL         (prompt "rpn> ", una riga per volta)
 ```
 
-REPL: dopo ogni riga stampa la cima dello stack; `--stack` (o `-s`) fa stampare tutto lo stack
-dal basso alla cima (`[3, 4]`); `q` / `quit` / `exit` esce; `?` stampa l'aiuto.
+REPL (fase 3): dopo ogni riga valida stampa la cima dello stack; con `--stack` (o `-s`) stampa tutto
+lo stack dal basso alla cima (`[3, 4]`, `[]` se vuoto); `q` / `quit` / `exit` esce con 0 (anche in
+maiuscolo: la riga viene ripulita dagli spazi e confrontata senza distinzione di caso); `?` stampa
+l'aiuto; una riga vuota non fa nulla; **un errore non chiude la sessione** (messaggio su stderr e si
+continua con la riga dopo); EOF (Ctrl-D) esce con 0.
+Il prompt `rpn> ` si stampa **solo se stdin è un terminale** (`std::io::IsTerminal`), così la sessione
+si può alimentare da una pipe senza inquinare l'output.
+`--stack` e `-s` valgono **solo in REPL**: insieme a un'espressione one-shot escono con 2
+(`errore: l'opzione '--stack' è valida solo in modalità REPL`). Scelta presa in fase 3 e *riportata* dal
+delegato invece che fissata dal brief — quindi resta un punto su cui si può tornare.
 `-h/--help`, `-V/--version`.
 
 Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti incompatibili).
@@ -292,7 +300,7 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 |---|---|---|
 | **1** | progetto, repo git + GitHub, toolchain Rust, design, workspace a crate | `cargo build` verde *(fatto)* |
 | **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | **fatto**: 27 test verdi, `clippy -D warnings` pulito, demo `7` e `14` |
-| **3** | REPL (errori non fatali, `--stack`, `?`, `q`, prompt solo se stdin è un terminale) + **D12** (solo valori finiti) | `scripts/check.sh` verde, test su stdin, `rpn -e inf` → `BadNumber` |
+| **3** | REPL (errori non fatali, `--stack`, `?`, `q`, prompt solo se stdin è un terminale) + **D12** (solo valori finiti) | **fatto**: 36 test verdi, REPL provato a mano, `rpn -e inf` → `BadNumber` |
 | **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
 | **5** | UI completa su macOS (menu, scorciatoie, dark mode, undo) | percorso registrato a mano + casi limite del motore |
 | **6** | funzioni scientifiche, registri/memoria, undo nel motore | brief separati, test propri + verifica dei casi limite |

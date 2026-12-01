@@ -4,6 +4,7 @@
 
 use rpn_core::Engine;
 use std::env;
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::process;
 
 fn print_usage(to_stderr: bool) {
@@ -11,11 +12,18 @@ fn print_usage(to_stderr: bool) {
         "rpn {}\n\
         Calcolatrice RPN (notazione polacca inversa)\n\n\
         USO:\n    \
+            rpn [-s | --stack]\n    \
             rpn <ESPRESSIONE>...\n    \
             rpn -e <ESPRESSIONE>\n    \
             rpn -h | --help\n    \
             rpn -V | --version\n\n\
+        MODALITÀ REPL:\n    \
+            Senza argomenti (o con --stack), avvia la modalità interattiva su stdin.\n    \
+            Nel REPL:\n        \
+                q, quit, exit   Esce dalla calcolatrice\n        \
+                ?               Mostra questo messaggio di aiuto\n\n\
         OPZIONI:\n    \
+            -s, --stack     In modalità REPL, stampa l'intero stack dopo ogni riga\n    \
             -e <ESPR>       Valuta l'espressione fornita come stringa\n    \
             -h, --help      Mostra questo messaggio di aiuto\n    \
             -V, --version   Mostra la versione del programma",
@@ -28,13 +36,89 @@ fn print_usage(to_stderr: bool) {
     }
 }
 
+fn print_repl_help() {
+    println!(
+        "Comandi REPL:\n    \
+            q, quit, exit   Esce dal programma\n    \
+            ?               Mostra questo messaggio di aiuto\n\n\
+        Operazioni disponibili:\n    \
+            + - * /         Operazioni aritmetiche binarie\n    \
+            dup             Duplica la cima dello stack\n    \
+            swap            Scambia i due elementi in cima allo stack\n    \
+            drop            Elimina la cima dello stack"
+    );
+}
+
+fn run_repl(show_stack: bool) -> i32 {
+    let stdin = io::stdin();
+    let is_tty = stdin.is_terminal();
+    let mut stdout = io::stdout();
+    let mut engine = Engine::new();
+    let mut input = stdin.lock();
+    let mut line = String::new();
+
+    loop {
+        if is_tty {
+            print!("rpn> ");
+            let _ = stdout.flush();
+        }
+
+        line.clear();
+        match input.read_line(&mut line) {
+            Ok(0) => {
+                // EOF (Ctrl-D) -> esce con 0
+                break;
+            }
+            Ok(_) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+
+                if trimmed.eq_ignore_ascii_case("q")
+                    || trimmed.eq_ignore_ascii_case("quit")
+                    || trimmed.eq_ignore_ascii_case("exit")
+                {
+                    break;
+                }
+
+                if trimmed == "?" {
+                    print_repl_help();
+                    continue;
+                }
+
+                match engine.eval_line(trimmed) {
+                    Ok(_) => {
+                        if show_stack {
+                            let formatted: Vec<String> =
+                                engine.stack().iter().map(|n| n.to_string()).collect();
+                            println!("[{}]", formatted.join(", "));
+                        } else if let Some(top) = engine.top() {
+                            println!("{top}");
+                        }
+                    }
+                    Err(err) => {
+                        eprintln!("errore: {err}");
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("errore di lettura: {e}");
+                return 1;
+            }
+        }
+    }
+
+    0
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
 
-    // Nessun argomento (solo il nome del binario) -> messaggio d'uso su stderr, uscita 2
-    if args.len() < 2 {
-        print_usage(true);
-        process::exit(2);
+    // rpn (senza argomenti) -> REPL
+    if args.len() == 1 {
+        let code = run_repl(false);
+        process::exit(code);
     }
 
     if args[1] == "-h" || args[1] == "--help" {
@@ -45,6 +129,19 @@ fn main() {
     if args[1] == "-V" || args[1] == "--version" {
         println!("rpn {}", env!("CARGO_PKG_VERSION"));
         process::exit(0);
+    }
+
+    // rpn -s | --stack (senza altri argomenti) -> REPL con visualizzazione dello stack
+    if args.len() == 2 && (args[1] == "-s" || args[1] == "--stack") {
+        let code = run_repl(true);
+        process::exit(code);
+    }
+
+    // Se compare --stack o -s insieme ad altri argomenti (es. espressioni one-shot),
+    // rifiutiamo con errore d'uso e uscita 2 (scelta esplicita, coerente con -e).
+    if args.iter().any(|arg| arg == "-s" || arg == "--stack") {
+        eprintln!("errore: l'opzione '--stack' è valida solo in modalità REPL");
+        process::exit(2);
     }
 
     let expr = if args[1] == "-e" {

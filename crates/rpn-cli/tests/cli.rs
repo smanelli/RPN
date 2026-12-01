@@ -1,8 +1,9 @@
 //! Test di integrazione end-to-end per il binario CLI `rpn`.
 //!
-//! Vedi DESIGN.md, §5, §7 e decisioni D3, D8.
+//! Vedi DESIGN.md, §5, §7 e decisioni D3, D8, D12, D13.
 
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 fn run_rpn(args: &[&str]) -> (Option<i32>, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rpn"))
@@ -10,6 +11,29 @@ fn run_rpn(args: &[&str]) -> (Option<i32>, String, String) {
         .output()
         .expect("esecuzione del binario rpn fallita");
 
+    let stdout = String::from_utf8(output.stdout).expect("stdout non UTF-8");
+    let stderr = String::from_utf8(output.stderr).expect("stderr non UTF-8");
+    (output.status.code(), stdout, stderr)
+}
+
+fn run_rpn_with_stdin(args: &[&str], input: &str) -> (Option<i32>, String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rpn"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("esecuzione del binario rpn fallita");
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .expect("scrittura su stdin fallita");
+    }
+
+    let output = child
+        .wait_with_output()
+        .expect("attesa del processo fallita");
     let stdout = String::from_utf8(output.stdout).expect("stdout non UTF-8");
     let stderr = String::from_utf8(output.stderr).expect("stderr non UTF-8");
     (output.status.code(), stdout, stderr)
@@ -96,18 +120,147 @@ fn test_version_flags() {
 }
 
 #[test]
-fn test_no_arguments_exit_2() {
-    let (code, stdout, stderr) = run_rpn(&[]);
-    assert_eq!(code, Some(2));
+fn test_repl_eof_exit_0() {
+    // rpn senza argomenti con stdin vuoto termina immediatamente con 0 (EOF)
+    let (code1, stdout1, stderr1) = run_rpn(&[]);
+    assert_eq!(code1, Some(0));
+    assert!(stdout1.is_empty());
+    assert!(stderr1.is_empty());
+
+    // Anche via stdin pipe esplicitamente vuoto
+    let (code2, stdout2, stderr2) = run_rpn_with_stdin(&[], "");
+    assert_eq!(code2, Some(0));
+    assert!(stdout2.is_empty());
+    assert!(stderr2.is_empty());
+
+    // Con --stack su stdin vuoto
+    let (code3, stdout3, stderr3) = run_rpn_with_stdin(&["--stack"], "");
+    assert_eq!(code3, Some(0));
+    assert!(stdout3.is_empty());
+    assert!(stderr3.is_empty());
+}
+
+#[test]
+fn test_repl_session_accumulating_stack() {
+    // Più righe che accumulano valori sullo stack; stampa solo la cima
+    let input = "3\n4\n+\n2 *\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "3\n4\n7\n14\n");
+    assert!(stderr.is_empty());
+}
+
+#[test]
+fn test_repl_with_stack_flag() {
+    // Con --stack, stampa l'intero stack ad ogni riga
+    let input = "3\n4\n+\n2 *\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[3]\n[3, 4]\n[7]\n[14]\n");
+    assert!(stderr.is_empty());
+
+    // Stesso comportamento con il flag breve -s
+    let (code_s, stdout_s, stderr_s) = run_rpn_with_stdin(&["-s"], input);
+    assert_eq!(code_s, Some(0));
+    assert_eq!(stdout_s, "[3]\n[3, 4]\n[7]\n[14]\n");
+    assert!(stderr_s.is_empty());
+
+    // Se lo stack viene svuotato, stampa []
+    let input_empty = "10\ndrop\n";
+    let (code_e, stdout_e, stderr_e) = run_rpn_with_stdin(&["--stack"], input_empty);
+    assert_eq!(code_e, Some(0));
+    assert_eq!(stdout_e, "[10]\n[]\n");
+    assert!(stderr_e.is_empty());
+}
+
+#[test]
+fn test_repl_error_does_not_abort_session() {
+    // Una riga errata stampa l'errore su stderr senza interrompere il REPL
+    let input = "1 0 /\n5 5 +\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "10\n");
     assert!(
-        stdout.is_empty(),
-        "Stdout deve essere vuoto in assenza di argomenti"
-    );
-    assert!(
-        stderr.contains("USO:") || stderr.contains("Uso:"),
-        "Stderr deve contenere l'uso del programma: {}",
+        stderr.contains("divisione per zero"),
+        "Stderr atteso contenente l'errore, trovato: {}",
         stderr
     );
+}
+
+#[test]
+fn test_repl_quit_commands() {
+    for cmd in &["q", "quit", "exit", "Q", "QUIT", "EXIT"] {
+        let input = format!("5\n{cmd}\n10\n");
+        let (code, stdout, stderr) = run_rpn_with_stdin(&[], &input);
+        assert_eq!(code, Some(0), "Fallito per comando di uscita '{cmd}'");
+        assert_eq!(
+            stdout, "5\n",
+            "La riga dopo '{cmd}' non doveva essere eseguita"
+        );
+        assert!(stderr.is_empty());
+    }
+}
+
+#[test]
+fn test_repl_empty_lines_and_help() {
+    let input = "  \n\t\n?\n42\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert!(
+        stdout.contains("Comandi REPL"),
+        "Aiuto non trovato in stdout: {}",
+        stdout
+    );
+    assert!(
+        stdout.ends_with("42\n"),
+        "L'espressione dopo '?' deve essere valutata"
+    );
+    assert!(stderr.is_empty());
+}
+
+#[test]
+fn test_stack_flag_incompatible_with_one_shot_exit_2() {
+    let cases: &[&[&str]] = &[
+        &["--stack", "3", "4", "+"],
+        &["-s", "3", "4", "+"],
+        &["-e", "3 4 +", "--stack"],
+        &["--stack", "-e", "3 4 +"],
+        &["-s", "-s"],
+    ];
+
+    for args in cases {
+        let (code, stdout, stderr) = run_rpn(args);
+        assert_eq!(code, Some(2), "Fallito per argomenti {:?}", args);
+        assert!(stdout.is_empty());
+        assert!(
+            stderr.contains("l'opzione '--stack' è valida solo in modalità REPL"),
+            "Messaggio d'errore errato per {:?}: {}",
+            args,
+            stderr
+        );
+    }
+}
+
+#[test]
+fn test_cli_non_finite_tokens_rejected_d12() {
+    let bad_tokens = ["inf", "-inf", "nan", "infinity", "INF", "+inf", "1e999"];
+    for token in bad_tokens {
+        let (code, stdout, stderr) = run_rpn(&["-e", token]);
+        assert_eq!(code, Some(1), "Token non finito '{}' doveva fallire", token);
+        assert!(stdout.is_empty());
+        assert!(
+            stderr.contains("numero non valido"),
+            "Stderr per '{}' doveva contenere 'numero non valido': {}",
+            token,
+            stderr
+        );
+    }
+
+    // Risultati non finiti prodotti dal calcolo sono invece consentiti
+    let (code_inf, stdout_inf, stderr_inf) = run_rpn(&["-e", "1e308 1e308 *"]);
+    assert_eq!(code_inf, Some(0));
+    assert_eq!(stdout_inf, "inf\n");
+    assert!(stderr_inf.is_empty());
 }
 
 #[test]
@@ -180,4 +333,16 @@ fn test_empty_stack_output() {
     assert_eq!(code2, Some(0));
     assert!(stdout2.is_empty());
     assert!(stderr2.is_empty());
+
+    // D13: rpn -e "3 drop" esce con 0 e non stampa nulla su stdout
+    let (code3, stdout3, stderr3) = run_rpn(&["-e", "3 drop"]);
+    assert_eq!(code3, Some(0));
+    assert!(
+        stdout3.is_empty(),
+        "Stdout deve essere vuoto per -e '3 drop'"
+    );
+    assert!(
+        stderr3.is_empty(),
+        "Stderr deve essere vuoto per -e '3 drop'"
+    );
 }
