@@ -1,0 +1,18 @@
+[package]
+name = "rpn"
+version = "0.1.0"
+edition = "2024"
+description = "Calcolatrice RPN (notazione polacca inversa) da riga di comando"
+license = "MIT"
+publish = false
+
+[lib]
+name = "rpn"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rpn"
+path = "src/main.rs"
+
+[dependencies]
+# MVP: zero dipendenze. Il motore usa solo la std.
