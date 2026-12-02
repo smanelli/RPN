@@ -218,6 +218,25 @@ Tolto quello, il resto del motore non se ne accorge. `Op::Clear` invece resta ut
 togliesse, `clear` tornerebbe raggiungibile solo via `Engine::clear()`.
 Verifica: `printf '1 2 clear\nu\n' | ./target/debug/rpn --stack` deve stampare `[]` e poi `[1, 2]`.
 
+### D16 — Funzioni scientifiche: radianti, domini IEEE, `inv 0` è divisione per zero
+Fase 6b. Dieci operazioni nuove nell'enum `Op`, tutte **senza parametri** — quindi la soglia di D4 non si
+tocca: `Sqrt Ln Log10 Exp Inv Sin Cos Tan` (arità 1) e `Pi E` (arità **0**: impilano una costante e non
+possono dare carenza di stack).
+
+- **Radianti** per `sin`/`cos`/`tan`: è la convenzione matematica, e un eventuale selettore gradi/radianti
+  appartiene alla UI, non al motore.
+- **Domini IEEE, nessun errore nuovo**: `sqrt` di negativo → `NaN`; `ln`/`log` di 0 → −∞ e di negativo →
+  `NaN`; `exp` enorme → ∞. Coerente con D12, che vale sui **token in ingresso**, non sui risultati: il
+  motore *produce* NaN e infiniti senza accettarli come numeri digitati.
+- **Unica eccezione voluta**: `inv` con X = 0 → `RpnError::DivisionByZero`, perché è la stessa operazione
+  di `/` e sarebbe incoerente rifiutare l'infinito da un tasto e produrlo dall'altro.
+- **Nessuna dipendenza**: solo `f64::sqrt/ln/log10/exp/sin/cos/tan` e `std::f64::consts::{PI, E}`.
+
+**Come tornare indietro:** si tolgono le varianti dalle tabelle (`Op`, `arity`, `from_token`, `symbol`,
+`Display`) e dal `match` in `apply`; nessun'altra parte del motore le conosce. La UI le userà in 6d.
+Verifica: `./target/debug/rpn -e "0 ln"` → `-inf`, `-1 sqrt` → `NaN`, `0 inv` → uscita 1 con
+`divisione per zero`, `pi 2 / sin` → `1`.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust

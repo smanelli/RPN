@@ -16,6 +16,16 @@ pub enum Op {
     RollDown,
     RollUp,
     Clear,
+    Sqrt,
+    Ln,
+    Log10,
+    Exp,
+    Inv,
+    Sin,
+    Cos,
+    Tan,
+    Pi,
+    E,
 }
 
 impl Op {
@@ -24,12 +34,23 @@ impl Op {
     pub fn arity(self) -> usize {
         match self {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap | Op::RollDown | Op::RollUp => 2,
-            Op::Dup | Op::Drop | Op::Neg | Op::Percent => 1,
-            Op::Clear => 0,
+            Op::Dup
+            | Op::Drop
+            | Op::Neg
+            | Op::Percent
+            | Op::Sqrt
+            | Op::Ln
+            | Op::Log10
+            | Op::Exp
+            | Op::Inv
+            | Op::Sin
+            | Op::Cos
+            | Op::Tan => 1,
+            Op::Clear | Op::Pi | Op::E => 0,
         }
     }
 
-    /// `"+" -> Add`, `"DUP" -> Dup` (case-insensitive), `"pi" -> None` finché non esiste.
+    /// `"+" -> Add`, `"DUP" -> Dup` (case-insensitive), `"sqrt" -> Sqrt`, `"pi" -> Pi`, ecc.
     #[must_use]
     pub fn from_token(token: &str) -> Option<Op> {
         match token {
@@ -45,6 +66,16 @@ impl Op {
             t if t.eq_ignore_ascii_case("rd") => Some(Op::RollDown),
             t if t.eq_ignore_ascii_case("ru") => Some(Op::RollUp),
             t if t.eq_ignore_ascii_case("clear") => Some(Op::Clear),
+            t if t.eq_ignore_ascii_case("sqrt") => Some(Op::Sqrt),
+            t if t.eq_ignore_ascii_case("ln") => Some(Op::Ln),
+            t if t.eq_ignore_ascii_case("log") => Some(Op::Log10),
+            t if t.eq_ignore_ascii_case("exp") => Some(Op::Exp),
+            t if t.eq_ignore_ascii_case("inv") => Some(Op::Inv),
+            t if t.eq_ignore_ascii_case("sin") => Some(Op::Sin),
+            t if t.eq_ignore_ascii_case("cos") => Some(Op::Cos),
+            t if t.eq_ignore_ascii_case("tan") => Some(Op::Tan),
+            t if t.eq_ignore_ascii_case("pi") => Some(Op::Pi),
+            t if t.eq_ignore_ascii_case("e") => Some(Op::E),
             _ => None,
         }
     }
@@ -65,6 +96,16 @@ impl Op {
             Op::RollDown => "rd",
             Op::RollUp => "ru",
             Op::Clear => "clear",
+            Op::Sqrt => "sqrt",
+            Op::Ln => "ln",
+            Op::Log10 => "log",
+            Op::Exp => "exp",
+            Op::Inv => "inv",
+            Op::Sin => "sin",
+            Op::Cos => "cos",
+            Op::Tan => "tan",
+            Op::Pi => "pi",
+            Op::E => "e",
         }
     }
 }
@@ -93,6 +134,16 @@ mod tests {
         assert_eq!(Op::RollDown.arity(), 2);
         assert_eq!(Op::RollUp.arity(), 2);
         assert_eq!(Op::Clear.arity(), 0);
+        assert_eq!(Op::Sqrt.arity(), 1);
+        assert_eq!(Op::Ln.arity(), 1);
+        assert_eq!(Op::Log10.arity(), 1);
+        assert_eq!(Op::Exp.arity(), 1);
+        assert_eq!(Op::Inv.arity(), 1);
+        assert_eq!(Op::Sin.arity(), 1);
+        assert_eq!(Op::Cos.arity(), 1);
+        assert_eq!(Op::Tan.arity(), 1);
+        assert_eq!(Op::Pi.arity(), 0);
+        assert_eq!(Op::E.arity(), 0);
     }
 
     #[test]
@@ -102,6 +153,16 @@ mod tests {
         assert_eq!(Op::from_token("*"), Some(Op::Mul));
         assert_eq!(Op::from_token("/"), Some(Op::Div));
         assert_eq!(Op::from_token("%"), Some(Op::Percent));
+        assert_eq!(Op::from_token("sqrt"), Some(Op::Sqrt));
+        assert_eq!(Op::from_token("ln"), Some(Op::Ln));
+        assert_eq!(Op::from_token("log"), Some(Op::Log10));
+        assert_eq!(Op::from_token("exp"), Some(Op::Exp));
+        assert_eq!(Op::from_token("inv"), Some(Op::Inv));
+        assert_eq!(Op::from_token("sin"), Some(Op::Sin));
+        assert_eq!(Op::from_token("cos"), Some(Op::Cos));
+        assert_eq!(Op::from_token("tan"), Some(Op::Tan));
+        assert_eq!(Op::from_token("pi"), Some(Op::Pi));
+        assert_eq!(Op::from_token("e"), Some(Op::E));
     }
 
     #[test]
@@ -133,12 +194,51 @@ mod tests {
         assert_eq!(Op::from_token("clear"), Some(Op::Clear));
         assert_eq!(Op::from_token("CLEAR"), Some(Op::Clear));
         assert_eq!(Op::from_token("cLeAr"), Some(Op::Clear));
+
+        assert_eq!(Op::from_token("sqrt"), Some(Op::Sqrt));
+        assert_eq!(Op::from_token("SQRT"), Some(Op::Sqrt));
+        assert_eq!(Op::from_token("SqRt"), Some(Op::Sqrt));
+
+        assert_eq!(Op::from_token("ln"), Some(Op::Ln));
+        assert_eq!(Op::from_token("LN"), Some(Op::Ln));
+        assert_eq!(Op::from_token("Ln"), Some(Op::Ln));
+
+        assert_eq!(Op::from_token("log"), Some(Op::Log10));
+        assert_eq!(Op::from_token("LOG"), Some(Op::Log10));
+        assert_eq!(Op::from_token("LoG"), Some(Op::Log10));
+
+        assert_eq!(Op::from_token("exp"), Some(Op::Exp));
+        assert_eq!(Op::from_token("EXP"), Some(Op::Exp));
+        assert_eq!(Op::from_token("Exp"), Some(Op::Exp));
+
+        assert_eq!(Op::from_token("inv"), Some(Op::Inv));
+        assert_eq!(Op::from_token("INV"), Some(Op::Inv));
+        assert_eq!(Op::from_token("InV"), Some(Op::Inv));
+
+        assert_eq!(Op::from_token("sin"), Some(Op::Sin));
+        assert_eq!(Op::from_token("SIN"), Some(Op::Sin));
+        assert_eq!(Op::from_token("sIn"), Some(Op::Sin));
+
+        assert_eq!(Op::from_token("cos"), Some(Op::Cos));
+        assert_eq!(Op::from_token("COS"), Some(Op::Cos));
+        assert_eq!(Op::from_token("cOs"), Some(Op::Cos));
+
+        assert_eq!(Op::from_token("tan"), Some(Op::Tan));
+        assert_eq!(Op::from_token("TAN"), Some(Op::Tan));
+        assert_eq!(Op::from_token("TaN"), Some(Op::Tan));
+
+        assert_eq!(Op::from_token("pi"), Some(Op::Pi));
+        assert_eq!(Op::from_token("PI"), Some(Op::Pi));
+        assert_eq!(Op::from_token("Pi"), Some(Op::Pi));
+
+        assert_eq!(Op::from_token("e"), Some(Op::E));
+        assert_eq!(Op::from_token("E"), Some(Op::E));
     }
 
     #[test]
     fn test_from_token_invalid() {
-        assert_eq!(Op::from_token("pi"), None);
         assert_eq!(Op::from_token("foo"), None);
+        assert_eq!(Op::from_token("sqr"), None);
         assert_eq!(Op::from_token("123"), None);
         assert_eq!(Op::from_token("++"), None);
         assert_eq!(Op::from_token(""), None);
@@ -159,6 +259,16 @@ mod tests {
         assert_eq!(Op::RollDown.symbol(), "rd");
         assert_eq!(Op::RollUp.symbol(), "ru");
         assert_eq!(Op::Clear.symbol(), "clear");
+        assert_eq!(Op::Sqrt.symbol(), "sqrt");
+        assert_eq!(Op::Ln.symbol(), "ln");
+        assert_eq!(Op::Log10.symbol(), "log");
+        assert_eq!(Op::Exp.symbol(), "exp");
+        assert_eq!(Op::Inv.symbol(), "inv");
+        assert_eq!(Op::Sin.symbol(), "sin");
+        assert_eq!(Op::Cos.symbol(), "cos");
+        assert_eq!(Op::Tan.symbol(), "tan");
+        assert_eq!(Op::Pi.symbol(), "pi");
+        assert_eq!(Op::E.symbol(), "e");
     }
 
     #[test]
@@ -170,5 +280,15 @@ mod tests {
         assert_eq!(format!("{}", Op::RollDown), "rd");
         assert_eq!(format!("{}", Op::RollUp), "ru");
         assert_eq!(format!("{}", Op::Clear), "clear");
+        assert_eq!(format!("{}", Op::Sqrt), "sqrt");
+        assert_eq!(format!("{}", Op::Ln), "ln");
+        assert_eq!(format!("{}", Op::Log10), "log");
+        assert_eq!(format!("{}", Op::Exp), "exp");
+        assert_eq!(format!("{}", Op::Inv), "inv");
+        assert_eq!(format!("{}", Op::Sin), "sin");
+        assert_eq!(format!("{}", Op::Cos), "cos");
+        assert_eq!(format!("{}", Op::Tan), "tan");
+        assert_eq!(format!("{}", Op::Pi), "pi");
+        assert_eq!(format!("{}", Op::E), "e");
     }
 }

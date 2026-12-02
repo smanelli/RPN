@@ -293,7 +293,7 @@ fn test_eval_errors_exit_1() {
         (&["1", "swap"], "stack insufficiente"),
         // Token sconosciuto
         (&["foo"], "token sconosciuto"),
-        (&["pi"], "token sconosciuto"),
+        (&["baz"], "token sconosciuto"),
         (&["-e", "1 2 + bar"], "token sconosciuto"),
         // Numero non valido
         (&["1,5"], "numero non valido"),

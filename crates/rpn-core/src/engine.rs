@@ -178,6 +178,68 @@ impl Engine {
                 self.stack.clear();
                 Outcome::Applied { op, top: None }
             }
+            Op::Sqrt => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].sqrt();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Ln => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].ln();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Log10 => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].log10();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Exp => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].exp();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Inv => {
+                let val = self.stack[found - 1];
+                if val == 0.0 {
+                    return Err(RpnError::DivisionByZero);
+                }
+                let last = found - 1;
+                self.stack[last] = 1.0 / val;
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Sin => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].sin();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Cos => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].cos();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Tan => {
+                let last = found - 1;
+                self.stack[last] = self.stack[last].tan();
+                let top = Some(self.stack[last]);
+                Outcome::Applied { op, top }
+            }
+            Op::Pi => {
+                let val = std::f64::consts::PI;
+                self.stack.push(val);
+                Outcome::Applied { op, top: Some(val) }
+            }
+            Op::E => {
+                let val = std::f64::consts::E;
+                self.stack.push(val);
+                Outcome::Applied { op, top: Some(val) }
+            }
         };
 
         self.push_history(prev);
@@ -446,6 +508,70 @@ mod tests {
                 found: 0
             })
         );
+        assert_eq!(
+            engine.apply(Op::Sqrt),
+            Err(RpnError::StackUnderflow {
+                op: Op::Sqrt,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Ln),
+            Err(RpnError::StackUnderflow {
+                op: Op::Ln,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Log10),
+            Err(RpnError::StackUnderflow {
+                op: Op::Log10,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Exp),
+            Err(RpnError::StackUnderflow {
+                op: Op::Exp,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Inv),
+            Err(RpnError::StackUnderflow {
+                op: Op::Inv,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Sin),
+            Err(RpnError::StackUnderflow {
+                op: Op::Sin,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Cos),
+            Err(RpnError::StackUnderflow {
+                op: Op::Cos,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Tan),
+            Err(RpnError::StackUnderflow {
+                op: Op::Tan,
+                needed: 1,
+                found: 0
+            })
+        );
 
         // 1 element: binary ops and rotations need 2, found 1
         engine.push(99.0);
@@ -556,9 +682,9 @@ mod tests {
             })
         );
         assert_eq!(
-            engine.eval_line("pi"),
+            engine.eval_line("bar"),
             Err(RpnError::UnknownToken {
-                token: "pi".to_string()
+                token: "bar".to_string()
             })
         );
     }
@@ -1104,5 +1230,197 @@ mod tests {
 
         engine.eval_line("   \t  \n ").expect("whitespace line");
         assert_eq!(engine.undo_depth(), depth_before);
+    }
+
+    #[test]
+    fn test_scientific_exact_values() {
+        let mut engine = Engine::new();
+        engine.eval_line("9 sqrt").expect("9 sqrt");
+        assert_eq!(engine.top(), Some(3.0));
+
+        engine.clear();
+        engine.eval_line("1 ln").expect("1 ln");
+        assert_eq!(engine.top(), Some(0.0));
+
+        engine.clear();
+        engine.eval_line("100 log").expect("100 log");
+        assert_eq!(engine.top(), Some(2.0));
+
+        engine.clear();
+        engine.eval_line("0 exp").expect("0 exp");
+        assert_eq!(engine.top(), Some(1.0));
+
+        engine.clear();
+        engine.eval_line("4 inv").expect("4 inv");
+        assert_eq!(engine.top(), Some(0.25));
+
+        engine.clear();
+        engine.eval_line("0 sin").expect("0 sin");
+        assert_eq!(engine.top(), Some(0.0));
+
+        engine.clear();
+        engine.eval_line("0 cos").expect("0 cos");
+        assert_eq!(engine.top(), Some(1.0));
+
+        engine.clear();
+        engine.eval_line("0 tan").expect("0 tan");
+        assert_eq!(engine.top(), Some(0.0));
+    }
+
+    #[test]
+    fn test_scientific_approx_values() {
+        let tol = 1e-6;
+
+        let mut engine = Engine::new();
+        engine.eval_line("2 sqrt").expect("2 sqrt");
+        let val = engine.top().expect("top");
+        assert!((val - std::f64::consts::SQRT_2).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("pi").expect("pi");
+        let val = engine.top().expect("top");
+        assert!((val - std::f64::consts::PI).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("e").expect("e");
+        let val = engine.top().expect("top");
+        assert!((val - std::f64::consts::E).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("pi 2 / sin").expect("pi 2 / sin");
+        let val = engine.top().expect("top");
+        assert!((val - 1.0).abs() < tol);
+    }
+
+    #[test]
+    fn test_scientific_domains_ieee() {
+        // -1 sqrt -> NaN
+        let mut engine = Engine::new();
+        engine.eval_line("-1 sqrt").expect("-1 sqrt");
+        let top = engine.top().expect("top");
+        assert!(top.is_nan());
+
+        // 0 ln -> -inf
+        engine.clear();
+        engine.eval_line("0 ln").expect("0 ln");
+        let top = engine.top().expect("top");
+        assert!(top.is_infinite() && top.is_sign_negative());
+
+        // -1 ln -> NaN
+        engine.clear();
+        engine.eval_line("-1 ln").expect("-1 ln");
+        let top = engine.top().expect("top");
+        assert!(top.is_nan());
+
+        // 0 log -> -inf
+        engine.clear();
+        engine.eval_line("0 log").expect("0 log");
+        let top = engine.top().expect("top");
+        assert!(top.is_infinite() && top.is_sign_negative());
+
+        // -1 log -> NaN
+        engine.clear();
+        engine.eval_line("-1 log").expect("-1 log");
+        let top = engine.top().expect("top");
+        assert!(top.is_nan());
+
+        // 1000 exp -> +inf
+        engine.clear();
+        engine.eval_line("1000 exp").expect("1000 exp");
+        let top = engine.top().expect("top");
+        assert!(top.is_infinite() && top.is_sign_positive());
+
+        // 0 inv -> DivisionByZero
+        engine.clear();
+        let err = engine.eval_line("0 inv").unwrap_err();
+        assert_eq!(err, RpnError::DivisionByZero);
+
+        // -0.0 inv -> DivisionByZero
+        engine.clear();
+        let err = engine.eval_line("-0.0 inv").unwrap_err();
+        assert_eq!(err, RpnError::DivisionByZero);
+    }
+
+    #[test]
+    fn test_scientific_constants_empty_stack() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.depth(), 0);
+
+        let outcomes = engine.eval_line("pi").expect("pi su stack vuoto");
+        assert_eq!(engine.depth(), 1);
+        assert_eq!(engine.top(), Some(std::f64::consts::PI));
+        assert_eq!(
+            outcomes,
+            vec![Outcome::Applied {
+                op: Op::Pi,
+                top: Some(std::f64::consts::PI),
+            }]
+        );
+
+        engine.clear();
+        let outcomes = engine.eval_line("e").expect("e su stack vuoto");
+        assert_eq!(engine.depth(), 1);
+        assert_eq!(engine.top(), Some(std::f64::consts::E));
+        assert_eq!(
+            outcomes,
+            vec![Outcome::Applied {
+                op: Op::E,
+                top: Some(std::f64::consts::E),
+            }]
+        );
+    }
+
+    #[test]
+    fn test_scientific_underflow_eval_line() {
+        let ops = ["sqrt", "ln", "log", "exp", "inv", "sin", "cos", "tan"];
+        for op_token in ops {
+            let mut engine = Engine::new();
+            let op = Op::from_token(op_token).expect("valid op token");
+            let err = engine.eval_line(op_token).unwrap_err();
+            assert_eq!(
+                err,
+                RpnError::StackUnderflow {
+                    op,
+                    needed: 1,
+                    found: 0,
+                },
+                "op {} su stack vuoto deve dare StackUnderflow(needed: 1, found: 0)",
+                op_token
+            );
+            assert_eq!(engine.depth(), 0);
+        }
+    }
+
+    #[test]
+    fn test_scientific_undo() {
+        let mut engine = Engine::new();
+
+        // 9 sqrt poi undo
+        engine.eval_line("9 sqrt").expect("9 sqrt");
+        assert_eq!(engine.top(), Some(3.0));
+        assert_eq!(engine.undo_depth(), 2); // 9 (pushed), sqrt (applied)
+
+        assert!(engine.undo());
+        assert_eq!(engine.top(), Some(9.0));
+        assert_eq!(engine.depth(), 1);
+
+        assert!(engine.undo());
+        assert_eq!(engine.top(), None);
+        assert_eq!(engine.depth(), 0);
+
+        // pi poi undo
+        engine.eval_line("pi").expect("pi");
+        assert_eq!(engine.top(), Some(std::f64::consts::PI));
+        assert_eq!(engine.undo_depth(), 1);
+
+        assert!(engine.undo());
+        assert_eq!(engine.top(), None);
+        assert_eq!(engine.depth(), 0);
+
+        // 0 inv fallisce: transazionalità e storia non toccata
+        let depth_before = engine.undo_depth();
+        let _ = engine.eval_line("0 inv");
+        assert_eq!(engine.undo_depth(), depth_before);
+        assert_eq!(engine.depth(), 0);
     }
 }
