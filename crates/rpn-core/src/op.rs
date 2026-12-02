@@ -11,6 +11,10 @@ pub enum Op {
     Dup,
     Swap,
     Drop,
+    Neg,
+    Percent,
+    RollDown,
+    RollUp,
 }
 
 impl Op {
@@ -18,8 +22,8 @@ impl Op {
     #[must_use]
     pub fn arity(self) -> usize {
         match self {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap => 2,
-            Op::Dup | Op::Drop => 1,
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap | Op::RollDown | Op::RollUp => 2,
+            Op::Dup | Op::Drop | Op::Neg | Op::Percent => 1,
         }
     }
 
@@ -31,9 +35,13 @@ impl Op {
             "-" => Some(Op::Sub),
             "*" => Some(Op::Mul),
             "/" => Some(Op::Div),
+            "%" => Some(Op::Percent),
             t if t.eq_ignore_ascii_case("dup") => Some(Op::Dup),
             t if t.eq_ignore_ascii_case("swap") => Some(Op::Swap),
             t if t.eq_ignore_ascii_case("drop") => Some(Op::Drop),
+            t if t.eq_ignore_ascii_case("neg") => Some(Op::Neg),
+            t if t.eq_ignore_ascii_case("rd") => Some(Op::RollDown),
+            t if t.eq_ignore_ascii_case("ru") => Some(Op::RollUp),
             _ => None,
         }
     }
@@ -49,6 +57,10 @@ impl Op {
             Op::Dup => "dup",
             Op::Swap => "swap",
             Op::Drop => "drop",
+            Op::Neg => "neg",
+            Op::Percent => "%",
+            Op::RollDown => "rd",
+            Op::RollUp => "ru",
         }
     }
 }
@@ -72,6 +84,10 @@ mod tests {
         assert_eq!(Op::Swap.arity(), 2);
         assert_eq!(Op::Dup.arity(), 1);
         assert_eq!(Op::Drop.arity(), 1);
+        assert_eq!(Op::Neg.arity(), 1);
+        assert_eq!(Op::Percent.arity(), 1);
+        assert_eq!(Op::RollDown.arity(), 2);
+        assert_eq!(Op::RollUp.arity(), 2);
     }
 
     #[test]
@@ -80,6 +96,7 @@ mod tests {
         assert_eq!(Op::from_token("-"), Some(Op::Sub));
         assert_eq!(Op::from_token("*"), Some(Op::Mul));
         assert_eq!(Op::from_token("/"), Some(Op::Div));
+        assert_eq!(Op::from_token("%"), Some(Op::Percent));
     }
 
     #[test]
@@ -95,6 +112,18 @@ mod tests {
         assert_eq!(Op::from_token("drop"), Some(Op::Drop));
         assert_eq!(Op::from_token("DROP"), Some(Op::Drop));
         assert_eq!(Op::from_token("dRoP"), Some(Op::Drop));
+
+        assert_eq!(Op::from_token("neg"), Some(Op::Neg));
+        assert_eq!(Op::from_token("NEG"), Some(Op::Neg));
+        assert_eq!(Op::from_token("nEg"), Some(Op::Neg));
+
+        assert_eq!(Op::from_token("rd"), Some(Op::RollDown));
+        assert_eq!(Op::from_token("RD"), Some(Op::RollDown));
+        assert_eq!(Op::from_token("Rd"), Some(Op::RollDown));
+
+        assert_eq!(Op::from_token("ru"), Some(Op::RollUp));
+        assert_eq!(Op::from_token("RU"), Some(Op::RollUp));
+        assert_eq!(Op::from_token("Ru"), Some(Op::RollUp));
     }
 
     #[test]
@@ -104,6 +133,7 @@ mod tests {
         assert_eq!(Op::from_token("123"), None);
         assert_eq!(Op::from_token("++"), None);
         assert_eq!(Op::from_token(""), None);
+        assert_eq!(Op::from_token("%%"), None);
     }
 
     #[test]
@@ -115,11 +145,19 @@ mod tests {
         assert_eq!(Op::Dup.symbol(), "dup");
         assert_eq!(Op::Swap.symbol(), "swap");
         assert_eq!(Op::Drop.symbol(), "drop");
+        assert_eq!(Op::Neg.symbol(), "neg");
+        assert_eq!(Op::Percent.symbol(), "%");
+        assert_eq!(Op::RollDown.symbol(), "rd");
+        assert_eq!(Op::RollUp.symbol(), "ru");
     }
 
     #[test]
     fn test_display() {
         assert_eq!(format!("{}", Op::Add), "+");
         assert_eq!(format!("{}", Op::Dup), "dup");
+        assert_eq!(format!("{}", Op::Neg), "neg");
+        assert_eq!(format!("{}", Op::Percent), "%");
+        assert_eq!(format!("{}", Op::RollDown), "rd");
+        assert_eq!(format!("{}", Op::RollUp), "ru");
     }
 }

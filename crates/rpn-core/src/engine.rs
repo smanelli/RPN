@@ -105,6 +105,30 @@ impl Engine {
                 let top = self.stack.last().copied();
                 Ok(Outcome::Applied { op, top })
             }
+            Op::Neg => {
+                let last = found - 1;
+                self.stack[last] = -self.stack[last];
+                let top = Some(self.stack[last]);
+                Ok(Outcome::Applied { op, top })
+            }
+            Op::Percent => {
+                let last = found - 1;
+                self.stack[last] /= 100.0;
+                let top = Some(self.stack[last]);
+                Ok(Outcome::Applied { op, top })
+            }
+            Op::RollDown => {
+                let k = found.min(4);
+                self.stack[found - k..].rotate_right(1);
+                let top = self.stack.last().copied();
+                Ok(Outcome::Applied { op, top })
+            }
+            Op::RollUp => {
+                let k = found.min(4);
+                self.stack[found - k..].rotate_left(1);
+                let top = self.stack.last().copied();
+                Ok(Outcome::Applied { op, top })
+            }
         }
     }
 
@@ -321,6 +345,22 @@ mod tests {
                 found: 0
             })
         );
+        assert_eq!(
+            engine.apply(Op::RollDown),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollDown,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RollUp),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollUp,
+                needed: 2,
+                found: 0
+            })
+        );
         // Empty stack: unary ops need 1, found 0
         assert_eq!(
             engine.apply(Op::Dup),
@@ -338,8 +378,24 @@ mod tests {
                 found: 0
             })
         );
+        assert_eq!(
+            engine.apply(Op::Neg),
+            Err(RpnError::StackUnderflow {
+                op: Op::Neg,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Percent),
+            Err(RpnError::StackUnderflow {
+                op: Op::Percent,
+                needed: 1,
+                found: 0
+            })
+        );
 
-        // 1 element: binary ops need 2, found 1
+        // 1 element: binary ops and rotations need 2, found 1
         engine.push(99.0);
         assert_eq!(
             engine.apply(Op::Add),
@@ -377,6 +433,22 @@ mod tests {
             engine.apply(Op::Swap),
             Err(RpnError::StackUnderflow {
                 op: Op::Swap,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RollDown),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollDown,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RollUp),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollUp,
                 needed: 2,
                 found: 1
             })
@@ -545,6 +617,223 @@ mod tests {
                 Outcome::Pushed(1e308),
                 Outcome::Applied {
                     op: Op::Mul,
+                    top: Some(f64::INFINITY)
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn test_neg_and_percent_operations() {
+        let mut engine = Engine::new();
+        let outcomes_neg = engine.eval_line("5 neg").expect("5 neg");
+        assert_eq!(engine.stack(), &[-5.0]);
+        assert_eq!(engine.top(), Some(-5.0));
+        assert_eq!(
+            outcomes_neg,
+            vec![
+                Outcome::Pushed(5.0),
+                Outcome::Applied {
+                    op: Op::Neg,
+                    top: Some(-5.0)
+                }
+            ]
+        );
+
+        engine.clear();
+        let outcomes_pct = engine.eval_line("50 %").expect("50 %");
+        assert_eq!(engine.stack(), &[0.5]);
+        assert_eq!(engine.top(), Some(0.5));
+        assert_eq!(
+            outcomes_pct,
+            vec![
+                Outcome::Pushed(50.0),
+                Outcome::Applied {
+                    op: Op::Percent,
+                    top: Some(0.5)
+                }
+            ]
+        );
+
+        // Case-insensitivity in eval_line
+        engine.clear();
+        engine.eval_line("10 NEG").expect("10 NEG");
+        assert_eq!(engine.stack(), &[-10.0]);
+    }
+
+    #[test]
+    fn test_roll_down_and_roll_up_five_elements() {
+        // Esempi dal prompt con 5 elementi
+        let mut engine_rd = Engine::new();
+        let outcomes_rd = engine_rd.eval_line("1 2 3 4 5 rd").expect("1 2 3 4 5 rd");
+        assert_eq!(engine_rd.stack(), &[1.0, 5.0, 2.0, 3.0, 4.0]);
+        assert_eq!(engine_rd.top(), Some(4.0));
+        assert_eq!(
+            outcomes_rd.last(),
+            Some(&Outcome::Applied {
+                op: Op::RollDown,
+                top: Some(4.0)
+            })
+        );
+
+        let mut engine_ru = Engine::new();
+        let outcomes_ru = engine_ru.eval_line("1 2 3 4 5 ru").expect("1 2 3 4 5 ru");
+        assert_eq!(engine_ru.stack(), &[1.0, 3.0, 4.0, 5.0, 2.0]);
+        assert_eq!(engine_ru.top(), Some(2.0));
+        assert_eq!(
+            outcomes_ru.last(),
+            Some(&Outcome::Applied {
+                op: Op::RollUp,
+                top: Some(2.0)
+            })
+        );
+
+        // Case-insensitivity in eval_line
+        let mut engine_ci = Engine::new();
+        engine_ci.eval_line("1 2 3 4 5 RD").expect("RD uppercase");
+        assert_eq!(engine_ci.stack(), &[1.0, 5.0, 2.0, 3.0, 4.0]);
+        let mut engine_ci2 = Engine::new();
+        engine_ci2.eval_line("1 2 3 4 5 RU").expect("RU uppercase");
+        assert_eq!(engine_ci2.stack(), &[1.0, 3.0, 4.0, 5.0, 2.0]);
+    }
+
+    #[test]
+    fn test_rotations_with_2_3_4_elements() {
+        // 2 elementi: sia rd che ru scambiano i 2 elementi
+        let mut engine2_rd = Engine::new();
+        engine2_rd.eval_line("1 2 rd").expect("1 2 rd");
+        assert_eq!(engine2_rd.stack(), &[2.0, 1.0]);
+
+        let mut engine2_ru = Engine::new();
+        engine2_ru.eval_line("1 2 ru").expect("1 2 ru");
+        assert_eq!(engine2_ru.stack(), &[2.0, 1.0]);
+
+        // 3 elementi: rd porta la cima (3) in fondo al gruppo [1, 2, 3] -> [3, 1, 2]
+        let mut engine3_rd = Engine::new();
+        engine3_rd.eval_line("1 2 3 rd").expect("1 2 3 rd");
+        assert_eq!(engine3_rd.stack(), &[3.0, 1.0, 2.0]);
+
+        // 3 elementi: ru porta la base del gruppo (1) in cima [1, 2, 3] -> [2, 3, 1]
+        let mut engine3_ru = Engine::new();
+        engine3_ru.eval_line("1 2 3 ru").expect("1 2 3 ru");
+        assert_eq!(engine3_ru.stack(), &[2.0, 3.0, 1.0]);
+
+        // 4 elementi: rd porta la cima (4) in fondo [1, 2, 3, 4] -> [4, 1, 2, 3]
+        let mut engine4_rd = Engine::new();
+        engine4_rd.eval_line("1 2 3 4 rd").expect("1 2 3 4 rd");
+        assert_eq!(engine4_rd.stack(), &[4.0, 1.0, 2.0, 3.0]);
+
+        // 4 elementi: ru porta la base (1) in cima [1, 2, 3, 4] -> [2, 3, 4, 1]
+        let mut engine4_ru = Engine::new();
+        engine4_ru.eval_line("1 2 3 4 ru").expect("1 2 3 4 ru");
+        assert_eq!(engine4_ru.stack(), &[2.0, 3.0, 4.0, 1.0]);
+    }
+
+    #[test]
+    fn test_rotations_preserve_elements_below_top_4() {
+        // Con 5 elementi, il primo resta fermo
+        let mut engine5 = Engine::new();
+        engine5.eval_line("10 1 2 3 4 rd").expect("5 elements rd");
+        assert_eq!(engine5.stack(), &[10.0, 4.0, 1.0, 2.0, 3.0]);
+
+        // Con 6 elementi, il 5° e 6° da cima (indici 0 e 1) restano fermi
+        let mut engine6_rd = Engine::new();
+        engine6_rd
+            .eval_line("100 200 1 2 3 4 rd")
+            .expect("6 elements rd");
+        assert_eq!(engine6_rd.stack(), &[100.0, 200.0, 4.0, 1.0, 2.0, 3.0]);
+
+        let mut engine6_ru = Engine::new();
+        engine6_ru
+            .eval_line("100 200 1 2 3 4 ru")
+            .expect("6 elements ru");
+        assert_eq!(engine6_ru.stack(), &[100.0, 200.0, 2.0, 3.0, 4.0, 1.0]);
+
+        // Con 7 elementi
+        let mut engine7 = Engine::new();
+        engine7
+            .eval_line("10 20 30 1 2 3 4 rd")
+            .expect("7 elements rd");
+        assert_eq!(engine7.stack(), &[10.0, 20.0, 30.0, 4.0, 1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn test_underflow_new_ops_eval_line() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.eval_line("neg"),
+            Err(RpnError::StackUnderflow {
+                op: Op::Neg,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.eval_line("%"),
+            Err(RpnError::StackUnderflow {
+                op: Op::Percent,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.eval_line("rd"),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollDown,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.eval_line("ru"),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollUp,
+                needed: 2,
+                found: 0
+            })
+        );
+
+        // 1 elemento per rd e ru
+        assert_eq!(
+            engine.eval_line("1 rd"),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollDown,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.eval_line("1 ru"),
+            Err(RpnError::StackUnderflow {
+                op: Op::RollUp,
+                needed: 2,
+                found: 1
+            })
+        );
+        // Lo stack deve essere rimasto inalterato dopo l'errore (transazionalità D5)
+        assert_eq!(engine.depth(), 0);
+    }
+
+    #[test]
+    fn test_percent_non_finite_results_allowed() {
+        let mut engine = Engine::new();
+        let outcomes = engine
+            .eval_line("1e308 1e308 * %")
+            .expect("1e308 1e308 * % deve essere consentito");
+        let top = engine.top().expect("risultato presente sullo stack");
+        assert!(!top.is_finite());
+        assert!(top.is_infinite() && top.is_sign_positive());
+        assert_eq!(
+            outcomes,
+            vec![
+                Outcome::Pushed(1e308),
+                Outcome::Pushed(1e308),
+                Outcome::Applied {
+                    op: Op::Mul,
+                    top: Some(f64::INFINITY)
+                },
+                Outcome::Applied {
+                    op: Op::Percent,
                     top: Some(f64::INFINITY)
                 }
             ]
