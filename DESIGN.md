@@ -171,6 +171,25 @@ test**, per non cambiarlo per sbaglio.
 `engine.top()` è `None` — lì sta un marcatore su stderr, oppure un codice di uscita dedicato; insieme
 va aggiornato il test `test_empty_stack_output`.
 
+### D14 — Quattro operazioni in più, e la regola dei quattro livelli
+Serve alla UI stile Calcolatrice di macOS (fase 5c): `+/−`, `%`, `R↓`, `R↑`. Stanno **nel motore**,
+non nella UI, perché sono aritmetica (regola D3).
+
+- `neg` (arità 1): X ← −X · `%` (arità 1): X ← X/100.
+- `rd` (R↓) e `ru` (R↑), arità 1 ma **almeno 2 elementi** (`StackUnderflow { needed: 2 }`: ruotare un
+  solo elemento sarebbe un no-op silenzioso, e un errore esplicito è meglio).
+- **Regola della rotazione**: la pila del motore è illimitata, ma R↓/R↑ sono gesti della calcolatrice a
+  quattro registri, quindi ruotano **solo i primi quattro elementi in cima** e lasciano fermo tutto ciò
+  che sta sotto. Con `stack()` dal basso alla cima `[a,b,c,d]` (d = cima): `rd` → `[d,a,b,c]`,
+  `ru` → `[b,c,d,a]`. Con meno di quattro elementi ruota tutto lo stack.
+  Difeso dal test `test_rotations_preserve_elements_below_top_4`.
+
+**Come tornare indietro:** sono quattro varianti dell'enum `Op` (D4) più voci nelle tabelle `arity`,
+`from_token`, `symbol`, `Display` e `apply` — si tolgono da lì. Nella UI sono cinque pulsanti e le loro
+scorciatoie: se si togliesse `rd`/`ru`, la riga dello stack resterebbe con `x↔y`, `dup`, `drop`.
+Verifica: `./target/debug/rpn -e "1 2 3 4 5 rd"` deve stampare `4`, e con `--stack` mostrare
+`[1, 5, 2, 3, 4]` (il primo valore **non** si muove).
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
@@ -302,8 +321,12 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 | **2** | `rpn-core` (`engine`/`op`/`error`) + `rpn-cli` one-shot (`rpn 3 4 +`, `-e`) | **fatto**: 27 test verdi, `clippy -D warnings` pulito, demo `7` e `14` |
 | **3** | REPL (errori non fatali, `--stack`, `?`, `q`, prompt solo se stdin è un terminale) + **D12** (solo valori finiti) | **fatto**: 36 test verdi, REPL provato a mano, `rpn -e inf` → `BadNumber` |
 | **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
-| **5** | UI completa su macOS (menu, scorciatoie, dark mode, undo) | percorso registrato a mano + casi limite del motore |
-| **6** | funzioni scientifiche, registri/memoria, undo nel motore | brief separati, test propri + verifica dei casi limite |
+| **5** | UI macOS completa: tastiera, menu con Copia/Incolla, Dark Mode, bundle `.app`, icona | **fatto** (`2672ff9`): bundle aperto e registrato `Foreground`, CI verde |
+| **5c** | resa stile Calcolatrice di macOS: display a 4 righe, quadrati arrotondati, tooltip e scorciatoia su ogni tasto (+ le 4 operazioni di D14 nel motore) | **motore fatto** (`7594692`, 27 test) · **UI in corso** |
+| **6a** | storia e undo nel motore (granularità per token, limite 100 passi) + comando `u` nel REPL | prossimo, brief pronto |
+| **6b** | funzioni scientifiche: `sqrt ln log exp inv sin cos tan pi e` — radianti, domini IEEE | da fare, brief pronto |
+| **6c** | registri e memoria: **qui si paga la soglia di D4** (tabella di comandi con argomento) | da fare |
+| **6d** | UI: ⌘Z per l'undo, più i tasti di scientifiche e registri | da fare |
 | **7** | Windows e Linux (`rpn-ui-windows`, `rpn-ui-linux`) | **non verificabili qui**: servono macchine reali |
 
 La fase 4 è una **sonda**, non la UI: serve a giudicare la resa di `objc2-app-kit` su una finestra
