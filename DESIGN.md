@@ -265,6 +265,37 @@ puro e i test dei registri si cancellano; nient'altro se ne accorge.
 Verifica: `printf '5 sto 3\nrcl 3\n' | ./target/debug/rpn --stack` → `[5]` poi `[5, 5]`;
 `printf '5 sto 3\nu\n7 rcl 3\n' | ./target/debug/rpn --stack` → finisce con `[5, 7, 0]`.
 
+### D18 — UI: ⌘Z, tastierino scientifico con commutatore, registri in due tempi
+Fase 6d.
+
+- **⌘Z = Annulla**: voce `Annulla` nel menu Modifica (selettore `undo:`, ⌘Z) che svuota buffer e attesa,
+  chiama `engine.undo()` e aggiorna il display; storia vuota → `niente da annullare` su stderr, come il
+  REPL. **Nessun `Ripristina`**: il redo non esiste (D15) e una voce che non fa niente è peggio di una
+  voce assente.
+- **Tastierino scientifico**: pulsante `sci` 36×36 in alto a destra in una fascia in cima alla contentView
+  (che passa da 620 a **660** di altezza) che alterna le due viste. In **standard** la finestra è larga
+  **360** con 4 colonne (`x = 16, 100, 184, 268`); in **scientifica** è larga **528** con **6 colonne**, le
+  prime due ospitano le dieci funzioni, il tastierino standard **trasla in blocco** di 168 punti e il
+  display si allarga a 496. L'angolo in alto a sinistra resta fermo (`setFrameTopLeftPoint` dopo
+  `setContentSize`): senza quello la finestra salta, e si vede.
+- **Scorciatoie nel namespace `⌥`**, per non collidere con quelle piane e con `⇧`: `⌥Q` √ · `⌥L` ln ·
+  `⌥G` log · `⌥X` e^x · `⌥I` 1/x · `⌥P` π · `⌥S` sin · `⌥C` cos · `⌥T` tan · `⌥E` e · `⌥M` STO · `⌥R` RCL.
+  `charactersIgnoringModifiers()` **ignora Option** (tiene solo Shift), quindi il controllo su
+  `modifierFlags().contains(Option)` va fatto **prima** della mappa piana.
+- **Registri in due tempi**: capsule `STO` e `RCL` (7 in tutto, 40×28); premere mette in attesa e la riga X
+  mostra `STO _` / `RCL _`; la cifra successiva esegue `Command::Store(n)` / `Recall(n)`; `Esc` annulla;
+  **ogni altro tasto annulla l'attesa e viene ignorato** — la regola più prevedibile, e va tenuta così. Se
+  c'era un numero in corso, viene impilato **prima** di entrare in attesa.
+- **Verificabile senza occhi**: la crate UI ha 8 test che asseriscono i **38 pulsanti** (ognuno con tooltip
+  nel formato `descrizione — scorciatoia` e scorciatoia non vuota), la geometria delle due viste, le mappe
+  `⌥`, la macchina a stati dell'attesa e il commutatore.
+
+**Come tornare indietro:** ogni pezzo è isolato nella crate UI — ⌘Z è una voce di menu più l'action `undo:`
+sulla vista dei tasti; il mondo scientifico è la lista dei dieci tasti, il commutatore e le due larghezze;
+i registri sono le due capsule più lo stato di attesa. In nessuno dei tre casi il motore va toccato.
+Verifica: con `cargo run -p rpn-ui-macos`, `⌘K` mostra e nasconde le due colonne, `9` poi `⌥Q` dà `3`,
+`STO`+`3` memorizza, `RCL`+`3` richiama, `⌘Z` annulla. E `bash scripts/check.sh` verde.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
@@ -356,7 +387,9 @@ REPL (fase 3): dopo ogni riga valida stampa la cima dello stack; con `--stack` (
 lo stack dal basso alla cima (`[3, 4]`, `[]` se vuoto); `q` / `quit` / `exit` esce con 0 (anche in
 maiuscolo: la riga viene ripulita dagli spazi e confrontata senza distinzione di caso); `?` stampa
 l'aiuto; una riga vuota non fa nulla; **un errore non chiude la sessione** (messaggio su stderr e si
-continua con la riga dopo); EOF (Ctrl-D) esce con 0.
+continua con la riga dopo); EOF (Ctrl-D) esce con 0. **`u`** (o `undo`, in qualunque combinazione di
+maiuscole) annulla l'ultimo passo e ristampa la cima; con la storia vuota scrive `niente da annullare`
+su stderr e **non** chiude la sessione (D15).
 Il prompt `rpn> ` si stampa **solo se stdin è un terminale** (`std::io::IsTerminal`), così la sessione
 si può alimentare da una pipe senza inquinare l'output.
 `--stack` e `-s` valgono **solo in REPL**: insieme a un'espressione one-shot escono con 2
@@ -397,11 +430,11 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 | **3** | REPL (errori non fatali, `--stack`, `?`, `q`, prompt solo se stdin è un terminale) + **D12** (solo valori finiti) | **fatto**: 36 test verdi, REPL provato a mano, `rpn -e inf` → `BadNumber` |
 | **4** | **sonda UI**: finestra macOS minima (display + tastierino) agganciata a `rpn-core` | l'app si apre e calcola: screenshot della finestra + test del motore |
 | **5** | UI macOS completa: tastiera, menu con Copia/Incolla, Dark Mode, bundle `.app`, icona | **fatto** (`2672ff9`): bundle aperto e registrato `Foreground`, CI verde |
-| **5c** | resa stile Calcolatrice di macOS: display a 4 righe, quadrati arrotondati, tooltip e scorciatoia su ogni tasto (+ le 4 operazioni di D14 nel motore) | **motore fatto** (`7594692`, 27 test) · **UI in corso** |
-| **6a** | storia e undo nel motore (granularità per token, limite 100 passi) + comando `u` nel REPL | prossimo, brief pronto |
-| **6b** | funzioni scientifiche: `sqrt ln log exp inv sin cos tan pi e` — radianti, domini IEEE | da fare, brief pronto |
-| **6c** | registri e memoria: **qui si paga la soglia di D4** (tabella di comandi con argomento) | da fare |
-| **6d** | UI: ⌘Z per l'undo, più i tasti di scientifiche e registri | da fare |
+| **5c** | resa stile Calcolatrice di macOS: display a 4 righe, quadrati arrotondati, tooltip e scorciatoia su ogni tasto (+ le 4 operazioni di D14 nel motore) | **fatto** (`b2ab48e`, 38 pulsanti con tooltip e scorciatoia *asseriti* da test) |
+| **6a** | storia e undo nel motore (un passo per token, tetto 100 passi) + `u`/`undo` nel REPL | **fatto** (`4c853c1`, D15) |
+| **6b** | funzioni scientifiche: `sqrt ln log exp inv sin cos tan pi e` — radianti, domini IEEE | **fatto** (`2d7e082`, D16) |
+| **6c** | registri e memoria: livello dei comandi con argomento (la soglia di D4, pagata) | **fatto** (`f42116c`, D17) |
+| **6d** | UI: ⌘Z, tastierino scientifico (`⌥`+lettera), registri in due tempi | **fatto** (`07c76f8`, D18) |
 | **7** | Windows e Linux (`rpn-ui-windows`, `rpn-ui-linux`) | **non verificabili qui**: servono macchine reali |
 
 La fase 4 è una **sonda**, non la UI: serve a giudicare la resa di `objc2-app-kit` su una finestra
