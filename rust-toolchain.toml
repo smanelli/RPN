@@ -2,4 +2,7 @@
 # Pinna la toolchain: locale e CI compilano con lo stesso compilatore e gli stessi componenti.
 channel = "stable"
 components = ["clippy", "rustfmt"]
+# Il target Linux serve a `scripts/check.sh`: la crate UI è macOS-only, ma i suoi test li compila anche
+# Linux, e un verde locale può nascondere un guasto che si vede solo là (è successo in fase 5c–6d).
+targets = ["x86_64-unknown-linux-gnu"]
 profile = "default"

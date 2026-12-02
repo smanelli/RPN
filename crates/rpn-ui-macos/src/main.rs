@@ -1611,7 +1611,7 @@ mod macos {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::macos::*;
     use rpn_core::{Command, Op};

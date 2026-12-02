@@ -187,18 +187,18 @@ dependencies = [
 
 [[package]]
 name = "rpn-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rpn-core",
 ]
 
 [[package]]
 name = "rpn-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rpn-ui-macos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
