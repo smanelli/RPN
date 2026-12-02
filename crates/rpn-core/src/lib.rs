@@ -9,7 +9,7 @@ pub mod op;
 pub mod value;
 
 pub use command::{Command, REGISTERS};
-pub use engine::{Engine, MAX_UNDO_DEPTH, Outcome};
+pub use engine::{AngleMode, Engine, MAX_UNDO_DEPTH, Outcome};
 pub use error::RpnError;
 pub use op::Op;
 pub use value::{Num, Value};

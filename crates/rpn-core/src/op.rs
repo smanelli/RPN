@@ -26,6 +26,22 @@ pub enum Op {
     Tan,
     Pi,
     E,
+    // Nuove unarie (Fase 8b)
+    Square,
+    Cube,
+    Cbrt,
+    Exp10,
+    Sinh,
+    Cosh,
+    Tanh,
+    Asin,
+    Acos,
+    Atan,
+    Factorial,
+    // Nuove binarie (Fase 8b)
+    Pow,
+    NthRoot,
+    Ee,
 }
 
 impl Op {
@@ -33,7 +49,16 @@ impl Op {
     #[must_use]
     pub fn arity(self) -> usize {
         match self {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap | Op::RollDown | Op::RollUp => 2,
+            Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Swap
+            | Op::RollDown
+            | Op::RollUp
+            | Op::Pow
+            | Op::NthRoot
+            | Op::Ee => 2,
             Op::Dup
             | Op::Drop
             | Op::Neg
@@ -45,7 +70,18 @@ impl Op {
             | Op::Inv
             | Op::Sin
             | Op::Cos
-            | Op::Tan => 1,
+            | Op::Tan
+            | Op::Square
+            | Op::Cube
+            | Op::Cbrt
+            | Op::Exp10
+            | Op::Sinh
+            | Op::Cosh
+            | Op::Tanh
+            | Op::Asin
+            | Op::Acos
+            | Op::Atan
+            | Op::Factorial => 1,
             Op::Clear | Op::Pi | Op::E => 0,
         }
     }
@@ -59,6 +95,8 @@ impl Op {
             "*" => Some(Op::Mul),
             "/" => Some(Op::Div),
             "%" => Some(Op::Percent),
+            "!" => Some(Op::Factorial),
+            "^" => Some(Op::Pow),
             t if t.eq_ignore_ascii_case("dup") => Some(Op::Dup),
             t if t.eq_ignore_ascii_case("swap") => Some(Op::Swap),
             t if t.eq_ignore_ascii_case("drop") => Some(Op::Drop),
@@ -76,6 +114,20 @@ impl Op {
             t if t.eq_ignore_ascii_case("tan") => Some(Op::Tan),
             t if t.eq_ignore_ascii_case("pi") => Some(Op::Pi),
             t if t.eq_ignore_ascii_case("e") => Some(Op::E),
+            t if t.eq_ignore_ascii_case("sq") => Some(Op::Square),
+            t if t.eq_ignore_ascii_case("cube") => Some(Op::Cube),
+            t if t.eq_ignore_ascii_case("cbrt") => Some(Op::Cbrt),
+            t if t.eq_ignore_ascii_case("exp10") => Some(Op::Exp10),
+            t if t.eq_ignore_ascii_case("sinh") => Some(Op::Sinh),
+            t if t.eq_ignore_ascii_case("cosh") => Some(Op::Cosh),
+            t if t.eq_ignore_ascii_case("tanh") => Some(Op::Tanh),
+            t if t.eq_ignore_ascii_case("asin") => Some(Op::Asin),
+            t if t.eq_ignore_ascii_case("acos") => Some(Op::Acos),
+            t if t.eq_ignore_ascii_case("atan") => Some(Op::Atan),
+            t if t.eq_ignore_ascii_case("fact") => Some(Op::Factorial),
+            t if t.eq_ignore_ascii_case("pow") => Some(Op::Pow),
+            t if t.eq_ignore_ascii_case("yroot") => Some(Op::NthRoot),
+            t if t.eq_ignore_ascii_case("ee") => Some(Op::Ee),
             _ => None,
         }
     }
@@ -106,6 +158,20 @@ impl Op {
             Op::Tan => "tan",
             Op::Pi => "pi",
             Op::E => "e",
+            Op::Square => "x²",
+            Op::Cube => "x³",
+            Op::Cbrt => "∛",
+            Op::Exp10 => "10ˣ",
+            Op::Sinh => "sinh",
+            Op::Cosh => "cosh",
+            Op::Tanh => "tanh",
+            Op::Asin => "sin⁻¹",
+            Op::Acos => "cos⁻¹",
+            Op::Atan => "tan⁻¹",
+            Op::Factorial => "x!",
+            Op::Pow => "xʸ",
+            Op::NthRoot => "ʸ√x",
+            Op::Ee => "EE",
         }
     }
 }
@@ -144,6 +210,22 @@ mod tests {
         assert_eq!(Op::Tan.arity(), 1);
         assert_eq!(Op::Pi.arity(), 0);
         assert_eq!(Op::E.arity(), 0);
+        // Nuove unarie (Fase 8b)
+        assert_eq!(Op::Square.arity(), 1);
+        assert_eq!(Op::Cube.arity(), 1);
+        assert_eq!(Op::Cbrt.arity(), 1);
+        assert_eq!(Op::Exp10.arity(), 1);
+        assert_eq!(Op::Sinh.arity(), 1);
+        assert_eq!(Op::Cosh.arity(), 1);
+        assert_eq!(Op::Tanh.arity(), 1);
+        assert_eq!(Op::Asin.arity(), 1);
+        assert_eq!(Op::Acos.arity(), 1);
+        assert_eq!(Op::Atan.arity(), 1);
+        assert_eq!(Op::Factorial.arity(), 1);
+        // Nuove binarie (Fase 8b)
+        assert_eq!(Op::Pow.arity(), 2);
+        assert_eq!(Op::NthRoot.arity(), 2);
+        assert_eq!(Op::Ee.arity(), 2);
     }
 
     #[test]
@@ -153,6 +235,8 @@ mod tests {
         assert_eq!(Op::from_token("*"), Some(Op::Mul));
         assert_eq!(Op::from_token("/"), Some(Op::Div));
         assert_eq!(Op::from_token("%"), Some(Op::Percent));
+        assert_eq!(Op::from_token("!"), Some(Op::Factorial));
+        assert_eq!(Op::from_token("^"), Some(Op::Pow));
         assert_eq!(Op::from_token("sqrt"), Some(Op::Sqrt));
         assert_eq!(Op::from_token("ln"), Some(Op::Ln));
         assert_eq!(Op::from_token("log"), Some(Op::Log10));
@@ -163,6 +247,20 @@ mod tests {
         assert_eq!(Op::from_token("tan"), Some(Op::Tan));
         assert_eq!(Op::from_token("pi"), Some(Op::Pi));
         assert_eq!(Op::from_token("e"), Some(Op::E));
+        assert_eq!(Op::from_token("sq"), Some(Op::Square));
+        assert_eq!(Op::from_token("cube"), Some(Op::Cube));
+        assert_eq!(Op::from_token("cbrt"), Some(Op::Cbrt));
+        assert_eq!(Op::from_token("exp10"), Some(Op::Exp10));
+        assert_eq!(Op::from_token("sinh"), Some(Op::Sinh));
+        assert_eq!(Op::from_token("cosh"), Some(Op::Cosh));
+        assert_eq!(Op::from_token("tanh"), Some(Op::Tanh));
+        assert_eq!(Op::from_token("asin"), Some(Op::Asin));
+        assert_eq!(Op::from_token("acos"), Some(Op::Acos));
+        assert_eq!(Op::from_token("atan"), Some(Op::Atan));
+        assert_eq!(Op::from_token("fact"), Some(Op::Factorial));
+        assert_eq!(Op::from_token("pow"), Some(Op::Pow));
+        assert_eq!(Op::from_token("yroot"), Some(Op::NthRoot));
+        assert_eq!(Op::from_token("ee"), Some(Op::Ee));
     }
 
     #[test]
@@ -233,6 +331,35 @@ mod tests {
 
         assert_eq!(Op::from_token("e"), Some(Op::E));
         assert_eq!(Op::from_token("E"), Some(Op::E));
+
+        assert_eq!(Op::from_token("sq"), Some(Op::Square));
+        assert_eq!(Op::from_token("SQ"), Some(Op::Square));
+        assert_eq!(Op::from_token("cube"), Some(Op::Cube));
+        assert_eq!(Op::from_token("CUBE"), Some(Op::Cube));
+        assert_eq!(Op::from_token("cbrt"), Some(Op::Cbrt));
+        assert_eq!(Op::from_token("CBRT"), Some(Op::Cbrt));
+        assert_eq!(Op::from_token("exp10"), Some(Op::Exp10));
+        assert_eq!(Op::from_token("EXP10"), Some(Op::Exp10));
+        assert_eq!(Op::from_token("sinh"), Some(Op::Sinh));
+        assert_eq!(Op::from_token("SINH"), Some(Op::Sinh));
+        assert_eq!(Op::from_token("cosh"), Some(Op::Cosh));
+        assert_eq!(Op::from_token("COSH"), Some(Op::Cosh));
+        assert_eq!(Op::from_token("tanh"), Some(Op::Tanh));
+        assert_eq!(Op::from_token("TANH"), Some(Op::Tanh));
+        assert_eq!(Op::from_token("asin"), Some(Op::Asin));
+        assert_eq!(Op::from_token("ASIN"), Some(Op::Asin));
+        assert_eq!(Op::from_token("acos"), Some(Op::Acos));
+        assert_eq!(Op::from_token("ACOS"), Some(Op::Acos));
+        assert_eq!(Op::from_token("atan"), Some(Op::Atan));
+        assert_eq!(Op::from_token("ATAN"), Some(Op::Atan));
+        assert_eq!(Op::from_token("fact"), Some(Op::Factorial));
+        assert_eq!(Op::from_token("FACT"), Some(Op::Factorial));
+        assert_eq!(Op::from_token("pow"), Some(Op::Pow));
+        assert_eq!(Op::from_token("POW"), Some(Op::Pow));
+        assert_eq!(Op::from_token("yroot"), Some(Op::NthRoot));
+        assert_eq!(Op::from_token("YROOT"), Some(Op::NthRoot));
+        assert_eq!(Op::from_token("ee"), Some(Op::Ee));
+        assert_eq!(Op::from_token("EE"), Some(Op::Ee));
     }
 
     #[test]
@@ -269,6 +396,20 @@ mod tests {
         assert_eq!(Op::Tan.symbol(), "tan");
         assert_eq!(Op::Pi.symbol(), "pi");
         assert_eq!(Op::E.symbol(), "e");
+        assert_eq!(Op::Square.symbol(), "x²");
+        assert_eq!(Op::Cube.symbol(), "x³");
+        assert_eq!(Op::Cbrt.symbol(), "∛");
+        assert_eq!(Op::Exp10.symbol(), "10ˣ");
+        assert_eq!(Op::Sinh.symbol(), "sinh");
+        assert_eq!(Op::Cosh.symbol(), "cosh");
+        assert_eq!(Op::Tanh.symbol(), "tanh");
+        assert_eq!(Op::Asin.symbol(), "sin⁻¹");
+        assert_eq!(Op::Acos.symbol(), "cos⁻¹");
+        assert_eq!(Op::Atan.symbol(), "tan⁻¹");
+        assert_eq!(Op::Factorial.symbol(), "x!");
+        assert_eq!(Op::Pow.symbol(), "xʸ");
+        assert_eq!(Op::NthRoot.symbol(), "ʸ√x");
+        assert_eq!(Op::Ee.symbol(), "EE");
     }
 
     #[test]
@@ -290,5 +431,19 @@ mod tests {
         assert_eq!(format!("{}", Op::Tan), "tan");
         assert_eq!(format!("{}", Op::Pi), "pi");
         assert_eq!(format!("{}", Op::E), "e");
+        assert_eq!(format!("{}", Op::Square), "x²");
+        assert_eq!(format!("{}", Op::Cube), "x³");
+        assert_eq!(format!("{}", Op::Cbrt), "∛");
+        assert_eq!(format!("{}", Op::Exp10), "10ˣ");
+        assert_eq!(format!("{}", Op::Sinh), "sinh");
+        assert_eq!(format!("{}", Op::Cosh), "cosh");
+        assert_eq!(format!("{}", Op::Tanh), "tanh");
+        assert_eq!(format!("{}", Op::Asin), "sin⁻¹");
+        assert_eq!(format!("{}", Op::Acos), "cos⁻¹");
+        assert_eq!(format!("{}", Op::Atan), "tan⁻¹");
+        assert_eq!(format!("{}", Op::Factorial), "x!");
+        assert_eq!(format!("{}", Op::Pow), "xʸ");
+        assert_eq!(format!("{}", Op::NthRoot), "ʸ√x");
+        assert_eq!(format!("{}", Op::Ee), "EE");
     }
 }

@@ -14,6 +14,8 @@ pub enum Command {
     Op(Op),
     Store(usize),  // STO n — copia X nel registro n, lo stack NON cambia
     Recall(usize), // RCL n — impila il registro n
+    SetDeg,        // DEG — imposta la modalità d'angolo in gradi
+    SetRad,        // RAD — imposta la modalità d'angolo in radianti
 }
 
 impl Command {
@@ -23,7 +25,7 @@ impl Command {
         match self {
             Self::Op(op) => op.arity(),
             Self::Store(_) => 1,
-            Self::Recall(_) => 0,
+            Self::Recall(_) | Self::SetDeg | Self::SetRad => 0,
         }
     }
 }
@@ -34,6 +36,8 @@ impl std::fmt::Display for Command {
             Self::Op(op) => write!(f, "{}", op.symbol()),
             Self::Store(n) => write!(f, "sto {n}"),
             Self::Recall(n) => write!(f, "rcl {n}"),
+            Self::SetDeg => write!(f, "deg"),
+            Self::SetRad => write!(f, "rad"),
         }
     }
 }
@@ -71,6 +75,14 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
             token: format!("{head} {}", tokens[1]),
         })?;
         return Ok(Some((Command::Recall(reg), 2)));
+    }
+
+    if head.eq_ignore_ascii_case("deg") {
+        return Ok(Some((Command::SetDeg, 1)));
+    }
+
+    if head.eq_ignore_ascii_case("rad") {
+        return Ok(Some((Command::SetRad, 1)));
     }
 
     if let Some(op) = Op::from_token(head) {
@@ -112,6 +124,16 @@ mod tests {
         assert_eq!(parse(&["STO", "9"]), Ok(Some((Command::Store(9), 2))));
         assert_eq!(parse(&["rcl", "3"]), Ok(Some((Command::Recall(3), 2))));
         assert_eq!(parse(&["RcL", "7"]), Ok(Some((Command::Recall(7), 2))));
+    }
+
+    #[test]
+    fn test_parse_deg_and_rad() {
+        assert_eq!(parse(&["deg"]), Ok(Some((Command::SetDeg, 1))));
+        assert_eq!(parse(&["DEG"]), Ok(Some((Command::SetDeg, 1))));
+        assert_eq!(parse(&["Deg", "90"]), Ok(Some((Command::SetDeg, 1))));
+        assert_eq!(parse(&["rad"]), Ok(Some((Command::SetRad, 1))));
+        assert_eq!(parse(&["RAD"]), Ok(Some((Command::SetRad, 1))));
+        assert_eq!(parse(&["Rad", "pi"]), Ok(Some((Command::SetRad, 1))));
     }
 
     #[test]
@@ -167,9 +189,13 @@ mod tests {
         assert_eq!(Command::Op(Op::Add).arity(), 2);
         assert_eq!(Command::Store(3).arity(), 1);
         assert_eq!(Command::Recall(3).arity(), 0);
+        assert_eq!(Command::SetDeg.arity(), 0);
+        assert_eq!(Command::SetRad.arity(), 0);
 
         assert_eq!(Command::Op(Op::Add).to_string(), "+");
         assert_eq!(Command::Store(3).to_string(), "sto 3");
         assert_eq!(Command::Recall(3).to_string(), "rcl 3");
+        assert_eq!(Command::SetDeg.to_string(), "deg");
+        assert_eq!(Command::SetRad.to_string(), "rad");
     }
 }

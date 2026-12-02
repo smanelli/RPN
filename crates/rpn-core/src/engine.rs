@@ -9,6 +9,23 @@ use crate::error::RpnError;
 use crate::op::Op;
 use crate::value::{Num, Value};
 
+/// Modalità d'angolo per le funzioni trigonometriche (gradi o radianti).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AngleMode {
+    #[default]
+    Rad,
+    Deg,
+}
+
+impl std::fmt::Display for AngleMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rad => write!(f, "rad"),
+            Self::Deg => write!(f, "deg"),
+        }
+    }
+}
+
 /// Numero massimo di passi conservati nella storia per l'undo.
 pub const MAX_UNDO_DEPTH: usize = 100;
 
@@ -26,6 +43,8 @@ pub enum Outcome {
         value: Value,
         top: Option<Value>,
     },
+    /// Modalità d'angolo modificata (deg o rad).
+    AngleModeChanged { mode: AngleMode, top: Option<Value> },
 }
 
 impl Outcome {
@@ -34,9 +53,10 @@ impl Outcome {
     pub fn top(&self) -> Option<Value> {
         match self {
             Self::Pushed(n) => Some(*n),
-            Self::Applied { top, .. } | Self::Stored { top, .. } | Self::Recalled { top, .. } => {
-                *top
-            }
+            Self::Applied { top, .. }
+            | Self::Stored { top, .. }
+            | Self::Recalled { top, .. }
+            | Self::AngleModeChanged { top, .. } => *top,
         }
     }
 }
@@ -52,6 +72,7 @@ pub struct Engine {
     stack: Vec<Value>,
     registers: [Value; REGISTERS],
     history: VecDeque<Snapshot>,
+    angle_mode: AngleMode,
 }
 
 impl Default for Engine {
@@ -67,7 +88,19 @@ impl Engine {
             stack: Vec::new(),
             registers: [Value::Real(0.0); REGISTERS],
             history: VecDeque::new(),
+            angle_mode: AngleMode::Rad,
         }
+    }
+
+    /// Modalità d'angolo attiva per le funzioni trigonometriche.
+    #[must_use]
+    pub fn angle_mode(&self) -> AngleMode {
+        self.angle_mode
+    }
+
+    /// Imposta la modalità d'angolo (non entra nella storia dell'undo).
+    pub fn set_angle_mode(&mut self, mode: AngleMode) {
+        self.angle_mode = mode;
     }
 
     /// Vista sullo stack, dal basso alla cima.
@@ -312,21 +345,33 @@ impl Engine {
                     }
                     Op::Sin => {
                         let last = found - 1;
-                        let res = Value::Real(self.stack[last].as_f64().sin());
+                        let mut v = self.stack[last].as_f64();
+                        if self.angle_mode == AngleMode::Deg {
+                            v = v.to_radians();
+                        }
+                        let res = Value::Real(v.sin());
                         self.stack[last] = res;
                         let top = Some(res);
                         Outcome::Applied { op, top }
                     }
                     Op::Cos => {
                         let last = found - 1;
-                        let res = Value::Real(self.stack[last].as_f64().cos());
+                        let mut v = self.stack[last].as_f64();
+                        if self.angle_mode == AngleMode::Deg {
+                            v = v.to_radians();
+                        }
+                        let res = Value::Real(v.cos());
                         self.stack[last] = res;
                         let top = Some(res);
                         Outcome::Applied { op, top }
                     }
                     Op::Tan => {
                         let last = found - 1;
-                        let res = Value::Real(self.stack[last].as_f64().tan());
+                        let mut v = self.stack[last].as_f64();
+                        if self.angle_mode == AngleMode::Deg {
+                            v = v.to_radians();
+                        }
+                        let res = Value::Real(v.tan());
                         self.stack[last] = res;
                         let top = Some(res);
                         Outcome::Applied { op, top }
@@ -340,6 +385,151 @@ impl Engine {
                         let val = Value::Real(std::f64::consts::E);
                         self.stack.push(val);
                         Outcome::Applied { op, top: Some(val) }
+                    }
+                    Op::Square => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v * v);
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Cube => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v * v * v);
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Cbrt => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.cbrt());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Exp10 => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(10.0_f64.powf(v));
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Sinh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.sinh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Cosh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.cosh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Tanh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.tanh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Asin => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let mut res = v.asin();
+                        if self.angle_mode == AngleMode::Deg {
+                            res = res.to_degrees();
+                        }
+                        let val = Value::Real(res);
+                        self.stack[last] = val;
+                        let top = Some(val);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Acos => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let mut res = v.acos();
+                        if self.angle_mode == AngleMode::Deg {
+                            res = res.to_degrees();
+                        }
+                        let val = Value::Real(res);
+                        self.stack[last] = val;
+                        let top = Some(val);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Atan => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let mut res = v.atan();
+                        if self.angle_mode == AngleMode::Deg {
+                            res = res.to_degrees();
+                        }
+                        let val = Value::Real(res);
+                        self.stack[last] = val;
+                        let top = Some(val);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Factorial => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(factorial(v));
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Pow => {
+                        let b = self
+                            .stack
+                            .pop()
+                            .expect("stack has enough elements")
+                            .as_f64();
+                        let a = self
+                            .stack
+                            .pop()
+                            .expect("stack has enough elements")
+                            .as_f64();
+                        let res = Value::Real(a.powf(b));
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::NthRoot => {
+                        let b = self.stack[found - 1].as_f64();
+                        if b == 0.0 {
+                            return Err(RpnError::DivisionByZero);
+                        }
+                        self.stack.pop();
+                        let a = self
+                            .stack
+                            .pop()
+                            .expect("stack has enough elements")
+                            .as_f64();
+                        let res = Value::Real(a.powf(1.0 / b));
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Ee => {
+                        let b = self
+                            .stack
+                            .pop()
+                            .expect("stack has enough elements")
+                            .as_f64();
+                        let a = self
+                            .stack
+                            .pop()
+                            .expect("stack has enough elements")
+                            .as_f64();
+                        let res = Value::Real(a * 10.0_f64.powf(b));
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
                     }
                 };
 
@@ -388,6 +578,22 @@ impl Engine {
                     top: Some(val),
                 })
             }
+            Command::SetDeg => {
+                self.set_angle_mode(AngleMode::Deg);
+                let top = self.top();
+                Ok(Outcome::AngleModeChanged {
+                    mode: AngleMode::Deg,
+                    top,
+                })
+            }
+            Command::SetRad => {
+                self.set_angle_mode(AngleMode::Rad);
+                let top = self.top();
+                Ok(Outcome::AngleModeChanged {
+                    mode: AngleMode::Rad,
+                    top,
+                })
+            }
         }
     }
 
@@ -434,6 +640,21 @@ impl Engine {
         *self = working;
         Ok(outcomes)
     }
+}
+
+fn factorial(v: f64) -> f64 {
+    if !v.is_finite() || v < 0.0 || v.fract() != 0.0 {
+        return f64::NAN;
+    }
+    if v > 170.0 {
+        return f64::INFINITY;
+    }
+    let n = v as u64;
+    let mut acc = 1.0_f64;
+    for i in 2..=n {
+        acc *= i as f64;
+    }
+    acc
 }
 
 fn looks_like_number(token: &str) -> bool {
@@ -729,6 +950,120 @@ mod tests {
                 found: 0
             })
         );
+        // Nuove unarie (Fase 8b)
+        assert_eq!(
+            engine.apply(Op::Square),
+            Err(RpnError::StackUnderflow {
+                op: Op::Square,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Cube),
+            Err(RpnError::StackUnderflow {
+                op: Op::Cube,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Cbrt),
+            Err(RpnError::StackUnderflow {
+                op: Op::Cbrt,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Exp10),
+            Err(RpnError::StackUnderflow {
+                op: Op::Exp10,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Sinh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Sinh,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Cosh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Cosh,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Tanh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Tanh,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Asin),
+            Err(RpnError::StackUnderflow {
+                op: Op::Asin,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Acos),
+            Err(RpnError::StackUnderflow {
+                op: Op::Acos,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Atan),
+            Err(RpnError::StackUnderflow {
+                op: Op::Atan,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Factorial),
+            Err(RpnError::StackUnderflow {
+                op: Op::Factorial,
+                needed: 1,
+                found: 0
+            })
+        );
+        // Nuove binarie (Fase 8b) a stack vuoto
+        assert_eq!(
+            engine.apply(Op::Pow),
+            Err(RpnError::StackUnderflow {
+                op: Op::Pow,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::NthRoot),
+            Err(RpnError::StackUnderflow {
+                op: Op::NthRoot,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Ee),
+            Err(RpnError::StackUnderflow {
+                op: Op::Ee,
+                needed: 2,
+                found: 0
+            })
+        );
 
         // 1 element: binary ops and rotations need 2, found 1
         engine.push(r(99.0));
@@ -760,6 +1095,30 @@ mod tests {
             engine.apply(Op::Div),
             Err(RpnError::StackUnderflow {
                 op: Op::Div,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Pow),
+            Err(RpnError::StackUnderflow {
+                op: Op::Pow,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::NthRoot),
+            Err(RpnError::StackUnderflow {
+                op: Op::NthRoot,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Ee),
+            Err(RpnError::StackUnderflow {
+                op: Op::Ee,
                 needed: 2,
                 found: 1
             })
@@ -1544,8 +1903,11 @@ mod tests {
 
     #[test]
     fn test_scientific_underflow_eval_line() {
-        let ops = ["sqrt", "ln", "log", "exp", "inv", "sin", "cos", "tan"];
-        for op_token in ops {
+        let unary_ops = [
+            "sqrt", "ln", "log", "exp", "inv", "sin", "cos", "tan", "sq", "cube", "cbrt", "exp10",
+            "sinh", "cosh", "tanh", "asin", "acos", "atan", "fact", "!",
+        ];
+        for op_token in unary_ops {
             let mut engine = Engine::new();
             let op = Op::from_token(op_token).expect("valid op token");
             let err = engine.eval_line(op_token).unwrap_err();
@@ -1557,6 +1919,24 @@ mod tests {
                     found: 0,
                 },
                 "op {} su stack vuoto deve dare StackUnderflow(needed: 1, found: 0)",
+                op_token
+            );
+            assert_eq!(engine.depth(), 0);
+        }
+
+        let binary_ops = ["pow", "^", "yroot", "ee"];
+        for op_token in binary_ops {
+            let mut engine = Engine::new();
+            let op = Op::from_token(op_token).expect("valid op token");
+            let err = engine.eval_line(op_token).unwrap_err();
+            assert_eq!(
+                err,
+                RpnError::StackUnderflow {
+                    op,
+                    needed: 2,
+                    found: 0,
+                },
+                "op {} su stack vuoto deve dare StackUnderflow(needed: 2, found: 0)",
                 op_token
             );
             assert_eq!(engine.depth(), 0);
@@ -1859,5 +2239,344 @@ mod tests {
             }
         );
         assert_eq!(engine.top(), Some(r(5.0)));
+    }
+
+    #[test]
+    fn test_scientific_new_unary_and_binary_ops() {
+        let tol = 1e-12;
+        let mut engine = Engine::new();
+
+        // sq
+        engine.eval_line("9 sq").expect("9 sq");
+        assert_eq!(engine.top(), Some(r(81.0)));
+        engine.clear();
+        engine.eval_line("-4 sq").expect("-4 sq");
+        assert_eq!(engine.top(), Some(r(16.0)));
+
+        // cube
+        engine.clear();
+        engine.eval_line("3 cube").expect("3 cube");
+        assert_eq!(engine.top(), Some(r(27.0)));
+        engine.clear();
+        engine.eval_line("-2 cube").expect("-2 cube");
+        assert_eq!(engine.top(), Some(r(-8.0)));
+
+        // cbrt
+        engine.clear();
+        engine.eval_line("27 cbrt").expect("27 cbrt");
+        assert_eq!(engine.top(), Some(r(3.0)));
+        engine.clear();
+        engine.eval_line("-8 cbrt").expect("-8 cbrt");
+        assert_eq!(engine.top(), Some(r(-2.0)));
+        engine.clear();
+        engine.eval_line("0 cbrt").expect("0 cbrt");
+        assert_eq!(engine.top(), Some(r(0.0)));
+
+        // exp10
+        engine.clear();
+        engine.eval_line("3 exp10").expect("3 exp10");
+        assert_eq!(engine.top(), Some(r(1000.0)));
+        engine.clear();
+        engine.eval_line("0 exp10").expect("0 exp10");
+        assert_eq!(engine.top(), Some(r(1.0)));
+        engine.clear();
+        engine.eval_line("-1 exp10").expect("-1 exp10");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 0.1).abs() < tol);
+
+        // sinh
+        engine.clear();
+        engine.eval_line("0 sinh").expect("0 sinh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("1 sinh").expect("1 sinh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0_f64.sinh()).abs() < tol);
+
+        // cosh
+        engine.clear();
+        engine.eval_line("0 cosh").expect("0 cosh");
+        assert_eq!(engine.top(), Some(r(1.0)));
+        engine.clear();
+        engine.eval_line("1 cosh").expect("1 cosh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0_f64.cosh()).abs() < tol);
+
+        // tanh
+        engine.clear();
+        engine.eval_line("0 tanh").expect("0 tanh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("1 tanh").expect("1 tanh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0_f64.tanh()).abs() < tol);
+
+        // asin (Rad)
+        engine.clear();
+        engine.eval_line("0 asin").expect("0 asin");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("1 asin").expect("1 asin");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - std::f64::consts::FRAC_PI_2).abs() < tol);
+
+        // acos (Rad)
+        engine.clear();
+        engine.eval_line("1 acos").expect("1 acos");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("0 acos").expect("0 acos");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - std::f64::consts::FRAC_PI_2).abs() < tol);
+
+        // atan (Rad)
+        engine.clear();
+        engine.eval_line("0 atan").expect("0 atan");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("1 atan").expect("1 atan");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - std::f64::consts::FRAC_PI_4).abs() < tol);
+
+        // fact and !
+        engine.clear();
+        engine.eval_line("0 fact").expect("0 fact");
+        assert_eq!(engine.top(), Some(r(1.0)));
+        engine.clear();
+        engine.eval_line("0 !").expect("0 !");
+        assert_eq!(engine.top(), Some(r(1.0)));
+        engine.clear();
+        engine.eval_line("1 fact").expect("1 fact");
+        assert_eq!(engine.top(), Some(r(1.0)));
+        engine.clear();
+        engine.eval_line("5 fact").expect("5 fact");
+        assert_eq!(engine.top(), Some(r(120.0)));
+        engine.clear();
+        engine.eval_line("5 !").expect("5 !");
+        assert_eq!(engine.top(), Some(r(120.0)));
+
+        // pow and ^
+        engine.clear();
+        engine.eval_line("2 3 pow").expect("2 3 pow");
+        assert_eq!(engine.top(), Some(r(8.0)));
+        engine.clear();
+        engine.eval_line("2 3 ^").expect("2 3 ^");
+        assert_eq!(engine.top(), Some(r(8.0)));
+        engine.clear();
+        engine.eval_line("4 0.5 pow").expect("4 0.5 pow");
+        assert_eq!(engine.top(), Some(r(2.0)));
+
+        // yroot
+        engine.clear();
+        engine.eval_line("8 3 yroot").expect("8 3 yroot");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 2.0).abs() < tol);
+        engine.clear();
+        engine.eval_line("27 3 yroot").expect("27 3 yroot");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 3.0).abs() < tol);
+
+        // ee
+        engine.clear();
+        engine.eval_line("1 3 ee").expect("1 3 ee");
+        assert_eq!(engine.top(), Some(r(1000.0)));
+        engine.clear();
+        engine.eval_line("2.5 2 ee").expect("2.5 2 ee");
+        assert_eq!(engine.top(), Some(r(250.0)));
+        engine.clear();
+        engine.eval_line("5 -1 ee").expect("5 -1 ee");
+        assert_eq!(engine.top(), Some(r(0.5)));
+    }
+
+    #[test]
+    fn test_scientific_factorial_edge_cases() {
+        let mut engine = Engine::new();
+
+        // Negativi -> NaN
+        engine.eval_line("-1 fact").expect("-1 fact");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        engine.clear();
+        engine.eval_line("-5 !").expect("-5 !");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        // Non interi -> NaN
+        engine.clear();
+        engine.eval_line("2.5 fact").expect("2.5 fact");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        engine.clear();
+        engine.eval_line("0.5 !").expect("0.5 !");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        engine.clear();
+        engine.eval_line("-0.5 fact").expect("-0.5 fact");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        // 170! è finito
+        engine.clear();
+        engine.eval_line("170 fact").expect("170 fact");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_finite() && top > 0.0);
+
+        // n > 170 -> inf
+        engine.clear();
+        engine.eval_line("171 fact").expect("171 fact");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_infinite() && top.is_sign_positive());
+
+        engine.clear();
+        engine.eval_line("200 !").expect("200 !");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_infinite() && top.is_sign_positive());
+    }
+
+    #[test]
+    fn test_angle_mode_deg_and_rad() {
+        let tol = 1e-12;
+        let mut engine = Engine::new();
+
+        // Default è Rad
+        assert_eq!(engine.angle_mode(), AngleMode::Rad);
+
+        // In radianti, sin(90) è 90.0_f64.sin() != 1
+        engine.eval_line("90 sin").expect("90 sin in rad");
+        let val_rad = engine.top().expect("top").as_f64();
+        assert!((val_rad - 90.0_f64.sin()).abs() < tol);
+        assert!((val_rad - 1.0).abs() > 0.1);
+
+        // Passaggio a Deg tramite comando
+        engine.clear();
+        let outcomes = engine.eval_line("deg 90 sin").expect("deg 90 sin");
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+        let val_deg = engine.top().expect("top").as_f64();
+        // In Deg, sin(90°) è 1.0 esatto in f64
+        assert!((val_deg - 1.0).abs() < tol);
+        assert_eq!(
+            outcomes,
+            vec![
+                Outcome::AngleModeChanged {
+                    mode: AngleMode::Deg,
+                    top: None,
+                },
+                Outcome::Pushed(r(90.0)),
+                Outcome::Applied {
+                    op: Op::Sin,
+                    top: Some(r(val_deg)),
+                },
+            ]
+        );
+
+        // Altre funzioni trigonometriche in Deg
+        engine.clear();
+        engine.eval_line("60 cos").expect("60 cos in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 0.5).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("45 tan").expect("45 tan in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0).abs() < tol);
+
+        // Inverse in Deg convertono l'uscita in gradi
+        engine.clear();
+        engine.eval_line("1 asin").expect("1 asin in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 90.0).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("0.5 asin").expect("0.5 asin in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 30.0).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("0.5 acos").expect("0.5 acos in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 60.0).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("1 atan").expect("1 atan in deg");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 45.0).abs() < tol);
+
+        // Ritorno a Rad tramite comando
+        engine.clear();
+        engine.eval_line("rad").expect("rad");
+        assert_eq!(engine.angle_mode(), AngleMode::Rad);
+
+        engine.eval_line("0 sin").expect("0 sin in rad");
+        assert_eq!(engine.top(), Some(r(0.0)));
+
+        engine.clear();
+        engine.eval_line("1 asin").expect("1 asin in rad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - std::f64::consts::FRAC_PI_2).abs() < tol);
+
+        // Metodi espliciti
+        engine.set_angle_mode(AngleMode::Deg);
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+        engine.set_angle_mode(AngleMode::Rad);
+        assert_eq!(engine.angle_mode(), AngleMode::Rad);
+    }
+
+    #[test]
+    fn test_angle_mode_not_in_undo() {
+        let mut engine = Engine::new();
+
+        // Impostare deg non genera passi di undo
+        engine.eval_line("deg").expect("deg");
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.can_undo());
+
+        // Calcolo in deg
+        engine.eval_line("90 sin").expect("90 sin");
+        assert_eq!(engine.undo_depth(), 2); // 90, sin
+
+        // Undo annulla sin: rimane 90 sullo stack, ma la modalità resta Deg
+        assert!(engine.undo());
+        assert_eq!(engine.top(), Some(r(90.0)));
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+
+        // Undo annulla 90: stack vuoto, modalità resta Deg
+        assert!(engine.undo());
+        assert_eq!(engine.top(), None);
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+
+        // Niente altro da annullare
+        assert!(!engine.undo());
+    }
+
+    #[test]
+    fn test_scientific_domains_ieee_new_ops() {
+        let mut engine = Engine::new();
+
+        // 2 asin -> NaN
+        engine.eval_line("2 asin").expect("2 asin");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        // 2 acos -> NaN
+        engine.clear();
+        engine.eval_line("2 acos").expect("2 acos");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        // yroot con b == 0 -> DivisionByZero
+        engine.clear();
+        let err = engine.eval_line("4 0 yroot").unwrap_err();
+        assert_eq!(err, RpnError::DivisionByZero);
+
+        // yroot con -0.0 -> DivisionByZero
+        engine.clear();
+        let err = engine.eval_line("4 -0.0 yroot").unwrap_err();
+        assert_eq!(err, RpnError::DivisionByZero);
+
+        // base negativa con esponente/radice frazionaria -> NaN
+        engine.clear();
+        engine.eval_line("-4 0.5 pow").expect("-4 0.5 pow");
+        assert!(engine.top().expect("top").as_f64().is_nan());
+
+        engine.clear();
+        engine.eval_line("-8 2 yroot").expect("-8 2 yroot");
+        assert!(engine.top().expect("top").as_f64().is_nan());
     }
 }
