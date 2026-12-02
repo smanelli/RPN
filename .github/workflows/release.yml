@@ -21,7 +21,9 @@ jobs:
       - name: Build
         run: cargo build --release --workspace
       - name: Prova a vuoto del binario
-        run: ./target/release/rpn -e "3 4 +" | grep -qx 14
+        # `3 4 +` fa 7, non 14: il valore atteso è scritto qui accanto all'espressione apposta,
+        # perché questo controllo non è mai stato eseguito finché la release non è stata provata (v0.1.0).
+        run: ./target/release/rpn -e "3 4 +" | grep -qx 7
       - name: Bundle .app (solo macOS)
         if: runner.os == 'macOS'
         run: bash scripts/make-app-bundle.sh
