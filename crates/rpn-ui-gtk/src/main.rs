@@ -12,9 +12,10 @@ use gtk4::glib;
 use gtk4::prelude::*;
 
 fn main() {
-    // Intercetta l'opzione --dump-png prima di passarla a GApplication,
-    // oppure legge la variabile d'ambiente RPN_DUMP_PNG.
+    // Intercetta le opzioni --dump-png e --view prima di passarle a GApplication,
+    // oppure legge le variabili d'ambiente RPN_DUMP_PNG e RPN_VIEW.
     let mut dump_arg = None;
+    let mut view_arg = None;
     let args: Vec<String> = std::env::args().collect();
     let mut filtered_args = Vec::with_capacity(args.len());
     let mut iter = args.into_iter();
@@ -25,18 +26,36 @@ fn main() {
             }
         } else if let Some(path) = arg.strip_prefix("--dump-png=") {
             dump_arg = Some(path.to_string());
+        } else if arg == "--view" {
+            if let Some(val) = iter.next() {
+                view_arg = Some(val);
+            }
+        } else if let Some(view) = arg.strip_prefix("--view=") {
+            view_arg = Some(view.to_string());
         } else {
             filtered_args.push(arg);
         }
     }
     let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
+    let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
+    let initial_view = match view_str_opt.as_deref() {
+        Some("scientific") => spec::ViewMode::Scientific,
+        Some("programmer") => spec::ViewMode::Programmer,
+        _ => {
+            if std::env::var("RPN_SCIENTIFIC").is_ok() {
+                spec::ViewMode::Scientific
+            } else {
+                spec::ViewMode::Standard
+            }
+        }
+    };
 
     let app = libadwaita::Application::builder()
         .application_id("it.credem.rpn.gtk")
         .build();
 
     app.connect_activate(move |app| {
-        let window = ui::build_ui(app);
+        let (window, _controller) = ui::build_ui(app, initial_view);
         window.present();
 
         // Modalità "fotografa e esci" per verifica visiva senza display permanente
@@ -60,6 +79,8 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use crate::spec::*;
     use rpn_core::{Command, Op};
 
@@ -94,6 +115,207 @@ mod tests {
                 btn.title
             );
         }
+    }
+
+    #[test]
+    fn test_scientific_two_levels_and_no_shortcut_collisions() {
+        let l1 = scientific_button_specs_level(false);
+        let l2 = scientific_button_specs_level(true);
+
+        assert_eq!(l1.len(), 12, "Livello 1 deve avere esattamente 12 tasti");
+        assert_eq!(l2.len(), 12, "Livello 2 deve avere esattamente 12 tasti");
+
+        let mut shortcuts_l1 = HashSet::new();
+        let mut shortcuts_l2 = HashSet::new();
+
+        for i in 0..12 {
+            let b1 = &l1[i];
+            let b2 = &l2[i];
+
+            assert_ne!(
+                b1.title,
+                b2.title,
+                "Il titolo del tasto scientifico {} deve cambiare tra i livelli",
+                i + 1
+            );
+
+            assert!(
+                action_to_op(b1.title).is_some(),
+                "Livello 1 '{}' deve mappare su un'operazione valida",
+                b1.title
+            );
+            assert!(
+                action_to_op(b2.title).is_some(),
+                "Livello 2 '{}' deve mappare su un'operazione valida",
+                b2.title
+            );
+
+            assert!(b1.tooltip.contains(" — "));
+            assert!(b2.tooltip.contains(" — "));
+
+            assert!(
+                shortcuts_l1.insert(b1.shortcut),
+                "Scorciatoia duplicata in livello 1: {}",
+                b1.shortcut
+            );
+            assert!(
+                shortcuts_l2.insert(b2.shortcut),
+                "Scorciatoia duplicata in livello 2: {}",
+                b2.shortcut
+            );
+        }
+
+        let intersection: Vec<_> = shortcuts_l1.intersection(&shortcuts_l2).copied().collect();
+        assert!(
+            intersection.is_empty(),
+            "Le scorciatoie del livello 2 non devono collidere con quelle del livello 1: {:?}",
+            intersection
+        );
+
+        // Unicità di tutte le scorciatoie Option dell'applicazione
+        let all_option_keys = [
+            // Livello 1 (12)
+            "u", "3", "w", "d", "n", "q", "b", "l", "g", "s", "c", "t", // Livello 2 (12)
+            "i", "x", "y", "p", "e", "f", "h", "o", "z", "j", "k", "v", // Registri (2)
+            "m", "r", // Tasto 2º (1)
+            "2", // Tasto Angolo (1)
+            "a",
+        ];
+        let mut seen = HashSet::new();
+        for key in all_option_keys {
+            assert!(seen.insert(key), "Scorciatoia Option duplicata: {key}");
+            assert!(
+                option_key_to_action(key).is_some(),
+                "Tasto Option '{key}' non mappato"
+            );
+        }
+        assert_eq!(
+            seen.len(),
+            28,
+            "Devono esserci esattamente 28 scorciatoie Option distinte"
+        );
+    }
+
+    #[test]
+    fn test_programmer_view_components() {
+        // 26 tasti nell'area tastierino esteso (20 standard + 6 hex A-F)
+        let keypad = keypad_button_specs();
+        let hex = hex_button_specs();
+        assert_eq!(keypad.len(), 20, "20 tasti tastierino");
+        assert_eq!(hex.len(), 6, "6 lettere esadecimali A-F");
+        assert_eq!(
+            keypad.len() + hex.len(),
+            26,
+            "26 tasti nella vista programmatore"
+        );
+
+        let hex_titles: Vec<&str> = hex.iter().map(|b| b.title).collect();
+        assert_eq!(hex_titles, vec!["A", "B", "C", "D", "E", "F"]);
+
+        // 4 tasti base
+        let bases = base_button_specs();
+        assert_eq!(bases.len(), 4, "4 basi numeriche");
+        let base_titles: Vec<&str> = bases.iter().map(|b| b.title).collect();
+        assert_eq!(base_titles, vec!["HEX", "DEC", "OCT", "BIN"]);
+
+        // 9 operazioni sui bit
+        let bit_ops = bit_op_button_specs();
+        assert_eq!(bit_ops.len(), 9, "9 operazioni sui bit");
+        let bit_op_titles: Vec<&str> = bit_ops.iter().map(|b| b.title).collect();
+        assert_eq!(
+            bit_op_titles,
+            vec!["NOT", "AND", "OR", "XOR", "<<", ">>", "ROL", "ROR", "BSWAP"]
+        );
+
+        // 64 elementi parola a bit
+        let bits = bit_row_specs();
+        assert_eq!(bits.len(), 64, "64 bit nella parola");
+        for (idx, btn) in bits.iter().enumerate() {
+            let bit_idx = 63 - idx;
+            assert!(
+                btn.tooltip.contains(&format!("bit {bit_idx}")),
+                "Tooltip deve contenere bit {bit_idx}: {}",
+                btn.tooltip
+            );
+            assert!(btn.tooltip.contains(" — "));
+        }
+    }
+
+    #[test]
+    fn test_commutatore_cycles_three_views() {
+        let mut mode = ViewMode::Standard;
+        assert!(!mode.is_scientific());
+        assert!(!mode.is_programmer());
+        assert_eq!(mode.window_width(), 360);
+        assert_eq!(mode.window_height(), 660);
+        assert_eq!(toggle_button_spec(mode).title, "sci");
+
+        mode = mode.cycle();
+        assert!(mode.is_scientific());
+        assert!(!mode.is_programmer());
+        assert_eq!(mode.window_width(), 528);
+        assert_eq!(mode.window_height(), 744);
+        assert_eq!(toggle_button_spec(mode).title, "prog");
+
+        mode = mode.cycle();
+        assert!(!mode.is_scientific());
+        assert!(mode.is_programmer());
+        assert_eq!(mode.window_width(), 528);
+        assert_eq!(mode.window_height(), 840);
+        assert_eq!(toggle_button_spec(mode).title, "base");
+
+        mode = mode.cycle();
+        assert_eq!(mode, ViewMode::Standard);
+        assert_eq!(mode.window_width(), 360);
+        assert_eq!(mode.window_height(), 660);
+        assert_eq!(toggle_button_spec(mode).title, "sci");
+    }
+
+    #[test]
+    fn test_every_button_has_tooltip_with_emdash() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            for btn in buttons_for_view(mode) {
+                assert!(!btn.title.is_empty(), "Titolo non vuoto");
+                assert!(
+                    !btn.tooltip.is_empty(),
+                    "Tooltip non vuoto per {}",
+                    btn.title
+                );
+                assert!(
+                    btn.tooltip.contains(" — "),
+                    "Tooltip deve contenere em-dash nel formato 'descrizione — scorciatoia': {}",
+                    btn.tooltip
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_angle_button_spec() {
+        let deg = angle_button_spec(true);
+        assert_eq!(deg.title, "Deg");
+        assert!(deg.tooltip.contains("unità degli angoli: gradi — ⌥A"));
+        assert_eq!(deg.shortcut, "⌥A");
+
+        let rad = angle_button_spec(false);
+        assert_eq!(rad.title, "Rad");
+        assert!(rad.tooltip.contains("unità degli angoli: radianti — ⌥A"));
+        assert_eq!(rad.shortcut, "⌥A");
+    }
+
+    #[test]
+    fn test_second_button_spec() {
+        let sec = second_button_spec(false);
+        assert_eq!(sec.title, "2º");
+        assert!(
+            sec.tooltip
+                .contains("seconda funzione: inverte i tasti scientifici — ⌥2")
+        );
+        assert_eq!(sec.shortcut, "⌥2");
     }
 
     #[test]
@@ -154,7 +376,7 @@ mod tests {
             );
         }
 
-        // 4. I tasti scientifici non devono essere arancioni
+        // 4. I tasti scientifici storici non devono essere arancioni
         for sci in &scientific_button_specs() {
             assert!(
                 !sci.is_orange,
@@ -165,7 +387,7 @@ mod tests {
 
         // 5. Il commutatore non deve essere arancione
         assert!(
-            !toggle_button_spec().is_orange,
+            !toggle_button_spec_default().is_orange,
             "Il commutatore non deve essere arancione"
         );
 
@@ -195,21 +417,73 @@ mod tests {
         assert_eq!(action_to_op("R↑"), Some(Op::RollUp));
         assert_eq!(action_to_op("ru"), Some(Op::RollUp));
 
-        // 10 funzioni scientifiche
+        // Funzioni scientifiche Livello 1
         assert_eq!(action_to_op("√"), Some(Op::Sqrt));
         assert_eq!(action_to_op("sqrt"), Some(Op::Sqrt));
         assert_eq!(action_to_op("ln"), Some(Op::Ln));
         assert_eq!(action_to_op("log"), Some(Op::Log10));
-        assert_eq!(action_to_op("e^x"), Some(Op::Exp));
-        assert_eq!(action_to_op("exp"), Some(Op::Exp));
-        assert_eq!(action_to_op("1/x"), Some(Op::Inv));
-        assert_eq!(action_to_op("inv"), Some(Op::Inv));
-        assert_eq!(action_to_op("π"), Some(Op::Pi));
-        assert_eq!(action_to_op("pi"), Some(Op::Pi));
         assert_eq!(action_to_op("sin"), Some(Op::Sin));
         assert_eq!(action_to_op("cos"), Some(Op::Cos));
         assert_eq!(action_to_op("tan"), Some(Op::Tan));
+        assert_eq!(action_to_op("x²"), Some(Op::Square));
+        assert_eq!(action_to_op("sq"), Some(Op::Square));
+        assert_eq!(action_to_op("x³"), Some(Op::Cube));
+        assert_eq!(action_to_op("cube"), Some(Op::Cube));
+        assert_eq!(action_to_op("xʸ"), Some(Op::Pow));
+        assert_eq!(action_to_op("pow"), Some(Op::Pow));
+        assert_eq!(action_to_op("10ˣ"), Some(Op::Exp10));
+        assert_eq!(action_to_op("exp10"), Some(Op::Exp10));
+        assert_eq!(action_to_op("EE"), Some(Op::Ee));
+        assert_eq!(action_to_op("ee"), Some(Op::Ee));
+        assert_eq!(action_to_op("∛"), Some(Op::Cbrt));
+        assert_eq!(action_to_op("cbrt"), Some(Op::Cbrt));
+
+        // Funzioni scientifiche Livello 2
+        assert_eq!(action_to_op("1/x"), Some(Op::Inv));
+        assert_eq!(action_to_op("inv"), Some(Op::Inv));
+        assert_eq!(action_to_op("e^x"), Some(Op::Exp));
+        assert_eq!(action_to_op("exp"), Some(Op::Exp));
+        assert_eq!(action_to_op("ʸ√x"), Some(Op::NthRoot));
+        assert_eq!(action_to_op("yroot"), Some(Op::NthRoot));
+        assert_eq!(action_to_op("π"), Some(Op::Pi));
+        assert_eq!(action_to_op("pi"), Some(Op::Pi));
         assert_eq!(action_to_op("e"), Some(Op::E));
+        assert_eq!(action_to_op("x!"), Some(Op::Factorial));
+        assert_eq!(action_to_op("fact"), Some(Op::Factorial));
+        assert_eq!(action_to_op("!"), Some(Op::Factorial));
+        assert_eq!(action_to_op("sinh"), Some(Op::Sinh));
+        assert_eq!(action_to_op("cosh"), Some(Op::Cosh));
+        assert_eq!(action_to_op("tanh"), Some(Op::Tanh));
+        assert_eq!(action_to_op("sin⁻¹"), Some(Op::Asin));
+        assert_eq!(action_to_op("asin"), Some(Op::Asin));
+        assert_eq!(action_to_op("cos⁻¹"), Some(Op::Acos));
+        assert_eq!(action_to_op("acos"), Some(Op::Acos));
+        assert_eq!(action_to_op("tan⁻¹"), Some(Op::Atan));
+        assert_eq!(action_to_op("atan"), Some(Op::Atan));
+
+        // 9 Operazioni sui bit
+        assert_eq!(action_to_op("NOT"), Some(Op::BitNot));
+        assert_eq!(action_to_op("not"), Some(Op::BitNot));
+        assert_eq!(action_to_op("~"), Some(Op::BitNot));
+        assert_eq!(action_to_op("AND"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("and"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("&"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("OR"), Some(Op::BitOr));
+        assert_eq!(action_to_op("or"), Some(Op::BitOr));
+        assert_eq!(action_to_op("|"), Some(Op::BitOr));
+        assert_eq!(action_to_op("XOR"), Some(Op::BitXor));
+        assert_eq!(action_to_op("xor"), Some(Op::BitXor));
+        assert_eq!(action_to_op("^"), Some(Op::BitXor));
+        assert_eq!(action_to_op("<<"), Some(Op::Shl));
+        assert_eq!(action_to_op("shl"), Some(Op::Shl));
+        assert_eq!(action_to_op(">>"), Some(Op::Shr));
+        assert_eq!(action_to_op("shr"), Some(Op::Shr));
+        assert_eq!(action_to_op("ROL"), Some(Op::RotateLeft));
+        assert_eq!(action_to_op("rol"), Some(Op::RotateLeft));
+        assert_eq!(action_to_op("ROR"), Some(Op::RotateRight));
+        assert_eq!(action_to_op("ror"), Some(Op::RotateRight));
+        assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
+        assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
 
         assert_eq!(action_to_op("0"), None);
         assert_eq!(action_to_op("enter"), None);
@@ -217,6 +491,8 @@ mod tests {
         assert_eq!(action_to_op("⌫"), None);
         assert_eq!(action_to_op("STO"), None);
         assert_eq!(action_to_op("RCL"), None);
+        assert_eq!(action_to_op("2º"), None);
+        assert_eq!(action_to_op("deg_rad_toggle"), None);
     }
 
     #[test]
@@ -235,6 +511,10 @@ mod tests {
         assert_eq!(key_to_action("*"), Some("×"));
         assert_eq!(key_to_action("/"), Some("÷"));
         assert_eq!(key_to_action("%"), Some("%"));
+        assert_eq!(key_to_action("&"), Some("AND"));
+        assert_eq!(key_to_action("|"), Some("OR"));
+        assert_eq!(key_to_action("^"), Some("XOR"));
+        assert_eq!(key_to_action("~"), Some("NOT"));
         assert_eq!(key_to_action("\u{1b}"), Some("C"));
         assert_eq!(key_to_action("\u{8}"), Some("⌫"));
         assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
@@ -251,34 +531,73 @@ mod tests {
 
     #[test]
     fn test_option_key_mappings() {
+        // Funzioni scientifiche Livello 1
         assert_eq!(option_key_to_action("q"), Some("√"));
         assert_eq!(option_key_to_action("Q"), Some("√"));
         assert_eq!(option_key_to_action("l"), Some("ln"));
         assert_eq!(option_key_to_action("L"), Some("ln"));
         assert_eq!(option_key_to_action("g"), Some("log"));
         assert_eq!(option_key_to_action("G"), Some("log"));
-        assert_eq!(option_key_to_action("x"), Some("e^x"));
-        assert_eq!(option_key_to_action("X"), Some("e^x"));
-        assert_eq!(option_key_to_action("i"), Some("1/x"));
-        assert_eq!(option_key_to_action("I"), Some("1/x"));
-        assert_eq!(option_key_to_action("p"), Some("π"));
-        assert_eq!(option_key_to_action("P"), Some("π"));
         assert_eq!(option_key_to_action("s"), Some("sin"));
         assert_eq!(option_key_to_action("S"), Some("sin"));
         assert_eq!(option_key_to_action("c"), Some("cos"));
         assert_eq!(option_key_to_action("C"), Some("cos"));
         assert_eq!(option_key_to_action("t"), Some("tan"));
         assert_eq!(option_key_to_action("T"), Some("tan"));
+        assert_eq!(option_key_to_action("u"), Some("x²"));
+        assert_eq!(option_key_to_action("U"), Some("x²"));
+        assert_eq!(option_key_to_action("3"), Some("x³"));
+        assert_eq!(option_key_to_action("w"), Some("xʸ"));
+        assert_eq!(option_key_to_action("W"), Some("xʸ"));
+        assert_eq!(option_key_to_action("d"), Some("10ˣ"));
+        assert_eq!(option_key_to_action("D"), Some("10ˣ"));
+        assert_eq!(option_key_to_action("n"), Some("EE"));
+        assert_eq!(option_key_to_action("N"), Some("EE"));
+        assert_eq!(option_key_to_action("b"), Some("∛"));
+        assert_eq!(option_key_to_action("B"), Some("∛"));
+
+        // Funzioni scientifiche Livello 2
+        assert_eq!(option_key_to_action("i"), Some("1/x"));
+        assert_eq!(option_key_to_action("I"), Some("1/x"));
+        assert_eq!(option_key_to_action("x"), Some("e^x"));
+        assert_eq!(option_key_to_action("X"), Some("e^x"));
+        assert_eq!(option_key_to_action("y"), Some("ʸ√x"));
+        assert_eq!(option_key_to_action("Y"), Some("ʸ√x"));
+        assert_eq!(option_key_to_action("p"), Some("π"));
+        assert_eq!(option_key_to_action("P"), Some("π"));
         assert_eq!(option_key_to_action("e"), Some("e"));
         assert_eq!(option_key_to_action("E"), Some("e"));
+        assert_eq!(option_key_to_action("f"), Some("x!"));
+        assert_eq!(option_key_to_action("F"), Some("x!"));
+        assert_eq!(option_key_to_action("h"), Some("sinh"));
+        assert_eq!(option_key_to_action("H"), Some("sinh"));
+        assert_eq!(option_key_to_action("o"), Some("cosh"));
+        assert_eq!(option_key_to_action("O"), Some("cosh"));
+        assert_eq!(option_key_to_action("z"), Some("tanh"));
+        assert_eq!(option_key_to_action("Z"), Some("tanh"));
+        assert_eq!(option_key_to_action("j"), Some("sin⁻¹"));
+        assert_eq!(option_key_to_action("J"), Some("sin⁻¹"));
+        assert_eq!(option_key_to_action("k"), Some("cos⁻¹"));
+        assert_eq!(option_key_to_action("K"), Some("cos⁻¹"));
+        assert_eq!(option_key_to_action("v"), Some("tan⁻¹"));
+        assert_eq!(option_key_to_action("V"), Some("tan⁻¹"));
 
+        // 2 comandi di registro
         assert_eq!(option_key_to_action("m"), Some("STO"));
         assert_eq!(option_key_to_action("M"), Some("STO"));
         assert_eq!(option_key_to_action("r"), Some("RCL"));
         assert_eq!(option_key_to_action("R"), Some("RCL"));
 
-        assert_eq!(option_key_to_action("z"), None);
+        // Tasto 2º
+        assert_eq!(option_key_to_action("2"), Some("2º"));
+
+        // Commutatore gradi/radianti
+        assert_eq!(option_key_to_action("a"), Some("deg_rad_toggle"));
+        assert_eq!(option_key_to_action("A"), Some("deg_rad_toggle"));
+
+        // Non mappati
         assert_eq!(option_key_to_action("1"), None);
+        assert_eq!(option_key_to_action("4"), None);
     }
 
     #[test]
@@ -333,7 +652,11 @@ mod tests {
         assert_eq!(mode.window_width(), 528);
 
         mode = mode.toggle();
-        assert!(!mode.is_scientific());
+        assert!(mode.is_programmer());
+        assert_eq!(mode.window_width(), 528);
+
+        mode = mode.toggle();
+        assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360);
     }
 }
