@@ -13,14 +13,24 @@ if [ ! -f Cargo.toml ]; then
   exit 1
 fi
 
+# RPN_SKIP_GTK=1 esclude `rpn-ui-gtk` da clippy e test. Serve dove GTK non è installabile o non ha
+# senso: il runner macOS della CI non ha le librerie (gdk-pixbuf, pango) e la crate è per Linux, dove
+# la verifica la fa la gamba ubuntu. In locale, con GTK installato, non va impostata: si verifica tutto.
+EXCLUDE=""
+if [ "${RPN_SKIP_GTK:-0}" = "1" ]; then
+  EXCLUDE="--exclude rpn-ui-gtk"
+  echo "NOTA: rpn-ui-gtk esclusa da clippy/test (RPN_SKIP_GTK=1)"
+fi
+
 echo "== cargo fmt --all -- --check"
 cargo fmt --all -- --check
 
-echo "== cargo clippy --workspace --all-targets -- -D warnings"
-cargo clippy --workspace --all-targets -- -D warnings
+echo "== cargo clippy --workspace $EXCLUDE --all-targets -- -D warnings"
+# $EXCLUDE è volutamente non quotato: vuoto deve sparire, altrimenti deve dividersi in due parole.
+cargo clippy --workspace $EXCLUDE --all-targets -- -D warnings
 
-echo "== cargo test --workspace"
-cargo test --workspace
+echo "== cargo test --workspace $EXCLUDE"
+cargo test --workspace $EXCLUDE
 
 # Controllo dell'altra piattaforma: la crate UI macOS è macOS-only, ma i suoi test li compila anche Linux.
 # La crate UI GTK non può essere compilata in cross-compilazione da macOS (pkg-config non fa cross-compile di GTK);

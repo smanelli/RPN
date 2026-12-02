@@ -26,4 +26,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
       - name: Verifica (fmt, clippy, test)
+        # Su macOS la crate `rpn-ui-gtk` non si compila (i runner non hanno GTK e la crate è per Linux):
+        # la sua verifica Linux la fa la gamba ubuntu, che ha le librerie vere.
         run: bash scripts/check.sh
+        env:
+          RPN_SKIP_GTK: ${{ runner.os == 'Linux' && '0' || '1' }}
