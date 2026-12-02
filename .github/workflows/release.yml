@@ -26,12 +26,17 @@ jobs:
         run: ./target/release/rpn -e "3 4 +" | grep -qx 7
       - name: Bundle .app (solo macOS)
         if: runner.os == 'macOS'
-        run: bash scripts/make-app-bundle.sh
+        run: |
+          bash scripts/make-app-bundle.sh
+          # Zip del bundle INTERO, non del suo contenuto: chi scarica l'artifact deve trovare
+          # RPN.app pronto da trascinare in /Applications. `ditto --keepParent` conserva la
+          # cartella RPN.app, i permessi e la struttura del bundle (zip da solo non lo fa).
+          ditto -c -k --sequesterRsrc --keepParent target/RPN.app target/RPN.app.zip
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
           name: RPN-app-macos
-          path: target/RPN.app
+          path: target/RPN.app.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
