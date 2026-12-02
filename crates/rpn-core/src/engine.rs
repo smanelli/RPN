@@ -26,6 +26,51 @@ impl std::fmt::Display for AngleMode {
     }
 }
 
+/// Modalità numerica del motore: reale o intera a 64 bit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NumberMode {
+    #[default]
+    Real,
+    Integer,
+}
+
+impl std::fmt::Display for NumberMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Real => write!(f, "real"),
+            Self::Integer => write!(f, "int"),
+        }
+    }
+}
+
+/// Base numerica per la modalità intera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Base {
+    Bin = 2,
+    Oct = 8,
+    #[default]
+    Dec = 10,
+    Hex = 16,
+}
+
+impl Base {
+    #[must_use]
+    pub const fn radix(self) -> u32 {
+        self as u32
+    }
+}
+
+impl std::fmt::Display for Base {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bin => write!(f, "bin"),
+            Self::Oct => write!(f, "oct"),
+            Self::Dec => write!(f, "dec"),
+            Self::Hex => write!(f, "hex"),
+        }
+    }
+}
+
 /// Numero massimo di passi conservati nella storia per l'undo.
 pub const MAX_UNDO_DEPTH: usize = 100;
 
@@ -45,6 +90,13 @@ pub enum Outcome {
     },
     /// Modalità d'angolo modificata (deg o rad).
     AngleModeChanged { mode: AngleMode, top: Option<Value> },
+    /// Modalità numerica modificata (real o int).
+    NumberModeChanged {
+        mode: NumberMode,
+        top: Option<Value>,
+    },
+    /// Base numerica modificata (bin, oct, dec, hex).
+    BaseChanged { base: Base, top: Option<Value> },
 }
 
 impl Outcome {
@@ -56,7 +108,9 @@ impl Outcome {
             Self::Applied { top, .. }
             | Self::Stored { top, .. }
             | Self::Recalled { top, .. }
-            | Self::AngleModeChanged { top, .. } => *top,
+            | Self::AngleModeChanged { top, .. }
+            | Self::NumberModeChanged { top, .. }
+            | Self::BaseChanged { top, .. } => *top,
         }
     }
 }
@@ -73,6 +127,8 @@ pub struct Engine {
     registers: [Value; REGISTERS],
     history: VecDeque<Snapshot>,
     angle_mode: AngleMode,
+    number_mode: NumberMode,
+    base: Base,
 }
 
 impl Default for Engine {
@@ -89,6 +145,8 @@ impl Engine {
             registers: [Value::Real(0.0); REGISTERS],
             history: VecDeque::new(),
             angle_mode: AngleMode::Rad,
+            number_mode: NumberMode::Real,
+            base: Base::Dec,
         }
     }
 
@@ -101,6 +159,67 @@ impl Engine {
     /// Imposta la modalità d'angolo (non entra nella storia dell'undo).
     pub fn set_angle_mode(&mut self, mode: AngleMode) {
         self.angle_mode = mode;
+    }
+
+    /// Modalità numerica attiva (Real o Integer).
+    #[must_use]
+    pub fn number_mode(&self) -> NumberMode {
+        self.number_mode
+    }
+
+    /// Imposta la modalità numerica (non entra nella storia dell'undo).
+    ///
+    /// Al passaggio a `Integer` lo stack e i registri si convertono: `Value::Real(v)` → `Value::Int(v as i64)`.
+    /// In Rust `as i64` tronca verso zero e satura a `i64::MIN/MAX`, quindi `inf` e `NaN` diventano valori finiti.
+    /// Al ritorno a `Real`: `Value::Int(i)` → `Value::Real(i as f64)`.
+    pub fn set_number_mode(&mut self, mode: NumberMode) {
+        if self.number_mode == mode {
+            return;
+        }
+        self.number_mode = mode;
+        match mode {
+            NumberMode::Integer => {
+                for val in &mut self.stack {
+                    if let Value::Real(v) = *val {
+                        *val = Value::Int(v as i64);
+                    }
+                }
+                for val in &mut self.registers {
+                    if let Value::Real(v) = *val {
+                        *val = Value::Int(v as i64);
+                    }
+                }
+            }
+            NumberMode::Real => {
+                for val in &mut self.stack {
+                    if let Value::Int(i) = *val {
+                        *val = Value::Real(i as f64);
+                    }
+                }
+                for val in &mut self.registers {
+                    if let Value::Int(i) = *val {
+                        *val = Value::Real(i as f64);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Base numerica attiva per la modalità intera.
+    #[must_use]
+    pub fn base(&self) -> Base {
+        self.base
+    }
+
+    /// Imposta la base numerica (non entra nella storia dell'undo).
+    ///
+    /// `set_base` con una base diversa da `Dec` implica `NumberMode::Integer`.
+    /// `set_base(Dec)` non forza `Real`.
+    pub fn set_base(&mut self, base: Base) {
+        self.base = base;
+        if base != Base::Dec {
+            self.set_number_mode(NumberMode::Integer);
+        }
     }
 
     /// Vista sullo stack, dal basso alla cima.
@@ -189,7 +308,10 @@ impl Engine {
     pub fn apply_command(&mut self, command: Command) -> Result<Outcome, RpnError> {
         match command {
             Command::Op(op) => {
-                let needed = op.arity();
+                let needed = match (op, self.number_mode) {
+                    (Op::Percent, NumberMode::Integer) => 2,
+                    _ => op.arity(),
+                };
                 let found = self.stack.len();
                 if found < needed {
                     return Err(RpnError::StackUnderflow { op, needed, found });
@@ -200,64 +322,61 @@ impl Engine {
 
                 let outcome = match op {
                     Op::Add => {
-                        let b = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let a = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let res = Value::Real(a + b);
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => Value::Int(x.wrapping_add(y)),
+                            _ => Value::Real(a.as_f64() + b.as_f64()),
+                        };
                         self.stack.push(res);
                         Outcome::Applied { op, top: Some(res) }
                     }
                     Op::Sub => {
-                        let b = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let a = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let res = Value::Real(a - b);
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => Value::Int(x.wrapping_sub(y)),
+                            _ => Value::Real(a.as_f64() - b.as_f64()),
+                        };
                         self.stack.push(res);
                         Outcome::Applied { op, top: Some(res) }
                     }
                     Op::Mul => {
-                        let b = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let a = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let res = Value::Real(a * b);
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => Value::Int(x.wrapping_mul(y)),
+                            _ => Value::Real(a.as_f64() * b.as_f64()),
+                        };
                         self.stack.push(res);
                         Outcome::Applied { op, top: Some(res) }
                     }
                     Op::Div => {
-                        let b = self.stack[found - 1].as_f64();
-                        if b == 0.0 {
-                            return Err(RpnError::DivisionByZero);
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                if y == 0 {
+                                    return Err(RpnError::DivisionByZero);
+                                }
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x.wrapping_div(y));
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => {
+                                let y = b.as_f64();
+                                if y == 0.0 {
+                                    return Err(RpnError::DivisionByZero);
+                                }
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Real(a.as_f64() / y);
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
                         }
-                        self.stack.pop();
-                        let a = self
-                            .stack
-                            .pop()
-                            .expect("stack has enough elements")
-                            .as_f64();
-                        let res = Value::Real(a / b);
-                        self.stack.push(res);
-                        Outcome::Applied { op, top: Some(res) }
                     }
                     Op::Dup => {
                         let val = self.stack[found - 1];
@@ -276,17 +395,48 @@ impl Engine {
                     }
                     Op::Neg => {
                         let last = found - 1;
-                        let res = Value::Real(-self.stack[last].as_f64());
+                        let res = match self.stack[last] {
+                            Value::Int(i) => Value::Int(i.wrapping_neg()),
+                            Value::Real(v) => Value::Real(-v),
+                        };
                         self.stack[last] = res;
                         let top = Some(res);
                         Outcome::Applied { op, top }
                     }
                     Op::Percent => {
-                        let last = found - 1;
-                        let res = Value::Real(self.stack[last].as_f64() / 100.0);
-                        self.stack[last] = res;
-                        let top = Some(res);
-                        Outcome::Applied { op, top }
+                        if self.number_mode == NumberMode::Integer {
+                            let b = self.stack[found - 1];
+                            let a = self.stack[found - 2];
+                            match (a, b) {
+                                (Value::Int(x), Value::Int(y)) => {
+                                    if y == 0 {
+                                        return Err(RpnError::DivisionByZero);
+                                    }
+                                    self.stack.pop();
+                                    self.stack.pop();
+                                    let res = Value::Int(x.wrapping_rem(y));
+                                    self.stack.push(res);
+                                    Outcome::Applied { op, top: Some(res) }
+                                }
+                                _ => {
+                                    let y = b.as_f64();
+                                    if y == 0.0 {
+                                        return Err(RpnError::DivisionByZero);
+                                    }
+                                    self.stack.pop();
+                                    self.stack.pop();
+                                    let res = Value::Real(a.as_f64() % y);
+                                    self.stack.push(res);
+                                    Outcome::Applied { op, top: Some(res) }
+                                }
+                            }
+                        } else {
+                            let last = found - 1;
+                            let res = Value::Real(self.stack[last].as_f64() / 100.0);
+                            self.stack[last] = res;
+                            let top = Some(res);
+                            Outcome::Applied { op, top }
+                        }
                     }
                     Op::RollDown => {
                         let k = found.min(4);
@@ -594,6 +744,16 @@ impl Engine {
                     top,
                 })
             }
+            Command::SetMode(mode) => {
+                self.set_number_mode(mode);
+                let top = self.top();
+                Ok(Outcome::NumberModeChanged { mode, top })
+            }
+            Command::SetBase(base) => {
+                self.set_base(base);
+                let top = self.top();
+                Ok(Outcome::BaseChanged { base, top })
+            }
         }
     }
 
@@ -608,37 +768,140 @@ impl Engine {
         let mut idx = 0;
 
         while idx < tokens.len() {
+            // Trappola da rispettare: eval_line prova PRIMA i comandi.
+            // In esadecimale il token isolato 'e' resta la costante di Eulero,
+            // e per scrivere 14 serve una cifra in più ('1E', '0e').
             if let Some((command, consumed)) = crate::command::parse(&tokens[idx..])? {
                 let outcome = working.apply_command(command)?;
                 outcomes.push(outcome);
                 idx += consumed;
             } else {
                 let token = tokens[idx];
-                if let Ok(num) = token.parse::<Num>() {
-                    // D12: un token numerico è valido solo se finito.
-                    if !num.is_finite() {
-                        return Err(RpnError::BadNumber {
-                            token: token.to_string(),
-                        });
+                match working.number_mode {
+                    NumberMode::Real => {
+                        if let Ok(num) = token.parse::<Num>() {
+                            // D12: un token numerico è valido solo se finito.
+                            if !num.is_finite() {
+                                return Err(RpnError::BadNumber {
+                                    token: token.to_string(),
+                                });
+                            }
+                            let val = Value::Real(num);
+                            working.push(val);
+                            outcomes.push(Outcome::Pushed(val));
+                            idx += 1;
+                        } else if looks_like_number(token) {
+                            return Err(RpnError::BadNumber {
+                                token: token.to_string(),
+                            });
+                        } else {
+                            return Err(RpnError::UnknownToken {
+                                token: token.to_string(),
+                            });
+                        }
                     }
-                    let val = Value::Real(num);
-                    working.push(val);
-                    outcomes.push(Outcome::Pushed(val));
-                    idx += 1;
-                } else if looks_like_number(token) {
-                    return Err(RpnError::BadNumber {
-                        token: token.to_string(),
-                    });
-                } else {
-                    return Err(RpnError::UnknownToken {
-                        token: token.to_string(),
-                    });
+                    NumberMode::Integer => {
+                        let i = parse_integer_token(token, working.base)?;
+                        let val = Value::Int(i);
+                        working.push(val);
+                        outcomes.push(Outcome::Pushed(val));
+                        idx += 1;
+                    }
                 }
             }
         }
 
         *self = working;
         Ok(outcomes)
+    }
+}
+
+fn parse_integer_token(token: &str, base: Base) -> Result<i64, RpnError> {
+    match base {
+        Base::Dec => {
+            // Dec: cifre 0-9 con segno - opzionale. Fuori intervallo di i64 -> RpnError::BadNumber.
+            if let Ok(n) = token.parse::<i64>() {
+                Ok(n)
+            } else if looks_like_number(token) {
+                Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                })
+            } else {
+                Err(RpnError::UnknownToken {
+                    token: token.to_string(),
+                })
+            }
+        }
+        Base::Hex => {
+            // Hex: cifre 0-9A-Fa-f, prefisso 0x/0X opzionale, maiuscole accettate.
+            // Fuori intervallo di i64 -> RpnError::BadNumber (non troncare in silenzio).
+            let s = token
+                .strip_prefix("0x")
+                .or_else(|| token.strip_prefix("0X"))
+                .unwrap_or(token);
+
+            if s.is_empty() {
+                return Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                });
+            }
+
+            if s.chars().all(|c| c.is_ascii_hexdigit()) {
+                match u64::from_str_radix(s, 16) {
+                    Ok(u) => Ok(u as i64),
+                    Err(_) => Err(RpnError::BadNumber {
+                        token: token.to_string(),
+                    }),
+                }
+            } else if token.starts_with("0x") || token.starts_with("0X") || looks_like_number(token)
+            {
+                Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                })
+            } else {
+                Err(RpnError::UnknownToken {
+                    token: token.to_string(),
+                })
+            }
+        }
+        Base::Oct => {
+            // Oct: cifre 0-7. Fuori intervallo di i64 -> RpnError::BadNumber.
+            if !token.is_empty() && token.chars().all(|c| ('0'..='7').contains(&c)) {
+                match u64::from_str_radix(token, 8) {
+                    Ok(u) => Ok(u as i64),
+                    Err(_) => Err(RpnError::BadNumber {
+                        token: token.to_string(),
+                    }),
+                }
+            } else if looks_like_number(token) {
+                Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                })
+            } else {
+                Err(RpnError::UnknownToken {
+                    token: token.to_string(),
+                })
+            }
+        }
+        Base::Bin => {
+            // Bin: cifre 0-1. Fuori intervallo di i64 -> RpnError::BadNumber.
+            if !token.is_empty() && token.chars().all(|c| c == '0' || c == '1') {
+                match u64::from_str_radix(token, 2) {
+                    Ok(u) => Ok(u as i64),
+                    Err(_) => Err(RpnError::BadNumber {
+                        token: token.to_string(),
+                    }),
+                }
+            } else if looks_like_number(token) {
+                Err(RpnError::BadNumber {
+                    token: token.to_string(),
+                })
+            } else {
+                Err(RpnError::UnknownToken {
+                    token: token.to_string(),
+                })
+            }
+        }
     }
 }
 
@@ -2578,5 +2841,433 @@ mod tests {
         engine.clear();
         engine.eval_line("-8 2 yroot").expect("-8 2 yroot");
         assert!(engine.top().expect("top").as_f64().is_nan());
+    }
+
+    #[test]
+    fn test_number_mode_and_conversion() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.number_mode(), NumberMode::Real);
+
+        // 1.9 int -> stack [1]
+        engine.eval_line("1.9 int").expect("1.9 int");
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+        assert_eq!(engine.stack(), &[Value::Int(1)]);
+        assert_eq!(engine.top(), Some(Value::Int(1)));
+
+        // Ritorno a real: [1] -> [1.0]
+        engine.eval_line("real").expect("real");
+        assert_eq!(engine.number_mode(), NumberMode::Real);
+        assert_eq!(engine.stack(), &[Value::Real(1.0)]);
+
+        // Conversione anche dei registri
+        let mut engine_reg = Engine::new();
+        engine_reg.eval_line("3.7 sto 0").expect("sto 0");
+        assert_eq!(engine_reg.register(0), Some(Value::Real(3.7)));
+
+        engine_reg.set_number_mode(NumberMode::Integer);
+        // 3.7 troncato verso zero a 3
+        assert_eq!(engine_reg.register(0), Some(Value::Int(3)));
+
+        engine_reg.set_number_mode(NumberMode::Real);
+        assert_eq!(engine_reg.register(0), Some(Value::Real(3.0)));
+
+        // Saturazione di valori speciali (inf, -inf, nan) a finiti
+        let mut engine_spec = Engine::new();
+        engine_spec.push(Value::Real(f64::INFINITY));
+        engine_spec.push(Value::Real(f64::NEG_INFINITY));
+        engine_spec.push(Value::Real(f64::NAN));
+        engine_spec.set_number_mode(NumberMode::Integer);
+        assert_eq!(
+            engine_spec.stack(),
+            &[
+                Value::Int(i64::MAX),
+                Value::Int(i64::MIN),
+                Value::Int(0), // in Rust NaN as i64 == 0
+            ]
+        );
+    }
+
+    #[test]
+    fn test_base_settings_and_integer_mode_implication() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.base(), Base::Dec);
+        assert_eq!(engine.number_mode(), NumberMode::Real);
+
+        // set_base con base diversa da Dec implica NumberMode::Integer
+        engine.set_base(Base::Hex);
+        assert_eq!(engine.base(), Base::Hex);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+
+        engine.set_number_mode(NumberMode::Real);
+        engine.set_base(Base::Bin);
+        assert_eq!(engine.base(), Base::Bin);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+
+        engine.set_number_mode(NumberMode::Real);
+        engine.set_base(Base::Oct);
+        assert_eq!(engine.base(), Base::Oct);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+
+        // set_base(Dec) non forza Real: se era Integer resta Integer
+        engine.set_base(Base::Dec);
+        assert_eq!(engine.base(), Base::Dec);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+
+        // Tramite comandi in eval_line
+        let mut engine_cmd = Engine::new();
+        engine_cmd.eval_line("hex").expect("hex");
+        assert_eq!(engine_cmd.base(), Base::Hex);
+        assert_eq!(engine_cmd.number_mode(), NumberMode::Integer);
+
+        engine_cmd.eval_line("dec").expect("dec");
+        assert_eq!(engine_cmd.base(), Base::Dec);
+        assert_eq!(engine_cmd.number_mode(), NumberMode::Integer);
+    }
+
+    #[test]
+    fn test_bases_read_and_write_roundtrip() {
+        use crate::value::format_value;
+
+        // Dec
+        let mut engine = Engine::new();
+        engine.eval_line("int 123").expect("int 123");
+        assert_eq!(engine.top(), Some(Value::Int(123)));
+        assert_eq!(format_value(&engine.top().unwrap(), engine.base()), "123");
+
+        engine.eval_line("-123").expect("-123");
+        assert_eq!(engine.top(), Some(Value::Int(-123)));
+        assert_eq!(format_value(&engine.top().unwrap(), engine.base()), "-123");
+
+        // Hex: lettura con e senza prefisso 0x/0X, maiuscole e minuscole
+        let mut engine_hex = Engine::new();
+        engine_hex.eval_line("hex ff").expect("hex ff");
+        assert_eq!(engine_hex.top(), Some(Value::Int(255)));
+        assert_eq!(
+            format_value(&engine_hex.top().unwrap(), engine_hex.base()),
+            "FF"
+        );
+
+        engine_hex.eval_line("0x10 0X20").expect("0x10 0X20");
+        assert_eq!(engine_hex.top(), Some(Value::Int(32)));
+
+        // Hex: lettura parola a 64 bit complemento a due
+        engine_hex
+            .eval_line("FFFFFFFFFFFFFF01")
+            .expect("-255 in hex");
+        assert_eq!(engine_hex.top(), Some(Value::Int(-255)));
+        assert_eq!(
+            format_value(&engine_hex.top().unwrap(), engine_hex.base()),
+            "FFFFFFFFFFFFFF01"
+        );
+
+        // Round-trip hex -> dec: 'hex ff dec'
+        let mut engine_rt = Engine::new();
+        engine_rt.eval_line("hex ff dec").expect("hex ff dec");
+        assert_eq!(engine_rt.base(), Base::Dec);
+        assert_eq!(engine_rt.top(), Some(Value::Int(255)));
+        assert_eq!(
+            format_value(&engine_rt.top().unwrap(), engine_rt.base()),
+            "255"
+        );
+
+        // Oct: lettura cifre 0-7 e formattazione
+        let mut engine_oct = Engine::new();
+        engine_oct.eval_line("oct 377").expect("oct 377");
+        assert_eq!(engine_oct.top(), Some(Value::Int(255)));
+        assert_eq!(
+            format_value(&engine_oct.top().unwrap(), engine_oct.base()),
+            "377"
+        );
+
+        // Bin: lettura cifre 0-1 e formattazione
+        let mut engine_bin = Engine::new();
+        engine_bin.eval_line("bin 11111111").expect("bin 11111111");
+        assert_eq!(engine_bin.top(), Some(Value::Int(255)));
+        assert_eq!(
+            format_value(&engine_bin.top().unwrap(), engine_bin.base()),
+            "11111111"
+        );
+    }
+
+    #[test]
+    fn test_integer_division_and_truncation() {
+        let mut engine = Engine::new();
+        // 99 / 10 -> 9
+        engine.eval_line("int 99 10 /").expect("99 10 /");
+        assert_eq!(engine.top(), Some(Value::Int(9)));
+
+        // -9 / 2 -> -4 (troncamento verso zero)
+        engine.clear();
+        engine.eval_line("int -9 2 /").expect("-9 2 /");
+        assert_eq!(engine.top(), Some(Value::Int(-4)));
+
+        // 9 / -2 -> -4
+        engine.clear();
+        engine.eval_line("int 9 -2 /").expect("9 -2 /");
+        assert_eq!(engine.top(), Some(Value::Int(-4)));
+
+        // -9 / -2 -> 4
+        engine.clear();
+        engine.eval_line("int -9 -2 /").expect("-9 -2 /");
+        assert_eq!(engine.top(), Some(Value::Int(4)));
+    }
+
+    #[test]
+    fn test_integer_remainder() {
+        let mut engine = Engine::new();
+        // 99 % 10 -> 9
+        engine.eval_line("int 99 10 %").expect("99 10 %");
+        assert_eq!(engine.top(), Some(Value::Int(9)));
+
+        // -9 % 2 -> -1 (stesso segno della divisione intera di Rust)
+        engine.clear();
+        engine.eval_line("int -9 2 %").expect("-9 2 %");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+
+        // 9 % -2 -> 1
+        engine.clear();
+        engine.eval_line("int 9 -2 %").expect("9 -2 %");
+        assert_eq!(engine.top(), Some(Value::Int(1)));
+
+        // -9 % -2 -> -1
+        engine.clear();
+        engine.eval_line("int -9 -2 %").expect("-9 -2 %");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+    }
+
+    #[test]
+    fn test_integer_wrapping_arithmetic() {
+        let mut engine = Engine::new();
+
+        // i64::MAX + 1 -> i64::MIN
+        engine
+            .eval_line("int 9223372036854775807 1 +")
+            .expect("MAX + 1");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // i64::MIN - 1 -> i64::MAX
+        engine.eval_line("1 -").expect("MIN - 1");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MAX)));
+
+        // i64::MAX * 2 -> -2
+        engine.clear();
+        engine
+            .eval_line("int 9223372036854775807 2 *")
+            .expect("MAX * 2");
+        assert_eq!(engine.top(), Some(Value::Int(-2)));
+
+        // i64::MIN neg -> i64::MIN (wrapping_neg)
+        engine.clear();
+        engine.push(Value::Int(i64::MIN));
+        engine.eval_line("neg").expect("MIN neg");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // i64::MIN / -1 -> i64::MIN (wrapping_div non va in panico)
+        engine.clear();
+        engine.push(Value::Int(i64::MIN));
+        engine.push(Value::Int(-1));
+        engine.apply(Op::Div).expect("MIN / -1");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // i64::MIN % -1 -> 0 (wrapping_rem)
+        engine.clear();
+        engine.push(Value::Int(i64::MIN));
+        engine.push(Value::Int(-1));
+        engine.apply(Op::Percent).expect("MIN % -1");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+    }
+
+    #[test]
+    fn test_integer_division_by_zero() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.eval_line("int 42 0 /"),
+            Err(RpnError::DivisionByZero)
+        );
+
+        let mut engine_mod = Engine::new();
+        assert_eq!(
+            engine_mod.eval_line("int 42 0 %"),
+            Err(RpnError::DivisionByZero)
+        );
+    }
+
+    #[test]
+    fn test_hex_token_1e_and_euler_e_trap() {
+        let mut engine = Engine::new();
+
+        // Trappola da rispettare: eval_line prova prima i comandi.
+        // In esadecimale il token isolato 'e' resta la costante di Eulero.
+        engine.eval_line("hex e").expect("hex e");
+        assert_eq!(engine.top(), Some(Value::Real(std::f64::consts::E)));
+
+        // Per scrivere 14 serve una cifra in più ('1E' è 30, '0e' / '0E' è 14)
+        engine.clear();
+        engine.eval_line("hex 1E").expect("hex 1E");
+        assert_eq!(engine.top(), Some(Value::Int(30)));
+
+        engine.clear();
+        engine.eval_line("hex 0e").expect("hex 0e");
+        assert_eq!(engine.top(), Some(Value::Int(14)));
+
+        engine.clear();
+        engine.eval_line("hex 0E").expect("hex 0E");
+        assert_eq!(engine.top(), Some(Value::Int(14)));
+
+        engine.clear();
+        engine.eval_line("hex 0xE").expect("hex 0xE");
+        assert_eq!(engine.top(), Some(Value::Int(14)));
+    }
+
+    #[test]
+    fn test_mixed_operations_never_panic() {
+        let mut engine = Engine::new();
+
+        // 2 1.5 + (misto in modalità reale) -> 3.5
+        engine.eval_line("2 1.5 +").expect("2 1.5 +");
+        assert_eq!(engine.top(), Some(Value::Real(3.5)));
+
+        // Operandi espliciti Int e Real
+        let mut engine_mix = Engine::new();
+        engine_mix.push(Value::Int(10));
+        engine_mix.push(Value::Real(2.5));
+        engine_mix.apply(Op::Add).expect("mix add");
+        assert_eq!(engine_mix.top(), Some(Value::Real(12.5)));
+
+        engine_mix.push(Value::Real(2.5));
+        engine_mix.apply(Op::Sub).expect("mix sub");
+        assert_eq!(engine_mix.top(), Some(Value::Real(10.0)));
+
+        engine_mix.push(Value::Int(2));
+        engine_mix.apply(Op::Mul).expect("mix mul");
+        assert_eq!(engine_mix.top(), Some(Value::Real(20.0)));
+
+        engine_mix.push(Value::Int(4));
+        engine_mix.apply(Op::Div).expect("mix div");
+        assert_eq!(engine_mix.top(), Some(Value::Real(5.0)));
+
+        // Mixed % in Integer mode
+        engine_mix.set_number_mode(NumberMode::Integer);
+        engine_mix.push(Value::Real(2.0));
+        engine_mix.apply(Op::Percent).expect("mix percent");
+        assert_eq!(engine_mix.top(), Some(Value::Real(1.0))); // 5.0 % 2.0 = 1.0
+
+        // Divisione per zero mista
+        engine_mix.push(Value::Real(0.0));
+        assert_eq!(engine_mix.apply(Op::Div), Err(RpnError::DivisionByZero));
+    }
+
+    #[test]
+    fn test_integer_out_of_range_and_bad_tokens() {
+        // Dec: fuori intervallo i64
+        let mut engine_dec = Engine::new();
+        engine_dec.set_number_mode(NumberMode::Integer);
+        assert_eq!(
+            engine_dec.eval_line("9223372036854775808"),
+            Err(RpnError::BadNumber {
+                token: "9223372036854775808".to_string()
+            })
+        );
+        assert_eq!(
+            engine_dec.eval_line("-9223372036854775809"),
+            Err(RpnError::BadNumber {
+                token: "-9223372036854775809".to_string()
+            })
+        );
+        assert_eq!(
+            engine_dec.eval_line("1.5"),
+            Err(RpnError::BadNumber {
+                token: "1.5".to_string()
+            })
+        );
+        assert_eq!(
+            engine_dec.eval_line("foo"),
+            Err(RpnError::UnknownToken {
+                token: "foo".to_string()
+            })
+        );
+
+        // Hex: fuori intervallo (> 64 bit / 16 cifre hex)
+        let mut engine_hex = Engine::new();
+        engine_hex.set_base(Base::Hex);
+        assert_eq!(
+            engine_hex.eval_line("10000000000000000"),
+            Err(RpnError::BadNumber {
+                token: "10000000000000000".to_string()
+            })
+        );
+        assert_eq!(
+            engine_hex.eval_line("0x"),
+            Err(RpnError::BadNumber {
+                token: "0x".to_string()
+            })
+        );
+        assert_eq!(
+            engine_hex.eval_line("12G"),
+            Err(RpnError::BadNumber {
+                token: "12G".to_string()
+            })
+        );
+        assert_eq!(
+            engine_hex.eval_line("foo"),
+            Err(RpnError::UnknownToken {
+                token: "foo".to_string()
+            })
+        );
+
+        // Oct: fuori intervallo o cifra invalida
+        let mut engine_oct = Engine::new();
+        engine_oct.set_base(Base::Oct);
+        assert_eq!(
+            engine_oct.eval_line("2000000000000000000000"),
+            Err(RpnError::BadNumber {
+                token: "2000000000000000000000".to_string()
+            })
+        );
+        assert_eq!(
+            engine_oct.eval_line("89"),
+            Err(RpnError::BadNumber {
+                token: "89".to_string()
+            })
+        );
+
+        // Bin: fuori intervallo o cifra invalida
+        let mut engine_bin = Engine::new();
+        engine_bin.set_base(Base::Bin);
+        let big_bin = "1".repeat(65);
+        assert_eq!(
+            engine_bin.eval_line(&big_bin),
+            Err(RpnError::BadNumber { token: big_bin })
+        );
+        assert_eq!(
+            engine_bin.eval_line("102"),
+            Err(RpnError::BadNumber {
+                token: "102".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn test_mode_and_base_not_in_undo() {
+        let mut engine = Engine::new();
+
+        // int e hex non generano passi di undo
+        engine.eval_line("int").expect("int");
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.can_undo());
+
+        engine.eval_line("hex").expect("hex");
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.can_undo());
+
+        // Azione calcolata: undo annulla il calcolo ma non la modalità o base
+        engine.eval_line("10 20 +").expect("10 20 +");
+        assert_eq!(engine.undo_depth(), 3);
+        assert_eq!(engine.base(), Base::Hex);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
+
+        assert!(engine.undo()); // annulla +
+        assert_eq!(engine.base(), Base::Hex);
+        assert_eq!(engine.number_mode(), NumberMode::Integer);
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! Vedi DESIGN.md, §5 e decisione D3.
 
-use rpn_core::Engine;
+use rpn_core::{Engine, format_value};
 use std::env;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process;
@@ -95,11 +95,14 @@ fn run_repl(show_stack: bool) -> i32 {
                 {
                     if engine.undo() {
                         if show_stack {
-                            let formatted: Vec<String> =
-                                engine.stack().iter().map(|n| n.to_string()).collect();
+                            let formatted: Vec<String> = engine
+                                .stack()
+                                .iter()
+                                .map(|n| format_value(n, engine.base()))
+                                .collect();
                             println!("[{}]", formatted.join(", "));
                         } else if let Some(top) = engine.top() {
-                            println!("{top}");
+                            println!("{}", format_value(&top, engine.base()));
                         }
                     } else {
                         eprintln!("niente da annullare");
@@ -110,11 +113,14 @@ fn run_repl(show_stack: bool) -> i32 {
                 match engine.eval_line(trimmed) {
                     Ok(_) => {
                         if show_stack {
-                            let formatted: Vec<String> =
-                                engine.stack().iter().map(|n| n.to_string()).collect();
+                            let formatted: Vec<String> = engine
+                                .stack()
+                                .iter()
+                                .map(|n| format_value(n, engine.base()))
+                                .collect();
                             println!("[{}]", formatted.join(", "));
                         } else if let Some(top) = engine.top() {
-                            println!("{top}");
+                            println!("{}", format_value(&top, engine.base()));
                         }
                     }
                     Err(err) => {
@@ -182,7 +188,7 @@ fn main() {
     match engine.eval_line(&expr) {
         Ok(_) => {
             if let Some(top) = engine.top() {
-                println!("{top}");
+                println!("{}", format_value(&top, engine.base()));
             }
             process::exit(0);
         }

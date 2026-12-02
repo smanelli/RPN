@@ -2,6 +2,7 @@
 //!
 //! Vedi DESIGN.md, §4, §6 e decisione D4.
 
+use crate::engine::{Base, NumberMode};
 use crate::error::RpnError;
 use crate::op::Op;
 
@@ -16,6 +17,8 @@ pub enum Command {
     Recall(usize), // RCL n — impila il registro n
     SetDeg,        // DEG — imposta la modalità d'angolo in gradi
     SetRad,        // RAD — imposta la modalità d'angolo in radianti
+    SetMode(NumberMode),
+    SetBase(Base),
 }
 
 impl Command {
@@ -25,7 +28,9 @@ impl Command {
         match self {
             Self::Op(op) => op.arity(),
             Self::Store(_) => 1,
-            Self::Recall(_) | Self::SetDeg | Self::SetRad => 0,
+            Self::Recall(_) | Self::SetDeg | Self::SetRad | Self::SetMode(_) | Self::SetBase(_) => {
+                0
+            }
         }
     }
 }
@@ -38,6 +43,12 @@ impl std::fmt::Display for Command {
             Self::Recall(n) => write!(f, "rcl {n}"),
             Self::SetDeg => write!(f, "deg"),
             Self::SetRad => write!(f, "rad"),
+            Self::SetMode(NumberMode::Integer) => write!(f, "int"),
+            Self::SetMode(NumberMode::Real) => write!(f, "real"),
+            Self::SetBase(Base::Bin) => write!(f, "bin"),
+            Self::SetBase(Base::Oct) => write!(f, "oct"),
+            Self::SetBase(Base::Dec) => write!(f, "dec"),
+            Self::SetBase(Base::Hex) => write!(f, "hex"),
         }
     }
 }
@@ -83,6 +94,30 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
 
     if head.eq_ignore_ascii_case("rad") {
         return Ok(Some((Command::SetRad, 1)));
+    }
+
+    if head.eq_ignore_ascii_case("int") {
+        return Ok(Some((Command::SetMode(NumberMode::Integer), 1)));
+    }
+
+    if head.eq_ignore_ascii_case("real") {
+        return Ok(Some((Command::SetMode(NumberMode::Real), 1)));
+    }
+
+    if head.eq_ignore_ascii_case("bin") {
+        return Ok(Some((Command::SetBase(Base::Bin), 1)));
+    }
+
+    if head.eq_ignore_ascii_case("oct") {
+        return Ok(Some((Command::SetBase(Base::Oct), 1)));
+    }
+
+    if head.eq_ignore_ascii_case("dec") {
+        return Ok(Some((Command::SetBase(Base::Dec), 1)));
+    }
+
+    if head.eq_ignore_ascii_case("hex") {
+        return Ok(Some((Command::SetBase(Base::Hex), 1)));
     }
 
     if let Some(op) = Op::from_token(head) {
@@ -134,6 +169,28 @@ mod tests {
         assert_eq!(parse(&["rad"]), Ok(Some((Command::SetRad, 1))));
         assert_eq!(parse(&["RAD"]), Ok(Some((Command::SetRad, 1))));
         assert_eq!(parse(&["Rad", "pi"]), Ok(Some((Command::SetRad, 1))));
+    }
+
+    #[test]
+    fn test_parse_mode_and_base() {
+        assert_eq!(
+            parse(&["int"]),
+            Ok(Some((Command::SetMode(NumberMode::Integer), 1)))
+        );
+        assert_eq!(
+            parse(&["INT"]),
+            Ok(Some((Command::SetMode(NumberMode::Integer), 1)))
+        );
+        assert_eq!(
+            parse(&["real"]),
+            Ok(Some((Command::SetMode(NumberMode::Real), 1)))
+        );
+        assert_eq!(parse(&["bin"]), Ok(Some((Command::SetBase(Base::Bin), 1))));
+        assert_eq!(parse(&["BIN"]), Ok(Some((Command::SetBase(Base::Bin), 1))));
+        assert_eq!(parse(&["oct"]), Ok(Some((Command::SetBase(Base::Oct), 1))));
+        assert_eq!(parse(&["dec"]), Ok(Some((Command::SetBase(Base::Dec), 1))));
+        assert_eq!(parse(&["hex"]), Ok(Some((Command::SetBase(Base::Hex), 1))));
+        assert_eq!(parse(&["HEX"]), Ok(Some((Command::SetBase(Base::Hex), 1))));
     }
 
     #[test]
@@ -191,11 +248,23 @@ mod tests {
         assert_eq!(Command::Recall(3).arity(), 0);
         assert_eq!(Command::SetDeg.arity(), 0);
         assert_eq!(Command::SetRad.arity(), 0);
+        assert_eq!(Command::SetMode(NumberMode::Integer).arity(), 0);
+        assert_eq!(Command::SetMode(NumberMode::Real).arity(), 0);
+        assert_eq!(Command::SetBase(Base::Bin).arity(), 0);
+        assert_eq!(Command::SetBase(Base::Oct).arity(), 0);
+        assert_eq!(Command::SetBase(Base::Dec).arity(), 0);
+        assert_eq!(Command::SetBase(Base::Hex).arity(), 0);
 
         assert_eq!(Command::Op(Op::Add).to_string(), "+");
         assert_eq!(Command::Store(3).to_string(), "sto 3");
         assert_eq!(Command::Recall(3).to_string(), "rcl 3");
         assert_eq!(Command::SetDeg.to_string(), "deg");
         assert_eq!(Command::SetRad.to_string(), "rad");
+        assert_eq!(Command::SetMode(NumberMode::Integer).to_string(), "int");
+        assert_eq!(Command::SetMode(NumberMode::Real).to_string(), "real");
+        assert_eq!(Command::SetBase(Base::Bin).to_string(), "bin");
+        assert_eq!(Command::SetBase(Base::Oct).to_string(), "oct");
+        assert_eq!(Command::SetBase(Base::Dec).to_string(), "dec");
+        assert_eq!(Command::SetBase(Base::Hex).to_string(), "hex");
     }
 }
