@@ -296,6 +296,34 @@ i registri sono le due capsule più lo stato di attesa. In nessuno dei tre casi 
 Verifica: con `cargo run -p rpn-ui-macos`, `⌘K` mostra e nasconde le due colonne, `9` poi `⌥Q` dà `3`,
 `STO`+`3` memorizza, `RCL`+`3` richiama, `⌘Z` annulla. E `bash scripts/check.sh` verde.
 
+### D19 — UI macOS: pagina scientifica completa a due livelli (2º) e commutatore gradi/radianti
+Fase 8e.
+
+- **12 tasti scientifici su due livelli (24 funzioni)**: 2 colonne × 6 righe di tasti 76×76. Livello 1
+  (predefinito) e Livello 2 (quando il tasto `2º` è attivo). Ogni posizione cambia titolo, tooltip e azione
+  in base al livello attivo. I tooltip seguono rigorosamente il formato `descrizione — scorciatoia`.
+- **Tasto `2º`**: pulsante 76×28 collocato sopra la colonna scientifica a `x = 16.0, y = 524.0` (allineato
+  alle capsule a destra e alla colonna 0 sotto). Si evidenzia con tinta arancione quando attivo; al click o
+  tramite scorciatoia `⌥2` inverte i 12 tasti scientifici.
+- **Commutatore gradi/radianti**: pulsante 44×24 posto nell'angolo inferiore sinistro del display
+  (`x = 20.0, y = 568.0`, scorciatoia `⌥A`). L'etichetta mostra lo stato corrente (`Deg` o `Rad`) e al click
+  commuta `engine.set_angle_mode(..)`. Nessuna conversione aritmetica avviene nella UI.
+- **Angolo all'avvio: default `Deg` nella UI**: all'apertura la UI imposta esplicitamente `engine.set_angle_mode(AngleMode::Deg)`
+  per parità immediata con la Calcolatrice nativa di macOS. Il motore `rpn-core` resta comunque con default
+  `Real` + `Rad` (Fase 8b).
+  *Via di ritorno*: se si preferisce partire in radianti, la riga è una sola: la chiamata a `set_angle_mode` all'avvio
+  in `RpnController::new()`.
+- **Geometria finestra e traslazione**: per fare spazio alla sesta riga di tasti scientifici (`y = 436.0`,
+  passo 84), tutto il contenuto superiore trasla verso l'alto di 84 punti: capsule a `y = 524.0`, display a
+  `y = 564.0..688.0`, pulsante `sci` a `y = 704.0`, altezza contentView `WINDOW_HEIGHT = 744.0`.
+- **Namespace scorciatoie `⌥` a 28 tasti senza collisioni**: le 24 funzioni scientifiche + 2 comandi di
+  memoria (`⌥M`, `⌥R`) + tasto `2º` (`⌥2`) + commutatore angolare (`⌥A`) coprono l'intero alfabeto inglese
+  (26 lettere) più due cifre (`2` e `3`), senza collisioni tra livello 1 e livello 2. Le scorciatoie da tastiera
+  invocano direttamente la funzione indipendentemente dal livello attivo a video.
+- **Verificabilità e test**: `all_button_specs()` asserisce **41 pulsanti** (20 tastierino + 7 capsule + 12
+  scientifici + 1 commutatore sci + 1 tasto 2º). Test dedicati verificano l'assenza di collisioni tra le
+  scorciatoie dei due livelli e la presenza del pulsante del commutatore angolare con i suoi tooltip.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
@@ -436,6 +464,11 @@ Codici di uscita: `0` ok, `1` errore di valutazione, `2` uso errato (argomenti i
 | **6c** | registri e memoria: livello dei comandi con argomento (la soglia di D4, pagata) | **fatto** (`f42116c`, D17) |
 | **6d** | UI: ⌘Z, tastierino scientifico (`⌥`+lettera), registri in due tempi | **fatto** (`07c76f8`, D18) |
 | **7** | Windows e Linux (`rpn-ui-windows`, `rpn-ui-linux`) | **non verificabili qui**: servono macchine reali |
+| **8a** | refactor puro Value { Real, Int } nel motore | **fatto** (`73afd26`) |
+| **8b** | funzioni scientifiche nel motore e modalità angolare (deg/rad) | **fatto** (`99856b3`) |
+| **8c** | modalità intera a 64 bit e basi numeriche (bin, oct, dec, hex) nel motore | **fatto** (`107edd6`) |
+| **8d** | operazioni sui bit a 64 bit nel motore ed errore NotInteger | **fatto** (`32b0f81`) |
+| **8e** | UI macOS: pagina scientifica completa (2º) a 24 funzioni e commutatore gradi/radianti | **fatto** (D19, 41 tasti asseriti dai test, 125 test totali) |
 
 La fase 4 è una **sonda**, non la UI: serve a giudicare la resa di `objc2-app-kit` su una finestra
 sola, *prima* di investire nella UI completa. Se il look & feel non convince, si cambia strada
