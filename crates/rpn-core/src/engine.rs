@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use crate::Num;
+use crate::command::{Command, REGISTERS};
 use crate::error::RpnError;
 use crate::op::Op;
 
@@ -17,12 +18,46 @@ pub enum Outcome {
     Pushed(Num),
     /// Un'operazione è stata eseguita; `top` è la nuova cima (`None` se lo stack è vuoto, es. dopo `drop`).
     Applied { op: Op, top: Option<Num> },
+    /// Il valore in cima allo stack è stato copiato nel registro specificato (`top` non cambia).
+    Stored { register: usize, top: Option<Num> },
+    /// Il valore del registro specificato è stato impilato.
+    Recalled {
+        register: usize,
+        value: Num,
+        top: Option<Num>,
+    },
 }
 
-#[derive(Debug, Default, Clone, PartialEq)]
+impl Outcome {
+    /// La cima dello stack dopo questo passo, se presente.
+    #[must_use]
+    pub fn top(&self) -> Option<Num> {
+        match self {
+            Self::Pushed(n) => Some(*n),
+            Self::Applied { top, .. } | Self::Stored { top, .. } | Self::Recalled { top, .. } => {
+                *top
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Snapshot {
+    stack: Vec<Num>,
+    registers: [Num; REGISTERS],
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Engine {
     stack: Vec<Num>,
-    history: VecDeque<Vec<Num>>,
+    registers: [Num; REGISTERS],
+    history: VecDeque<Snapshot>,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Engine {
@@ -30,6 +65,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             stack: Vec::new(),
+            registers: [0.0; REGISTERS],
             history: VecDeque::new(),
         }
     }
@@ -50,18 +86,34 @@ impl Engine {
         self.stack.last().copied()
     }
 
-    fn push_history(&mut self, prev_stack: Vec<Num>) {
+    /// Vista sui 10 registri di memoria (da 0 a 9).
+    #[must_use]
+    pub fn registers(&self) -> &[Num; REGISTERS] {
+        &self.registers
+    }
+
+    /// Valore del registro specificato, se valido (0..9).
+    #[must_use]
+    pub fn register(&self, index: usize) -> Option<Num> {
+        self.registers.get(index).copied()
+    }
+
+    fn push_history(&mut self, prev_stack: Vec<Num>, prev_registers: [Num; REGISTERS]) {
         if self.history.len() >= MAX_UNDO_DEPTH {
             self.history.pop_front();
         }
-        self.history.push_back(prev_stack);
+        self.history.push_back(Snapshot {
+            stack: prev_stack,
+            registers: prev_registers,
+        });
     }
 
     /// Un passo annullabile. Granularità: una azione, cioè un `Outcome` (un token applicato).
     /// Ritorna `true` se ha annullato qualcosa, `false` se la storia è vuota.
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.history.pop_back() {
-            self.stack = prev;
+            self.stack = prev.stack;
+            self.registers = prev.registers;
             true
         } else {
             false
@@ -81,169 +133,224 @@ impl Engine {
     }
 
     pub fn push(&mut self, value: Num) {
-        let prev = self.stack.clone();
-        self.push_history(prev);
+        let prev_stack = self.stack.clone();
+        let prev_registers = self.registers;
+        self.push_history(prev_stack, prev_registers);
         self.stack.push(value);
     }
 
     pub fn clear(&mut self) {
-        let prev = self.stack.clone();
-        self.push_history(prev);
+        let prev_stack = self.stack.clone();
+        let prev_registers = self.registers;
+        self.push_history(prev_stack, prev_registers);
         self.stack.clear();
     }
 
     /// Applica una sola operazione, mutando lo stack.
+    /// Delega a `apply_command`.
     pub fn apply(&mut self, op: Op) -> Result<Outcome, RpnError> {
-        let needed = op.arity();
-        let found = self.stack.len();
-        if found < needed {
-            return Err(RpnError::StackUnderflow { op, needed, found });
+        self.apply_command(Command::Op(op))
+    }
+
+    /// Applica un comando (operazione senza parametri o comando con argomento), mutando lo stato.
+    pub fn apply_command(&mut self, command: Command) -> Result<Outcome, RpnError> {
+        match command {
+            Command::Op(op) => {
+                let needed = op.arity();
+                let found = self.stack.len();
+                if found < needed {
+                    return Err(RpnError::StackUnderflow { op, needed, found });
+                }
+
+                let prev_stack = self.stack.clone();
+                let prev_registers = self.registers;
+
+                let outcome = match op {
+                    Op::Add => {
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = a + b;
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Sub => {
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = a - b;
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Mul => {
+                        let b = self.stack.pop().expect("stack has enough elements");
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = a * b;
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Div => {
+                        let b = self.stack[found - 1];
+                        if b == 0.0 {
+                            return Err(RpnError::DivisionByZero);
+                        }
+                        self.stack.pop();
+                        let a = self.stack.pop().expect("stack has enough elements");
+                        let res = a / b;
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Dup => {
+                        let val = self.stack[found - 1];
+                        self.stack.push(val);
+                        Outcome::Applied { op, top: Some(val) }
+                    }
+                    Op::Swap => {
+                        self.stack.swap(found - 1, found - 2);
+                        let top = self.stack.last().copied();
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Drop => {
+                        self.stack.pop();
+                        let top = self.stack.last().copied();
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Neg => {
+                        let last = found - 1;
+                        self.stack[last] = -self.stack[last];
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Percent => {
+                        let last = found - 1;
+                        self.stack[last] /= 100.0;
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::RollDown => {
+                        let k = found.min(4);
+                        self.stack[found - k..].rotate_right(1);
+                        let top = self.stack.last().copied();
+                        Outcome::Applied { op, top }
+                    }
+                    Op::RollUp => {
+                        let k = found.min(4);
+                        self.stack[found - k..].rotate_left(1);
+                        let top = self.stack.last().copied();
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Clear => {
+                        self.stack.clear();
+                        Outcome::Applied { op, top: None }
+                    }
+                    Op::Sqrt => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].sqrt();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Ln => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].ln();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Log10 => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].log10();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Exp => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].exp();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Inv => {
+                        let val = self.stack[found - 1];
+                        if val == 0.0 {
+                            return Err(RpnError::DivisionByZero);
+                        }
+                        let last = found - 1;
+                        self.stack[last] = 1.0 / val;
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Sin => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].sin();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Cos => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].cos();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Tan => {
+                        let last = found - 1;
+                        self.stack[last] = self.stack[last].tan();
+                        let top = Some(self.stack[last]);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Pi => {
+                        let val = std::f64::consts::PI;
+                        self.stack.push(val);
+                        Outcome::Applied { op, top: Some(val) }
+                    }
+                    Op::E => {
+                        let val = std::f64::consts::E;
+                        self.stack.push(val);
+                        Outcome::Applied { op, top: Some(val) }
+                    }
+                };
+
+                self.push_history(prev_stack, prev_registers);
+                Ok(outcome)
+            }
+            Command::Store(register) => {
+                if register >= REGISTERS {
+                    return Err(RpnError::BadRegister {
+                        token: format!("sto {register}"),
+                    });
+                }
+                let needed = 1;
+                let found = self.stack.len();
+                if found < needed {
+                    return Err(RpnError::CommandStackUnderflow {
+                        command,
+                        needed,
+                        found,
+                    });
+                }
+                let val = *self.stack.last().expect("stack has at least 1 element");
+                let prev_stack = self.stack.clone();
+                let prev_registers = self.registers;
+                self.registers[register] = val;
+                self.push_history(prev_stack, prev_registers);
+                Ok(Outcome::Stored {
+                    register,
+                    top: Some(val),
+                })
+            }
+            Command::Recall(register) => {
+                if register >= REGISTERS {
+                    return Err(RpnError::BadRegister {
+                        token: format!("rcl {register}"),
+                    });
+                }
+                let val = self.registers[register];
+                let prev_stack = self.stack.clone();
+                let prev_registers = self.registers;
+                self.stack.push(val);
+                self.push_history(prev_stack, prev_registers);
+                Ok(Outcome::Recalled {
+                    register,
+                    value: val,
+                    top: Some(val),
+                })
+            }
         }
-
-        let prev = self.stack.clone();
-
-        let outcome = match op {
-            Op::Add => {
-                let b = self.stack.pop().expect("stack has enough elements");
-                let a = self.stack.pop().expect("stack has enough elements");
-                let res = a + b;
-                self.stack.push(res);
-                Outcome::Applied { op, top: Some(res) }
-            }
-            Op::Sub => {
-                let b = self.stack.pop().expect("stack has enough elements");
-                let a = self.stack.pop().expect("stack has enough elements");
-                let res = a - b;
-                self.stack.push(res);
-                Outcome::Applied { op, top: Some(res) }
-            }
-            Op::Mul => {
-                let b = self.stack.pop().expect("stack has enough elements");
-                let a = self.stack.pop().expect("stack has enough elements");
-                let res = a * b;
-                self.stack.push(res);
-                Outcome::Applied { op, top: Some(res) }
-            }
-            Op::Div => {
-                let b = self.stack[found - 1];
-                if b == 0.0 {
-                    return Err(RpnError::DivisionByZero);
-                }
-                self.stack.pop();
-                let a = self.stack.pop().expect("stack has enough elements");
-                let res = a / b;
-                self.stack.push(res);
-                Outcome::Applied { op, top: Some(res) }
-            }
-            Op::Dup => {
-                let val = self.stack[found - 1];
-                self.stack.push(val);
-                Outcome::Applied { op, top: Some(val) }
-            }
-            Op::Swap => {
-                self.stack.swap(found - 1, found - 2);
-                let top = self.stack.last().copied();
-                Outcome::Applied { op, top }
-            }
-            Op::Drop => {
-                self.stack.pop();
-                let top = self.stack.last().copied();
-                Outcome::Applied { op, top }
-            }
-            Op::Neg => {
-                let last = found - 1;
-                self.stack[last] = -self.stack[last];
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Percent => {
-                let last = found - 1;
-                self.stack[last] /= 100.0;
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::RollDown => {
-                let k = found.min(4);
-                self.stack[found - k..].rotate_right(1);
-                let top = self.stack.last().copied();
-                Outcome::Applied { op, top }
-            }
-            Op::RollUp => {
-                let k = found.min(4);
-                self.stack[found - k..].rotate_left(1);
-                let top = self.stack.last().copied();
-                Outcome::Applied { op, top }
-            }
-            Op::Clear => {
-                self.stack.clear();
-                Outcome::Applied { op, top: None }
-            }
-            Op::Sqrt => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].sqrt();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Ln => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].ln();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Log10 => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].log10();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Exp => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].exp();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Inv => {
-                let val = self.stack[found - 1];
-                if val == 0.0 {
-                    return Err(RpnError::DivisionByZero);
-                }
-                let last = found - 1;
-                self.stack[last] = 1.0 / val;
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Sin => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].sin();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Cos => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].cos();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Tan => {
-                let last = found - 1;
-                self.stack[last] = self.stack[last].tan();
-                let top = Some(self.stack[last]);
-                Outcome::Applied { op, top }
-            }
-            Op::Pi => {
-                let val = std::f64::consts::PI;
-                self.stack.push(val);
-                Outcome::Applied { op, top: Some(val) }
-            }
-            Op::E => {
-                let val = std::f64::consts::E;
-                self.stack.push(val);
-                Outcome::Applied { op, top: Some(val) }
-            }
-        };
-
-        self.push_history(prev);
-        Ok(outcome)
     }
 
     /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità
@@ -251,30 +358,37 @@ impl Engine {
     /// Ogni `Outcome` corrisponde a un token riuscito: è la granularità su cui si
     /// costruiranno storia e undo in fase 4, senza cambiare questa firma.
     pub fn eval_line(&mut self, line: &str) -> Result<Vec<Outcome>, RpnError> {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
         let mut working = self.clone();
         let mut outcomes = Vec::new();
+        let mut idx = 0;
 
-        for token in line.split_whitespace() {
-            if let Some(op) = Op::from_token(token) {
-                let outcome = working.apply(op)?;
+        while idx < tokens.len() {
+            if let Some((command, consumed)) = crate::command::parse(&tokens[idx..])? {
+                let outcome = working.apply_command(command)?;
                 outcomes.push(outcome);
-            } else if let Ok(val) = token.parse::<Num>() {
-                // D12: un token numerico è valido solo se finito.
-                if !val.is_finite() {
+                idx += consumed;
+            } else {
+                let token = tokens[idx];
+                if let Ok(val) = token.parse::<Num>() {
+                    // D12: un token numerico è valido solo se finito.
+                    if !val.is_finite() {
+                        return Err(RpnError::BadNumber {
+                            token: token.to_string(),
+                        });
+                    }
+                    working.push(val);
+                    outcomes.push(Outcome::Pushed(val));
+                    idx += 1;
+                } else if looks_like_number(token) {
                     return Err(RpnError::BadNumber {
                         token: token.to_string(),
                     });
+                } else {
+                    return Err(RpnError::UnknownToken {
+                        token: token.to_string(),
+                    });
                 }
-                working.push(val);
-                outcomes.push(Outcome::Pushed(val));
-            } else if looks_like_number(token) {
-                return Err(RpnError::BadNumber {
-                    token: token.to_string(),
-                });
-            } else {
-                return Err(RpnError::UnknownToken {
-                    token: token.to_string(),
-                });
             }
         }
 
@@ -1422,5 +1536,248 @@ mod tests {
         let _ = engine.eval_line("0 inv");
         assert_eq!(engine.undo_depth(), depth_before);
         assert_eq!(engine.depth(), 0);
+    }
+
+    #[test]
+    fn test_store_and_recall_basic() {
+        let mut engine = Engine::new();
+        let outcomes1 = engine.eval_line("5 sto 3").expect("5 sto 3 should succeed");
+        assert_eq!(engine.stack(), &[5.0]);
+        assert_eq!(engine.top(), Some(5.0));
+        assert_eq!(engine.register(3), Some(5.0));
+        assert_eq!(
+            outcomes1,
+            vec![
+                Outcome::Pushed(5.0),
+                Outcome::Stored {
+                    register: 3,
+                    top: Some(5.0)
+                }
+            ]
+        );
+
+        let outcomes2 = engine.eval_line("rcl 3").expect("rcl 3 should succeed");
+        assert_eq!(engine.stack(), &[5.0, 5.0]);
+        assert_eq!(engine.top(), Some(5.0));
+        assert_eq!(
+            outcomes2,
+            vec![Outcome::Recalled {
+                register: 3,
+                value: 5.0,
+                top: Some(5.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn test_unwritten_register_is_zero() {
+        let mut engine = Engine::new();
+        let outcomes = engine.eval_line("rcl 0").expect("rcl 0 should succeed");
+        assert_eq!(engine.stack(), &[0.0]);
+        assert_eq!(engine.top(), Some(0.0));
+        assert_eq!(
+            outcomes,
+            vec![Outcome::Recalled {
+                register: 0,
+                value: 0.0,
+                top: Some(0.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn test_ten_independent_registers() {
+        let mut engine = Engine::new();
+        // Scriviamo valori distinti nei 10 registri (0..9)
+        let setup = "10 sto 0 11 sto 1 12 sto 2 13 sto 3 14 sto 4 15 sto 5 16 sto 6 17 sto 7 18 sto 8 19 sto 9";
+        engine.eval_line(setup).expect("setup 10 registri");
+
+        assert_eq!(
+            engine.registers(),
+            &[10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+        );
+
+        // Puliamo lo stack e rileggiamo i registri in ordine
+        engine.clear();
+        assert_eq!(engine.depth(), 0);
+
+        let readback = "rcl 0 rcl 1 rcl 2 rcl 3 rcl 4 rcl 5 rcl 6 rcl 7 rcl 8 rcl 9";
+        engine.eval_line(readback).expect("readback 10 registri");
+        assert_eq!(
+            engine.stack(),
+            &[10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0]
+        );
+    }
+
+    #[test]
+    fn test_bad_registers() {
+        let mut engine = Engine::new();
+
+        // sto 12 (fuori scala)
+        let err1 = engine.eval_line("sto 12").unwrap_err();
+        assert_eq!(
+            err1,
+            RpnError::BadRegister {
+                token: "sto 12".to_string()
+            }
+        );
+        assert_eq!(err1.to_string(), "registro non valido: 'sto 12'");
+
+        // sto x (non numerico)
+        let err2 = engine.eval_line("sto x").unwrap_err();
+        assert_eq!(
+            err2,
+            RpnError::BadRegister {
+                token: "sto x".to_string()
+            }
+        );
+        assert_eq!(err2.to_string(), "registro non valido: 'sto x'");
+
+        // rcl -1 (non numerico / negativo)
+        let err3 = engine.eval_line("rcl -1").unwrap_err();
+        assert_eq!(
+            err3,
+            RpnError::BadRegister {
+                token: "rcl -1".to_string()
+            }
+        );
+        assert_eq!(err3.to_string(), "registro non valido: 'rcl -1'");
+
+        // sto da solo
+        let err4 = engine.eval_line("sto").unwrap_err();
+        assert_eq!(
+            err4,
+            RpnError::BadRegister {
+                token: "sto".to_string()
+            }
+        );
+        assert_eq!(err4.to_string(), "registro non valido: 'sto'");
+
+        // rcl da solo
+        let err5 = engine.eval_line("rcl").unwrap_err();
+        assert_eq!(
+            err5,
+            RpnError::BadRegister {
+                token: "rcl".to_string()
+            }
+        );
+        assert_eq!(err5.to_string(), "registro non valido: 'rcl'");
+    }
+
+    #[test]
+    fn test_register_underflow_empty_stack() {
+        let mut engine = Engine::new();
+
+        // sto su stack vuoto: carenza (CommandStackUnderflow), non un panico
+        let err = engine.eval_line("sto 3").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::CommandStackUnderflow {
+                command: Command::Store(3),
+                needed: 1,
+                found: 0,
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "stack insufficiente per 'sto 3': richiesti 1, presenti 0"
+        );
+        assert_eq!(engine.depth(), 0);
+
+        // rcl su stack vuoto: arità 0, ha successo e impila 0 (non un panico)
+        let outcomes = engine.eval_line("rcl 3").expect("rcl 3 non va in panico");
+        assert_eq!(engine.stack(), &[0.0]);
+        assert_eq!(
+            outcomes,
+            vec![Outcome::Recalled {
+                register: 3,
+                value: 0.0,
+                top: Some(0.0),
+            }]
+        );
+    }
+
+    #[test]
+    fn test_transactionality_with_registers() {
+        let mut engine = Engine::new();
+        engine.push(42.0);
+        assert_eq!(engine.stack(), &[42.0]);
+        assert_eq!(engine.register(3), Some(0.0));
+
+        // Fallimento a metà riga per divisione per zero:
+        // sia il registro 3 sia lo stack devono restare invariati
+        let res = engine.eval_line("5 sto 3 1 0 /");
+        assert_eq!(res, Err(RpnError::DivisionByZero));
+        assert_eq!(engine.stack(), &[42.0]);
+        assert_eq!(engine.register(3), Some(0.0));
+    }
+
+    #[test]
+    fn test_undo_integrated_with_registers() {
+        let mut engine = Engine::new();
+
+        // 5 sto 3: lo stack è [5], registro 3 = 5
+        engine.eval_line("5 sto 3").expect("5 sto 3");
+        assert_eq!(engine.stack(), &[5.0]);
+        assert_eq!(engine.register(3), Some(5.0));
+
+        // undo di sto 3: riporta registro 3 a 0, stack resta [5]
+        assert!(engine.undo());
+        assert_eq!(engine.register(3), Some(0.0));
+        assert_eq!(engine.stack(), &[5.0]);
+
+        // undo di 5: svuota lo stack
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[]);
+        assert_eq!(engine.undo_depth(), 0);
+
+        // rcl 3 + undo: stack torna com'era
+        engine.eval_line("5 sto 3").expect("5 sto 3");
+        assert_eq!(engine.stack(), &[5.0]);
+        assert_eq!(engine.register(3), Some(5.0));
+
+        engine.eval_line("rcl 3").expect("rcl 3");
+        assert_eq!(engine.stack(), &[5.0, 5.0]);
+
+        assert!(engine.undo()); // annulla rcl 3
+        assert_eq!(engine.stack(), &[5.0]);
+        assert_eq!(engine.register(3), Some(5.0));
+    }
+
+    #[test]
+    fn test_case_insensitivity_and_ten_is_number() {
+        let mut engine = Engine::new();
+
+        // 10 resta il numero dieci, non registro fuori scala: 10 sto 1 -> registro 1 = 10
+        engine.eval_line("10 sto 1").expect("10 sto 1");
+        assert_eq!(engine.register(1), Some(10.0));
+        assert_eq!(engine.stack(), &[10.0]);
+
+        // STO e RCL maiuscoli
+        engine.eval_line("20 STO 2").expect("20 STO 2");
+        assert_eq!(engine.register(2), Some(20.0));
+
+        engine.eval_line("RCL 1").expect("RCL 1");
+        assert_eq!(engine.top(), Some(10.0));
+
+        engine.eval_line("Rcl 2").expect("Rcl 2");
+        assert_eq!(engine.top(), Some(20.0));
+    }
+
+    #[test]
+    fn test_apply_delegates_to_apply_command() {
+        let mut engine = Engine::new();
+        engine.push(2.0);
+        engine.push(3.0);
+
+        let outcome = engine.apply(Op::Add).expect("apply Add");
+        assert_eq!(
+            outcome,
+            Outcome::Applied {
+                op: Op::Add,
+                top: Some(5.0)
+            }
+        );
+        assert_eq!(engine.top(), Some(5.0));
     }
 }

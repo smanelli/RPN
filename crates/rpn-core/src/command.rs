@@ -1,0 +1,175 @@
+//! Comandi del motore RPN: operazioni senza parametri o comandi con argomento.
+//!
+//! Vedi DESIGN.md, §4, §6 e decisione D4.
+
+use crate::error::RpnError;
+use crate::op::Op;
+
+/// Numero di registri di memoria disponibili nel motore (da 0 a 9).
+pub const REGISTERS: usize = 10;
+
+/// Un comando interpretato: un'operazione senza parametri, oppure un comando con argomento.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Op(Op),
+    Store(usize),  // STO n — copia X nel registro n, lo stack NON cambia
+    Recall(usize), // RCL n — impila il registro n
+}
+
+impl Command {
+    /// Quanti operandi consuma dallo stack.
+    #[must_use]
+    pub fn arity(self) -> usize {
+        match self {
+            Self::Op(op) => op.arity(),
+            Self::Store(_) => 1,
+            Self::Recall(_) => 0,
+        }
+    }
+}
+
+impl std::fmt::Display for Command {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Op(op) => write!(f, "{}", op.symbol()),
+            Self::Store(n) => write!(f, "sto {n}"),
+            Self::Recall(n) => write!(f, "rcl {n}"),
+        }
+    }
+}
+
+/// Quanti token consuma il comando trovato in testa alla riga.
+///
+/// Ritorna `Ok(None)` se il token non è un comando (allora è un numero o un errore),
+/// `Err(RpnError::BadRegister { .. })` se è `sto`/`rcl` senza un registro valido.
+pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
+    if tokens.is_empty() {
+        return Ok(None);
+    }
+
+    let head = tokens[0];
+
+    if head.eq_ignore_ascii_case("sto") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadRegister {
+                token: head.to_string(),
+            });
+        }
+        let reg = parse_register(tokens[1]).ok_or_else(|| RpnError::BadRegister {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::Store(reg), 2)));
+    }
+
+    if head.eq_ignore_ascii_case("rcl") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadRegister {
+                token: head.to_string(),
+            });
+        }
+        let reg = parse_register(tokens[1]).ok_or_else(|| RpnError::BadRegister {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::Recall(reg), 2)));
+    }
+
+    if let Some(op) = Op::from_token(head) {
+        return Ok(Some((Command::Op(op), 1)));
+    }
+
+    Ok(None)
+}
+
+fn parse_register(arg: &str) -> Option<usize> {
+    match arg {
+        "0" => Some(0),
+        "1" => Some(1),
+        "2" => Some(2),
+        "3" => Some(3),
+        "4" => Some(4),
+        "5" => Some(5),
+        "6" => Some(6),
+        "7" => Some(7),
+        "8" => Some(8),
+        "9" => Some(9),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_op() {
+        assert_eq!(parse(&["+"]), Ok(Some((Command::Op(Op::Add), 1))));
+        assert_eq!(parse(&["dup", "2"]), Ok(Some((Command::Op(Op::Dup), 1))));
+    }
+
+    #[test]
+    fn test_parse_store_and_recall() {
+        assert_eq!(parse(&["sto", "0"]), Ok(Some((Command::Store(0), 2))));
+        assert_eq!(parse(&["STO", "9"]), Ok(Some((Command::Store(9), 2))));
+        assert_eq!(parse(&["rcl", "3"]), Ok(Some((Command::Recall(3), 2))));
+        assert_eq!(parse(&["RcL", "7"]), Ok(Some((Command::Recall(7), 2))));
+    }
+
+    #[test]
+    fn test_parse_bad_register() {
+        assert_eq!(
+            parse(&["sto"]),
+            Err(RpnError::BadRegister {
+                token: "sto".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["rcl"]),
+            Err(RpnError::BadRegister {
+                token: "rcl".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["sto", "12"]),
+            Err(RpnError::BadRegister {
+                token: "sto 12".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["sto", "x"]),
+            Err(RpnError::BadRegister {
+                token: "sto x".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["rcl", "-1"]),
+            Err(RpnError::BadRegister {
+                token: "rcl -1".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["STO", "10"]),
+            Err(RpnError::BadRegister {
+                token: "STO 10".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn test_parse_non_command() {
+        assert_eq!(parse(&["10"]), Ok(None));
+        assert_eq!(parse(&["-0.5"]), Ok(None));
+        assert_eq!(parse(&["foo"]), Ok(None));
+        assert_eq!(parse(&[]), Ok(None));
+    }
+
+    #[test]
+    fn test_command_arity_and_display() {
+        assert_eq!(Command::Op(Op::Add).arity(), 2);
+        assert_eq!(Command::Store(3).arity(), 1);
+        assert_eq!(Command::Recall(3).arity(), 0);
+
+        assert_eq!(Command::Op(Op::Add).to_string(), "+");
+        assert_eq!(Command::Store(3).to_string(), "sto 3");
+        assert_eq!(Command::Recall(3).to_string(), "rcl 3");
+    }
+}

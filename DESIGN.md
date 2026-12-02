@@ -237,6 +237,34 @@ possono dare carenza di stack).
 Verifica: `./target/debug/rpn -e "0 ln"` → `-inf`, `-1 sqrt` → `NaN`, `0 inv` → uscita 1 con
 `divisione per zero`, `pi 2 / sin` → `1`.
 
+### D17 — Registri e memoria: il livello dei comandi (la soglia di D4, pagata)
+Fase 6c. I registri hanno un **parametro** (`sto 3`, `rcl 3`): è esattamente la soglia prevista da D4,
+quindi l'enum `Op` non basta più. La migrazione si fa nella forma **minima che regge questo motore** — un
+livello di comandi, non una tabella di chiusure.
+
+- Nuovo modulo `crates/rpn-core/src/command.rs`: `pub enum Command { Op(Op), Store(usize), Recall(usize) }`,
+  `pub const REGISTERS: usize = 10;`, `Command::arity()` (rispetto allo **stack**: `Store` 1, `Recall` 0) e
+  `pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError>` che dice **quanti token
+  consuma** il comando trovato in testa (2 per `sto`/`rcl`, 1 per le operazioni).
+- `Engine::apply_command(&mut self, command: Command) -> Result<Outcome, RpnError>` è il punto unico di
+  esecuzione; `apply(op)` conserva la firma e **delega** a lui.
+- `Engine` guadagna `registers: [Num; 10]`, tutti a `0`: una `rcl` su un registro mai scritto dà `0`, non
+  un errore. `sto` **copia X senza toccare lo stack**; `rcl` **impila** il registro.
+- Errori: due varianti nuove di `RpnError`, **nessun simbolo finto nell'enum `Op`**:
+  `BadRegister { token }` (es. `sto 12`, `sto`, `sto x`) e
+  `CommandStackUnderflow { command, needed, found }`. Quest'ultima esiste proprio per non inventare un `Op`
+  per `sto`/`rcl`: `StackUnderflow { op, … }` resta quello delle operazioni e i test esistenti non si toccano.
+- `Outcome` guadagna `Stored { register, top }` e `Recalled { register, value, top }`.
+- **Undo (D15)**: lo snapshot di un passo ora contiene **anche i registri**. Annullare uno `sto` rimette il
+  registro al valore precedente — difeso dal test che verifica `5 sto 3` + `undo` + `rcl 3` → `0`.
+- `sto`/`rcl` case-insensitive (`STO`, `Rcl`); `10` resta il numero dieci.
+
+**Come tornare indietro:** i registri sono il modulo `command.rs`, il campo in `Engine`, le due varianti di
+`RpnError`/`Outcome` e, in `eval_line`, il consumo dell'argomento. Togliendo quello, il motore torna a `Op`
+puro e i test dei registri si cancellano; nient'altro se ne accorge.
+Verifica: `printf '5 sto 3\nrcl 3\n' | ./target/debug/rpn --stack` → `[5]` poi `[5, 5]`;
+`printf '5 sto 3\nu\n7 rcl 3\n' | ./target/debug/rpn --stack` → finisce con `[5, 7, 0]`.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust

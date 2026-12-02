@@ -2,6 +2,7 @@
 //!
 //! Vedi DESIGN.md, §4 e decisioni D5, D6.
 
+use crate::command::Command;
 use crate::op::Op;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +13,12 @@ pub enum RpnError {
         needed: usize,
         found: usize,
     },
+    /// Lo stack non ha abbastanza operandi per un comando: `needed` richiesti, `found` presenti.
+    CommandStackUnderflow {
+        command: Command,
+        needed: usize,
+        found: usize,
+    },
     DivisionByZero,
     /// Il token sembra un numero ma non lo è: `"1,5"`, `"3..2"`.
     BadNumber {
@@ -19,6 +26,10 @@ pub enum RpnError {
     },
     /// Il token non è né un numero né un'operazione: `"foo"`.
     UnknownToken {
+        token: String,
+    },
+    /// Il registro specificato per sto/rcl non è valido (fuori scala o non numerico): `"sto 12"`, `"sto x"`, `"sto"`.
+    BadRegister {
         token: String,
     },
 }
@@ -35,6 +46,16 @@ impl std::fmt::Display for RpnError {
                     found
                 )
             }
+            Self::CommandStackUnderflow {
+                command,
+                needed,
+                found,
+            } => {
+                write!(
+                    f,
+                    "stack insufficiente per '{command}': richiesti {needed}, presenti {found}"
+                )
+            }
             Self::DivisionByZero => {
                 write!(f, "divisione per zero")
             }
@@ -43,6 +64,9 @@ impl std::fmt::Display for RpnError {
             }
             Self::UnknownToken { token } => {
                 write!(f, "token sconosciuto: '{token}'")
+            }
+            Self::BadRegister { token } => {
+                write!(f, "registro non valido: '{token}'")
             }
         }
     }
@@ -78,6 +102,21 @@ mod tests {
             token: "foo".to_string(),
         };
         assert_eq!(err4.to_string(), "token sconosciuto: 'foo'");
+
+        let err5 = RpnError::CommandStackUnderflow {
+            command: Command::Store(3),
+            needed: 1,
+            found: 0,
+        };
+        assert_eq!(
+            err5.to_string(),
+            "stack insufficiente per 'sto 3': richiesti 1, presenti 0"
+        );
+
+        let err6 = RpnError::BadRegister {
+            token: "sto 12".to_string(),
+        };
+        assert_eq!(err6.to_string(), "registro non valido: 'sto 12'");
     }
 
     #[test]
