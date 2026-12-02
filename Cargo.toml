@@ -11,7 +11,7 @@
 # senza Cargo.toml non rompe il workspace.
 
 [workspace]
-members = ["crates/rpn-core", "crates/rpn-cli", "crates/rpn-ui-macos"]
+members = ["crates/rpn-core", "crates/rpn-cli", "crates/rpn-ui-macos", "crates/rpn-ui-gtk"]
 resolver = "3"
 
 [workspace.package]

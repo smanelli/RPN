@@ -22,12 +22,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "== cargo test --workspace"
 cargo test --workspace
 
-# Controllo dell'altra piattaforma: la crate UI è macOS-only, ma i suoi test li compila anche Linux.
+# Controllo dell'altra piattaforma: la crate UI macOS è macOS-only, ma i suoi test li compila anche Linux.
+# La crate UI GTK non può essere compilata in cross-compilazione da macOS (pkg-config non fa cross-compile di GTK);
+# la verifica Linux di rpn-ui-gtk viene eseguita nella CI su ubuntu-latest con le librerie native installate.
 # Saltato con un avviso se il target non è installato, così il check non si rompe su una macchina nuova
 # (rust-toolchain.toml lo installa da sé dove c'è rustup).
 if rustup target list --installed 2>/dev/null | grep -qx "x86_64-unknown-linux-gnu"; then
-  echo "== cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu"
-  cargo check --workspace --all-targets --target x86_64-unknown-linux-gnu
+  echo "== cargo check --workspace --all-targets --exclude rpn-ui-gtk --target x86_64-unknown-linux-gnu"
+  cargo check --workspace --all-targets --exclude rpn-ui-gtk --target x86_64-unknown-linux-gnu
 else
   echo "== controllo Linux SALTATO: manca il target (rustup target add x86_64-unknown-linux-gnu)"
 fi
