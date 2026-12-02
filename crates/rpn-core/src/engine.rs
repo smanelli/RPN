@@ -681,6 +681,134 @@ impl Engine {
                         self.stack.push(res);
                         Outcome::Applied { op, top: Some(res) }
                     }
+                    Op::BitNot => {
+                        let a = self.stack[found - 1];
+                        match a {
+                            Value::Int(i) => {
+                                let res = Value::Int(!i);
+                                self.stack[found - 1] = res;
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            Value::Real(_) => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::BitAnd => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x & y);
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::BitOr => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x | y);
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::BitXor => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x ^ y);
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::Shl => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = if (0..64).contains(&y) {
+                                    Value::Int(x.wrapping_shl(y as u32))
+                                } else {
+                                    Value::Int(0)
+                                };
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::Shr => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = if (0..64).contains(&y) {
+                                    Value::Int(x.wrapping_shr(y as u32))
+                                } else {
+                                    Value::Int(0)
+                                };
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::RotateLeft => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x.rotate_left(y.rem_euclid(64) as u32));
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::RotateRight => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        match (a, b) {
+                            (Value::Int(x), Value::Int(y)) => {
+                                self.stack.pop();
+                                self.stack.pop();
+                                let res = Value::Int(x.rotate_right(y.rem_euclid(64) as u32));
+                                self.stack.push(res);
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            _ => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
+                    Op::ByteFlip => {
+                        let a = self.stack[found - 1];
+                        match a {
+                            Value::Int(i) => {
+                                let res = Value::Int(i64::from_be_bytes(i.to_le_bytes()));
+                                self.stack[found - 1] = res;
+                                Outcome::Applied { op, top: Some(res) }
+                            }
+                            Value::Real(_) => return Err(RpnError::NotInteger { op }),
+                        }
+                    }
                 };
 
                 self.push_history(prev_stack, prev_registers);
@@ -1327,6 +1455,79 @@ mod tests {
                 found: 0
             })
         );
+        // Operazioni bit a bit (Fase 8d) a stack vuoto
+        assert_eq!(
+            engine.apply(Op::BitNot),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitNot,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::ByteFlip),
+            Err(RpnError::StackUnderflow {
+                op: Op::ByteFlip,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitAnd),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitAnd,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitOr),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitOr,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitXor),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitXor,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Shl),
+            Err(RpnError::StackUnderflow {
+                op: Op::Shl,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Shr),
+            Err(RpnError::StackUnderflow {
+                op: Op::Shr,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RotateLeft),
+            Err(RpnError::StackUnderflow {
+                op: Op::RotateLeft,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RotateRight),
+            Err(RpnError::StackUnderflow {
+                op: Op::RotateRight,
+                needed: 2,
+                found: 0
+            })
+        );
 
         // 1 element: binary ops and rotations need 2, found 1
         engine.push(r(99.0));
@@ -1382,6 +1583,62 @@ mod tests {
             engine.apply(Op::Ee),
             Err(RpnError::StackUnderflow {
                 op: Op::Ee,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitAnd),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitAnd,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitOr),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitOr,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::BitXor),
+            Err(RpnError::StackUnderflow {
+                op: Op::BitXor,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Shl),
+            Err(RpnError::StackUnderflow {
+                op: Op::Shl,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Shr),
+            Err(RpnError::StackUnderflow {
+                op: Op::Shr,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RotateLeft),
+            Err(RpnError::StackUnderflow {
+                op: Op::RotateLeft,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::RotateRight),
+            Err(RpnError::StackUnderflow {
+                op: Op::RotateRight,
                 needed: 2,
                 found: 1
             })
@@ -3269,5 +3526,290 @@ mod tests {
         assert!(engine.undo()); // annulla +
         assert_eq!(engine.base(), Base::Hex);
         assert_eq!(engine.number_mode(), NumberMode::Integer);
+    }
+
+    #[test]
+    fn test_bitwise_operations_basic() {
+        let mut engine = Engine::new();
+
+        // 12 and 10 -> 8
+        engine.eval_line("int 12 10 and").expect("12 and 10");
+        assert_eq!(engine.top(), Some(Value::Int(8)));
+
+        // 12 or 10 -> 14
+        engine.eval_line("12 10 or").expect("12 or 10");
+        assert_eq!(engine.top(), Some(Value::Int(14)));
+
+        // 12 xor 10 -> 6
+        engine.eval_line("12 10 xor").expect("12 xor 10");
+        assert_eq!(engine.top(), Some(Value::Int(6)));
+
+        // not 0 -> -1
+        engine.eval_line("0 not").expect("0 not");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+
+        // 1 shl 4 -> 16
+        engine.eval_line("1 4 shl").expect("1 shl 4");
+        assert_eq!(engine.top(), Some(Value::Int(16)));
+
+        // 1 shl 63 -> -9223372036854775808
+        engine.eval_line("1 63 shl").expect("1 shl 63");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // 1 shl 64 -> 0
+        engine.eval_line("1 64 shl").expect("1 shl 64");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+
+        // -16 shr 2 -> -4 (shift aritmetico con segno)
+        engine.eval_line("-16 2 shr").expect("-16 shr 2");
+        assert_eq!(engine.top(), Some(Value::Int(-4)));
+
+        // 1 rol 63 -> -9223372036854775808
+        engine.eval_line("1 63 rol").expect("1 rol 63");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // 1 ror 63 -> 2
+        engine.eval_line("1 63 ror").expect("1 ror 63");
+        assert_eq!(engine.top(), Some(Value::Int(2)));
+
+        // 1 rol -1 -> -9223372036854775808 (modulo 64 per negativi: -1 euclid 64 = 63)
+        engine.eval_line("1 -1 rol").expect("1 rol -1");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // bswap di 0x0102030405060708 (decimale: 72623859790382856) -> 0x0807060504030201
+        let val_in = 0x0102030405060708_i64;
+        let val_out = 0x0807060504030201_i64;
+        engine
+            .eval_line(&format!("{val_in} bswap"))
+            .expect("bswap 0x0102030405060708");
+        assert_eq!(engine.top(), Some(Value::Int(val_out)));
+    }
+
+    #[test]
+    fn test_bitwise_operations_edge_cases() {
+        let mut engine = Engine::new();
+        engine.set_number_mode(NumberMode::Integer);
+
+        // shl con b >= 64 oppure b < 0 dà 0
+        engine.eval_line("42 64 shl").expect("shl 64");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("42 100 shl").expect("shl 100");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("42 -1 shl").expect("shl -1");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+
+        // shr con b >= 64 oppure b < 0 dà 0
+        engine.eval_line("42 64 shr").expect("shr 64");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("42 100 shr").expect("shr 100");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("42 -1 shr").expect("shr -1");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+
+        // shr 63: shift aritmetico estremo
+        engine.eval_line("42 63 shr").expect("42 shr 63");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("-16 63 shr").expect("-16 shr 63");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+
+        // rotazioni modulo 64
+        // rol di 64 = identità
+        engine.eval_line("42 64 rol").expect("rol 64");
+        assert_eq!(engine.top(), Some(Value::Int(42)));
+        // ror di 64 = identità
+        engine.eval_line("42 64 ror").expect("ror 64");
+        assert_eq!(engine.top(), Some(Value::Int(42)));
+        // ror -1 equivale a ror 63 (che equivale a rol 1)
+        engine.eval_line("1 -1 ror").expect("1 ror -1");
+        assert_eq!(engine.top(), Some(Value::Int(2)));
+        // rol -65 equivale a rol 63 (-65.rem_euclid(64) == 63)
+        engine.eval_line("1 -65 rol").expect("1 rol -65");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+
+        // not di -1 -> 0
+        engine.eval_line("-1 not").expect("-1 not");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+
+        // bswap di 0 -> 0; bswap di -1 -> -1; bswap(bswap(x)) == x
+        engine.eval_line("0 bswap").expect("0 bswap");
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+        engine.eval_line("-1 bswap").expect("-1 bswap");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+        engine
+            .eval_line("123456789 bswap bswap")
+            .expect("double bswap");
+        assert_eq!(engine.top(), Some(Value::Int(123456789)));
+    }
+
+    #[test]
+    fn test_bitwise_operations_not_integer_error() {
+        let mut engine = Engine::new();
+        // Default mode è Real: 1.5 è un Real
+        assert_eq!(
+            engine.eval_line("1.5 not"),
+            Err(RpnError::NotInteger { op: Op::BitNot })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 and"),
+            Err(RpnError::NotInteger { op: Op::BitAnd })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("2 1.5 and"),
+            Err(RpnError::NotInteger { op: Op::BitAnd })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 or"),
+            Err(RpnError::NotInteger { op: Op::BitOr })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 xor"),
+            Err(RpnError::NotInteger { op: Op::BitXor })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 shl"),
+            Err(RpnError::NotInteger { op: Op::Shl })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 shr"),
+            Err(RpnError::NotInteger { op: Op::Shr })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 rol"),
+            Err(RpnError::NotInteger { op: Op::RotateLeft })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 2 ror"),
+            Err(RpnError::NotInteger {
+                op: Op::RotateRight
+            })
+        );
+        assert_eq!(engine.depth(), 0);
+
+        assert_eq!(
+            engine.eval_line("1.5 bswap"),
+            Err(RpnError::NotInteger { op: Op::ByteFlip })
+        );
+        assert_eq!(engine.depth(), 0);
+    }
+
+    #[test]
+    fn test_bitwise_hex_representation() {
+        let mut engine = Engine::new();
+
+        // int 1 63 rol hex -> 8000000000000000 (1 rol 63 visto in hex)
+        engine.eval_line("int 1 63 rol hex").expect("rol in hex");
+        let top = engine.top().expect("top");
+        assert_eq!(crate::format_value(&top, engine.base()), "8000000000000000");
+
+        // hex 1 3F rol -> 8000000000000000 (3F hex = 63 dec)
+        let mut engine_hex = Engine::new();
+        engine_hex.eval_line("hex 1 3F rol").expect("hex 1 3F rol");
+        let top_hex = engine_hex.top().expect("top");
+        assert_eq!(
+            crate::format_value(&top_hex, engine_hex.base()),
+            "8000000000000000"
+        );
+
+        // int 72623859790382856 bswap hex -> 807060504030201
+        // (72623859790382856 decimale = 0x0102030405060708; invertito fa 0x0807060504030201)
+        let mut engine_bswap = Engine::new();
+        engine_bswap
+            .eval_line("int 72623859790382856 bswap hex")
+            .expect("bswap in hex");
+        let top_bswap = engine_bswap.top().expect("top");
+        assert_eq!(
+            crate::format_value(&top_bswap, engine_bswap.base()),
+            "807060504030201"
+        );
+
+        // hex 0102030405060708 bswap -> 807060504030201
+        let mut engine_hex_bswap = Engine::new();
+        engine_hex_bswap
+            .eval_line("hex 0102030405060708 bswap")
+            .expect("hex bswap");
+        let top_hex_bswap = engine_hex_bswap.top().expect("top");
+        assert_eq!(
+            crate::format_value(&top_hex_bswap, engine_hex_bswap.base()),
+            "807060504030201"
+        );
+    }
+
+    #[test]
+    fn test_bitwise_tokens_shl_shr_and_case() {
+        let mut engine = Engine::new();
+
+        // Operatori token << e >>
+        engine.eval_line("int 1 4 <<").expect("1 4 <<");
+        assert_eq!(engine.top(), Some(Value::Int(16)));
+
+        engine.eval_line("-16 2 >>").expect("-16 2 >>");
+        assert_eq!(engine.top(), Some(Value::Int(-4)));
+
+        // Case insensitivity
+        engine.eval_line("12 10 AND").expect("AND");
+        assert_eq!(engine.top(), Some(Value::Int(8)));
+
+        engine.eval_line("12 10 OR").expect("OR");
+        assert_eq!(engine.top(), Some(Value::Int(14)));
+
+        engine.eval_line("12 10 XOR").expect("XOR");
+        assert_eq!(engine.top(), Some(Value::Int(6)));
+
+        engine.eval_line("0 NOT").expect("NOT");
+        assert_eq!(engine.top(), Some(Value::Int(-1)));
+
+        engine.eval_line("1 4 SHL").expect("SHL");
+        assert_eq!(engine.top(), Some(Value::Int(16)));
+
+        engine.eval_line("-16 2 SHR").expect("SHR");
+        assert_eq!(engine.top(), Some(Value::Int(-4)));
+
+        engine.eval_line("1 1 ROL").expect("ROL");
+        assert_eq!(engine.top(), Some(Value::Int(2)));
+
+        engine.eval_line("2 1 ROR").expect("ROR");
+        assert_eq!(engine.top(), Some(Value::Int(1)));
+
+        engine.eval_line("1 BSWAP").expect("BSWAP");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Int(0x0100000000000000_u64 as i64))
+        );
+    }
+
+    #[test]
+    fn test_bitwise_undo() {
+        let mut engine = Engine::new();
+        engine.eval_line("int 12 10 and").expect("12 10 and");
+        assert_eq!(engine.top(), Some(Value::Int(8)));
+        assert_eq!(engine.stack(), &[Value::Int(8)]);
+
+        // Annulla l'operazione and
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[Value::Int(12), Value::Int(10)]);
+
+        // Annulla push 10
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[Value::Int(12)]);
+
+        // Annulla push 12
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[]);
     }
 }

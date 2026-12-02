@@ -42,6 +42,16 @@ pub enum Op {
     Pow,
     NthRoot,
     Ee,
+    // Operazioni sui bit a 64 bit (Fase 8d)
+    BitNot,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
+    RotateLeft,
+    RotateRight,
+    ByteFlip,
 }
 
 impl Op {
@@ -58,7 +68,14 @@ impl Op {
             | Op::RollUp
             | Op::Pow
             | Op::NthRoot
-            | Op::Ee => 2,
+            | Op::Ee
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
+            | Op::RotateLeft
+            | Op::RotateRight => 2,
             Op::Dup
             | Op::Drop
             | Op::Neg
@@ -81,7 +98,9 @@ impl Op {
             | Op::Asin
             | Op::Acos
             | Op::Atan
-            | Op::Factorial => 1,
+            | Op::Factorial
+            | Op::BitNot
+            | Op::ByteFlip => 1,
             Op::Clear | Op::Pi | Op::E => 0,
         }
     }
@@ -97,6 +116,8 @@ impl Op {
             "%" => Some(Op::Percent),
             "!" => Some(Op::Factorial),
             "^" => Some(Op::Pow),
+            "<<" => Some(Op::Shl),
+            ">>" => Some(Op::Shr),
             t if t.eq_ignore_ascii_case("dup") => Some(Op::Dup),
             t if t.eq_ignore_ascii_case("swap") => Some(Op::Swap),
             t if t.eq_ignore_ascii_case("drop") => Some(Op::Drop),
@@ -128,6 +149,15 @@ impl Op {
             t if t.eq_ignore_ascii_case("pow") => Some(Op::Pow),
             t if t.eq_ignore_ascii_case("yroot") => Some(Op::NthRoot),
             t if t.eq_ignore_ascii_case("ee") => Some(Op::Ee),
+            t if t.eq_ignore_ascii_case("not") => Some(Op::BitNot),
+            t if t.eq_ignore_ascii_case("and") => Some(Op::BitAnd),
+            t if t.eq_ignore_ascii_case("or") => Some(Op::BitOr),
+            t if t.eq_ignore_ascii_case("xor") => Some(Op::BitXor),
+            t if t.eq_ignore_ascii_case("shl") => Some(Op::Shl),
+            t if t.eq_ignore_ascii_case("shr") => Some(Op::Shr),
+            t if t.eq_ignore_ascii_case("rol") => Some(Op::RotateLeft),
+            t if t.eq_ignore_ascii_case("ror") => Some(Op::RotateRight),
+            t if t.eq_ignore_ascii_case("bswap") => Some(Op::ByteFlip),
             _ => None,
         }
     }
@@ -172,6 +202,15 @@ impl Op {
             Op::Pow => "xʸ",
             Op::NthRoot => "ʸ√x",
             Op::Ee => "EE",
+            Op::BitNot => "NOT",
+            Op::BitAnd => "AND",
+            Op::BitOr => "OR",
+            Op::BitXor => "XOR",
+            Op::Shl => "<<",
+            Op::Shr => ">>",
+            Op::RotateLeft => "ROL",
+            Op::RotateRight => "ROR",
+            Op::ByteFlip => "BSWAP",
         }
     }
 }
@@ -226,6 +265,16 @@ mod tests {
         assert_eq!(Op::Pow.arity(), 2);
         assert_eq!(Op::NthRoot.arity(), 2);
         assert_eq!(Op::Ee.arity(), 2);
+        // Operazioni sui bit (Fase 8d)
+        assert_eq!(Op::BitNot.arity(), 1);
+        assert_eq!(Op::BitAnd.arity(), 2);
+        assert_eq!(Op::BitOr.arity(), 2);
+        assert_eq!(Op::BitXor.arity(), 2);
+        assert_eq!(Op::Shl.arity(), 2);
+        assert_eq!(Op::Shr.arity(), 2);
+        assert_eq!(Op::RotateLeft.arity(), 2);
+        assert_eq!(Op::RotateRight.arity(), 2);
+        assert_eq!(Op::ByteFlip.arity(), 1);
     }
 
     #[test]
@@ -237,6 +286,8 @@ mod tests {
         assert_eq!(Op::from_token("%"), Some(Op::Percent));
         assert_eq!(Op::from_token("!"), Some(Op::Factorial));
         assert_eq!(Op::from_token("^"), Some(Op::Pow));
+        assert_eq!(Op::from_token("<<"), Some(Op::Shl));
+        assert_eq!(Op::from_token(">>"), Some(Op::Shr));
         assert_eq!(Op::from_token("sqrt"), Some(Op::Sqrt));
         assert_eq!(Op::from_token("ln"), Some(Op::Ln));
         assert_eq!(Op::from_token("log"), Some(Op::Log10));
@@ -261,6 +312,15 @@ mod tests {
         assert_eq!(Op::from_token("pow"), Some(Op::Pow));
         assert_eq!(Op::from_token("yroot"), Some(Op::NthRoot));
         assert_eq!(Op::from_token("ee"), Some(Op::Ee));
+        assert_eq!(Op::from_token("not"), Some(Op::BitNot));
+        assert_eq!(Op::from_token("and"), Some(Op::BitAnd));
+        assert_eq!(Op::from_token("or"), Some(Op::BitOr));
+        assert_eq!(Op::from_token("xor"), Some(Op::BitXor));
+        assert_eq!(Op::from_token("shl"), Some(Op::Shl));
+        assert_eq!(Op::from_token("shr"), Some(Op::Shr));
+        assert_eq!(Op::from_token("rol"), Some(Op::RotateLeft));
+        assert_eq!(Op::from_token("ror"), Some(Op::RotateRight));
+        assert_eq!(Op::from_token("bswap"), Some(Op::ByteFlip));
     }
 
     #[test]
@@ -360,6 +420,42 @@ mod tests {
         assert_eq!(Op::from_token("YROOT"), Some(Op::NthRoot));
         assert_eq!(Op::from_token("ee"), Some(Op::Ee));
         assert_eq!(Op::from_token("EE"), Some(Op::Ee));
+
+        assert_eq!(Op::from_token("not"), Some(Op::BitNot));
+        assert_eq!(Op::from_token("NOT"), Some(Op::BitNot));
+        assert_eq!(Op::from_token("Not"), Some(Op::BitNot));
+
+        assert_eq!(Op::from_token("and"), Some(Op::BitAnd));
+        assert_eq!(Op::from_token("AND"), Some(Op::BitAnd));
+        assert_eq!(Op::from_token("And"), Some(Op::BitAnd));
+
+        assert_eq!(Op::from_token("or"), Some(Op::BitOr));
+        assert_eq!(Op::from_token("OR"), Some(Op::BitOr));
+        assert_eq!(Op::from_token("Or"), Some(Op::BitOr));
+
+        assert_eq!(Op::from_token("xor"), Some(Op::BitXor));
+        assert_eq!(Op::from_token("XOR"), Some(Op::BitXor));
+        assert_eq!(Op::from_token("Xor"), Some(Op::BitXor));
+
+        assert_eq!(Op::from_token("shl"), Some(Op::Shl));
+        assert_eq!(Op::from_token("SHL"), Some(Op::Shl));
+        assert_eq!(Op::from_token("Shl"), Some(Op::Shl));
+
+        assert_eq!(Op::from_token("shr"), Some(Op::Shr));
+        assert_eq!(Op::from_token("SHR"), Some(Op::Shr));
+        assert_eq!(Op::from_token("Shr"), Some(Op::Shr));
+
+        assert_eq!(Op::from_token("rol"), Some(Op::RotateLeft));
+        assert_eq!(Op::from_token("ROL"), Some(Op::RotateLeft));
+        assert_eq!(Op::from_token("Rol"), Some(Op::RotateLeft));
+
+        assert_eq!(Op::from_token("ror"), Some(Op::RotateRight));
+        assert_eq!(Op::from_token("ROR"), Some(Op::RotateRight));
+        assert_eq!(Op::from_token("Ror"), Some(Op::RotateRight));
+
+        assert_eq!(Op::from_token("bswap"), Some(Op::ByteFlip));
+        assert_eq!(Op::from_token("BSWAP"), Some(Op::ByteFlip));
+        assert_eq!(Op::from_token("BSwap"), Some(Op::ByteFlip));
     }
 
     #[test]
@@ -410,6 +506,15 @@ mod tests {
         assert_eq!(Op::Pow.symbol(), "xʸ");
         assert_eq!(Op::NthRoot.symbol(), "ʸ√x");
         assert_eq!(Op::Ee.symbol(), "EE");
+        assert_eq!(Op::BitNot.symbol(), "NOT");
+        assert_eq!(Op::BitAnd.symbol(), "AND");
+        assert_eq!(Op::BitOr.symbol(), "OR");
+        assert_eq!(Op::BitXor.symbol(), "XOR");
+        assert_eq!(Op::Shl.symbol(), "<<");
+        assert_eq!(Op::Shr.symbol(), ">>");
+        assert_eq!(Op::RotateLeft.symbol(), "ROL");
+        assert_eq!(Op::RotateRight.symbol(), "ROR");
+        assert_eq!(Op::ByteFlip.symbol(), "BSWAP");
     }
 
     #[test]
@@ -445,5 +550,14 @@ mod tests {
         assert_eq!(format!("{}", Op::Pow), "xʸ");
         assert_eq!(format!("{}", Op::NthRoot), "ʸ√x");
         assert_eq!(format!("{}", Op::Ee), "EE");
+        assert_eq!(format!("{}", Op::BitNot), "NOT");
+        assert_eq!(format!("{}", Op::BitAnd), "AND");
+        assert_eq!(format!("{}", Op::BitOr), "OR");
+        assert_eq!(format!("{}", Op::BitXor), "XOR");
+        assert_eq!(format!("{}", Op::Shl), "<<");
+        assert_eq!(format!("{}", Op::Shr), ">>");
+        assert_eq!(format!("{}", Op::RotateLeft), "ROL");
+        assert_eq!(format!("{}", Op::RotateRight), "ROR");
+        assert_eq!(format!("{}", Op::ByteFlip), "BSWAP");
     }
 }

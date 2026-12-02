@@ -32,6 +32,10 @@ pub enum RpnError {
     BadRegister {
         token: String,
     },
+    /// L'operazione richiede operandi interi ed è stata invocata su un reale.
+    NotInteger {
+        op: Op,
+    },
 }
 
 impl std::fmt::Display for RpnError {
@@ -67,6 +71,9 @@ impl std::fmt::Display for RpnError {
             }
             Self::BadRegister { token } => {
                 write!(f, "registro non valido: '{token}'")
+            }
+            Self::NotInteger { op } => {
+                write!(f, "operazione riservata agli interi: '{}'", op.symbol())
             }
         }
     }
@@ -117,6 +124,9 @@ mod tests {
             token: "sto 12".to_string(),
         };
         assert_eq!(err6.to_string(), "registro non valido: 'sto 12'");
+
+        let err7 = RpnError::NotInteger { op: Op::BitNot };
+        assert_eq!(err7.to_string(), "operazione riservata agli interi: 'NOT'");
     }
 
     #[test]

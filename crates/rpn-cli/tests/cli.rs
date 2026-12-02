@@ -299,6 +299,10 @@ fn test_eval_errors_exit_1() {
         (&["1,5"], "numero non valido"),
         (&["3..2"], "numero non valido"),
         (&["-e", "4 ,5 +"], "numero non valido"),
+        // Operazione riservata agli interi (NotInteger)
+        (&["-e", "1.5 not"], "operazione riservata agli interi"),
+        (&["-e", "1.5 2 and"], "operazione riservata agli interi"),
+        (&["-e", "1.5 bswap"], "operazione riservata agli interi"),
     ];
 
     for (args, expected_err_substring) in error_cases {
@@ -412,4 +416,51 @@ fn test_help_and_repl_help_contain_undo() {
     assert_eq!(code_q, Some(0));
     assert!(stdout_q.contains("u, undo"));
     assert!(stderr_q.is_empty());
+}
+
+#[test]
+fn test_cli_bitwise_operations() {
+    let cases: &[(&str, &str)] = &[
+        ("int 12 10 and", "8\n"),
+        ("int 12 10 or", "14\n"),
+        ("int 12 10 xor", "6\n"),
+        ("int 0 not", "-1\n"),
+        ("int 1 4 shl", "16\n"),
+        ("int 1 63 shl", "-9223372036854775808\n"),
+        ("int 1 64 shl", "0\n"),
+        ("int -16 2 shr", "-4\n"),
+        ("int 1 63 rol hex", "8000000000000000\n"),
+        ("hex int 1 63 rol", "800000000\n"),
+        ("int 72623859790382856 bswap hex", "807060504030201\n"),
+        ("hex 0102030405060708 bswap", "807060504030201\n"),
+    ];
+
+    for (expr, expected_stdout) in cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito per espressione '{}'", expr);
+        assert_eq!(&stdout, expected_stdout, "Stdout errato per '{}'", expr);
+        assert!(
+            stderr.is_empty(),
+            "Stderr atteso vuoto per '{}', trovato: {}",
+            expr,
+            stderr
+        );
+    }
+
+    // not su un reale dà NotInteger
+    let (code_not, stdout_not, stderr_not) = run_rpn(&["-e", "1.5 not"]);
+    assert_eq!(code_not, Some(1));
+    assert!(stdout_not.is_empty());
+    assert!(stderr_not.contains("operazione riservata agli interi: 'NOT'"));
+
+    // Invocazioni prefisse not 1.5 e int not 0 trovano lo stack vuoto (underflow)
+    let (code_p1, stdout_p1, stderr_p1) = run_rpn(&["-e", "not 1.5"]);
+    assert_eq!(code_p1, Some(1));
+    assert!(stdout_p1.is_empty());
+    assert!(stderr_p1.contains("stack insufficiente per 'NOT': richiesti 1, presenti 0"));
+
+    let (code_p2, stdout_p2, stderr_p2) = run_rpn(&["-e", "int not 0"]);
+    assert_eq!(code_p2, Some(1));
+    assert!(stdout_p2.is_empty());
+    assert!(stderr_p2.contains("stack insufficiente per 'NOT': richiesti 1, presenti 0"));
 }
