@@ -2,9 +2,14 @@
 //!
 //! Vedi DESIGN.md, §4 e decisioni D4, D5, D12.
 
+use std::collections::VecDeque;
+
 use crate::Num;
 use crate::error::RpnError;
 use crate::op::Op;
+
+/// Numero massimo di passi conservati nella storia per l'undo.
+pub const MAX_UNDO_DEPTH: usize = 100;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -17,12 +22,16 @@ pub enum Outcome {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Engine {
     stack: Vec<Num>,
+    history: VecDeque<Vec<Num>>,
 }
 
 impl Engine {
     #[must_use]
     pub fn new() -> Self {
-        Self { stack: Vec::new() }
+        Self {
+            stack: Vec::new(),
+            history: VecDeque::new(),
+        }
     }
 
     /// Vista sullo stack, dal basso alla cima.
@@ -41,11 +50,45 @@ impl Engine {
         self.stack.last().copied()
     }
 
+    fn push_history(&mut self, prev_stack: Vec<Num>) {
+        if self.history.len() >= MAX_UNDO_DEPTH {
+            self.history.pop_front();
+        }
+        self.history.push_back(prev_stack);
+    }
+
+    /// Un passo annullabile. Granularità: una azione, cioè un `Outcome` (un token applicato).
+    /// Ritorna `true` se ha annullato qualcosa, `false` se la storia è vuota.
+    pub fn undo(&mut self) -> bool {
+        if let Some(prev) = self.history.pop_back() {
+            self.stack = prev;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Indica se è presente almeno un passo annullabile nella storia.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    /// Quanti passi sono annullabili adesso nella storia (al massimo `MAX_UNDO_DEPTH`).
+    #[must_use]
+    pub fn undo_depth(&self) -> usize {
+        self.history.len()
+    }
+
     pub fn push(&mut self, value: Num) {
+        let prev = self.stack.clone();
+        self.push_history(prev);
         self.stack.push(value);
     }
 
     pub fn clear(&mut self) {
+        let prev = self.stack.clone();
+        self.push_history(prev);
         self.stack.clear();
     }
 
@@ -57,27 +100,29 @@ impl Engine {
             return Err(RpnError::StackUnderflow { op, needed, found });
         }
 
-        match op {
+        let prev = self.stack.clone();
+
+        let outcome = match op {
             Op::Add => {
                 let b = self.stack.pop().expect("stack has enough elements");
                 let a = self.stack.pop().expect("stack has enough elements");
                 let res = a + b;
                 self.stack.push(res);
-                Ok(Outcome::Applied { op, top: Some(res) })
+                Outcome::Applied { op, top: Some(res) }
             }
             Op::Sub => {
                 let b = self.stack.pop().expect("stack has enough elements");
                 let a = self.stack.pop().expect("stack has enough elements");
                 let res = a - b;
                 self.stack.push(res);
-                Ok(Outcome::Applied { op, top: Some(res) })
+                Outcome::Applied { op, top: Some(res) }
             }
             Op::Mul => {
                 let b = self.stack.pop().expect("stack has enough elements");
                 let a = self.stack.pop().expect("stack has enough elements");
                 let res = a * b;
                 self.stack.push(res);
-                Ok(Outcome::Applied { op, top: Some(res) })
+                Outcome::Applied { op, top: Some(res) }
             }
             Op::Div => {
                 let b = self.stack[found - 1];
@@ -88,48 +133,55 @@ impl Engine {
                 let a = self.stack.pop().expect("stack has enough elements");
                 let res = a / b;
                 self.stack.push(res);
-                Ok(Outcome::Applied { op, top: Some(res) })
+                Outcome::Applied { op, top: Some(res) }
             }
             Op::Dup => {
                 let val = self.stack[found - 1];
                 self.stack.push(val);
-                Ok(Outcome::Applied { op, top: Some(val) })
+                Outcome::Applied { op, top: Some(val) }
             }
             Op::Swap => {
                 self.stack.swap(found - 1, found - 2);
                 let top = self.stack.last().copied();
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
             Op::Drop => {
                 self.stack.pop();
                 let top = self.stack.last().copied();
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
             Op::Neg => {
                 let last = found - 1;
                 self.stack[last] = -self.stack[last];
                 let top = Some(self.stack[last]);
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
             Op::Percent => {
                 let last = found - 1;
                 self.stack[last] /= 100.0;
                 let top = Some(self.stack[last]);
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
             Op::RollDown => {
                 let k = found.min(4);
                 self.stack[found - k..].rotate_right(1);
                 let top = self.stack.last().copied();
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
             Op::RollUp => {
                 let k = found.min(4);
                 self.stack[found - k..].rotate_left(1);
                 let top = self.stack.last().copied();
-                Ok(Outcome::Applied { op, top })
+                Outcome::Applied { op, top }
             }
-        }
+            Op::Clear => {
+                self.stack.clear();
+                Outcome::Applied { op, top: None }
+            }
+        };
+
+        self.push_history(prev);
+        Ok(outcome)
     }
 
     /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità
@@ -838,5 +890,219 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn test_undo_empty_history() {
+        let mut engine = Engine::new();
+        assert!(!engine.can_undo());
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.undo());
+        assert_eq!(engine.stack(), &[]);
+        assert_eq!(engine.undo_depth(), 0);
+    }
+
+    #[test]
+    fn test_undo_pushed_number() {
+        let mut engine = Engine::new();
+        engine.push(10.0);
+        engine.push(20.0);
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+        assert_eq!(engine.undo_depth(), 2);
+        assert!(engine.can_undo());
+
+        // Un numero impilato: undo riporta lo stack esattamente com'era
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[10.0]);
+        assert_eq!(engine.undo_depth(), 1);
+
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[]);
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.can_undo());
+
+        // Ulteriore undo su storia vuota
+        assert!(!engine.undo());
+        assert_eq!(engine.stack(), &[]);
+    }
+
+    #[test]
+    fn test_undo_arithmetic_and_stack_operations() {
+        // Test di tutte le operazioni: + - * / dup swap drop neg % rd ru
+        let ops_tests: &[(&str, &[f64], &[f64])] = &[
+            ("+", &[1.0, 2.0], &[3.0]),
+            ("-", &[5.0, 2.0], &[3.0]),
+            ("*", &[4.0, 3.0], &[12.0]),
+            ("/", &[10.0, 2.0], &[5.0]),
+            ("dup", &[7.0], &[7.0, 7.0]),
+            ("swap", &[1.0, 2.0], &[2.0, 1.0]),
+            ("drop", &[1.0, 2.0], &[1.0]),
+            ("neg", &[5.0], &[-5.0]),
+            ("%", &[50.0], &[0.5]),
+            ("rd", &[1.0, 2.0, 3.0, 4.0], &[4.0, 1.0, 2.0, 3.0]),
+            ("ru", &[1.0, 2.0, 3.0, 4.0], &[2.0, 3.0, 4.0, 1.0]),
+        ];
+
+        for (token, initial_stack, expected_after) in ops_tests {
+            let mut engine = Engine::new();
+            for val in *initial_stack {
+                engine.push(*val);
+            }
+            let initial_depth = engine.undo_depth();
+            let op = Op::from_token(token).expect("valid op token");
+            let _ = engine.apply(op).expect("op should succeed");
+            assert_eq!(engine.stack(), *expected_after, "Failed for op {}", token);
+            assert_eq!(engine.undo_depth(), initial_depth + 1);
+
+            // Undo dell'operazione: riporta lo stack esattamente com'era
+            assert!(engine.undo(), "undo should succeed for {}", token);
+            assert_eq!(
+                engine.stack(),
+                *initial_stack,
+                "Undo failed for op {}",
+                token
+            );
+            assert_eq!(engine.undo_depth(), initial_depth);
+        }
+    }
+
+    #[test]
+    fn test_undo_multiple_steps_in_line() {
+        // Valutazione riga per riga con più passi
+        // Caso A: 3 token "1 2 +" -> 3 passi, 3 undo riportano allo stack vuoto
+        let mut engine_a = Engine::new();
+        engine_a.eval_line("1 2 +").expect("eval line 1 2 +");
+        assert_eq!(engine_a.stack(), &[3.0]);
+        assert_eq!(engine_a.undo_depth(), 3);
+        assert!(engine_a.undo());
+        assert_eq!(engine_a.stack(), &[1.0, 2.0]);
+        assert!(engine_a.undo());
+        assert_eq!(engine_a.stack(), &[1.0]);
+        assert!(engine_a.undo());
+        assert_eq!(engine_a.stack(), &[]);
+        assert_eq!(engine_a.undo_depth(), 0);
+
+        // Caso B: "1 2 3 + +" -> 5 token (3 numeri, 2 operazioni)
+        let mut engine_b = Engine::new();
+        engine_b
+            .eval_line("1 2 3 + +")
+            .expect("eval line 1 2 3 + +");
+        assert_eq!(engine_b.stack(), &[6.0]);
+        assert_eq!(engine_b.undo_depth(), 5);
+        // Primo undo: annulla il secondo '+'
+        assert!(engine_b.undo());
+        assert_eq!(engine_b.stack(), &[1.0, 5.0]);
+        // Secondo undo: annulla il primo '+'
+        assert!(engine_b.undo());
+        assert_eq!(engine_b.stack(), &[1.0, 2.0, 3.0]);
+        // Terzo undo: annulla il push di 3
+        assert!(engine_b.undo());
+        assert_eq!(engine_b.stack(), &[1.0, 2.0]);
+        // Quarto undo: annulla il push di 2
+        assert!(engine_b.undo());
+        assert_eq!(engine_b.stack(), &[1.0]);
+        // Quinto undo: annulla il push di 1 -> stack vuoto
+        assert!(engine_b.undo());
+        assert_eq!(engine_b.stack(), &[]);
+        assert_eq!(engine_b.undo_depth(), 0);
+    }
+
+    #[test]
+    fn test_undo_transactional_eval_line() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 20").expect("setup");
+        let initial_depth = engine.undo_depth();
+        assert_eq!(initial_depth, 2);
+
+        // Riga che fallisce a metà per token sconosciuto: né lo stack né undo_depth cambiano
+        let res = engine.eval_line("1 2 foo");
+        assert!(res.is_err());
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+        assert_eq!(engine.undo_depth(), initial_depth);
+
+        // Riga che fallisce per divisione per zero: né lo stack né undo_depth cambiano
+        let res2 = engine.eval_line("5 0 /");
+        assert!(res2.is_err());
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+        assert_eq!(engine.undo_depth(), initial_depth);
+
+        // Riga che fallisce per numero invalido: né lo stack né undo_depth cambiano
+        let res3 = engine.eval_line("1,5");
+        assert!(res3.is_err());
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+        assert_eq!(engine.undo_depth(), initial_depth);
+
+        // Riga che fallisce per underflow: né lo stack né undo_depth cambiano
+        let res4 = engine.eval_line("+ +");
+        assert!(res4.is_err());
+        assert_eq!(engine.stack(), &[10.0, 20.0]);
+        assert_eq!(engine.undo_depth(), initial_depth);
+    }
+
+    #[test]
+    fn test_undo_clear() {
+        // clear() da eval_line: 1 2 clear -> stack vuoto, poi undo -> [1, 2]
+        let mut engine = Engine::new();
+        engine.eval_line("1 2 clear").expect("1 2 clear");
+        assert_eq!(engine.stack(), &[]);
+        assert_eq!(engine.undo_depth(), 3);
+
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[1.0, 2.0]);
+        assert_eq!(engine.undo_depth(), 2);
+
+        // clear() invocato direttamente come metodo su Engine
+        let mut engine_method = Engine::new();
+        engine_method.push(1.0);
+        engine_method.push(2.0);
+        assert_eq!(engine_method.stack(), &[1.0, 2.0]);
+        engine_method.clear();
+        assert_eq!(engine_method.stack(), &[]);
+        assert!(engine_method.undo());
+        assert_eq!(engine_method.stack(), &[1.0, 2.0]);
+    }
+
+    #[test]
+    fn test_undo_max_depth_100_limit() {
+        let mut engine = Engine::new();
+        // Eseguiamo 150 azioni (push da 1 a 150)
+        for i in 1..=150 {
+            engine.push(i as f64);
+        }
+        assert_eq!(engine.undo_depth(), MAX_UNDO_DEPTH);
+        assert_eq!(engine.undo_depth(), 100);
+
+        // Lo stack attuale ha 150 elementi
+        assert_eq!(engine.depth(), 150);
+        assert_eq!(engine.top(), Some(150.0));
+
+        // 100 undo devono riportare esattamente allo stato dopo 50 azioni (stack con elementi da 1 a 50)
+        for expected_val in (51..=150).rev() {
+            assert_eq!(engine.top(), Some(expected_val as f64));
+            assert!(engine.undo());
+        }
+
+        assert_eq!(engine.undo_depth(), 0);
+        assert!(!engine.can_undo());
+        assert_eq!(engine.depth(), 50);
+        assert_eq!(engine.top(), Some(50.0));
+
+        // Un 101-esimo undo non fa nulla e ritorna false
+        assert!(!engine.undo());
+        assert_eq!(engine.depth(), 50);
+        assert_eq!(engine.top(), Some(50.0));
+    }
+
+    #[test]
+    fn test_eval_line_empty_does_not_create_steps() {
+        let mut engine = Engine::new();
+        engine.push(42.0);
+        let depth_before = engine.undo_depth();
+
+        engine.eval_line("").expect("empty line");
+        assert_eq!(engine.undo_depth(), depth_before);
+
+        engine.eval_line("   \t  \n ").expect("whitespace line");
+        assert_eq!(engine.undo_depth(), depth_before);
     }
 }

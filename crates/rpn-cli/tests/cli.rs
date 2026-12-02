@@ -346,3 +346,70 @@ fn test_empty_stack_output() {
         "Stderr deve essere vuoto per -e '3 drop'"
     );
 }
+
+#[test]
+fn test_repl_undo_command() {
+    // Normal REPL: u annulla e stampa la nuova cima dello stack
+    let input = "10 20 +\nu\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "30\n20\n");
+    assert!(stderr.is_empty());
+
+    // REPL con --stack: u annulla e mostra l'intero stack ad ogni passo
+    let input_stack = "1 2 3 + +\nu\nu\nu\n";
+    let (code_s, stdout_s, stderr_s) = run_rpn_with_stdin(&["--stack"], input_stack);
+    assert_eq!(code_s, Some(0));
+    assert_eq!(stdout_s, "[6]\n[1, 5]\n[1, 2, 3]\n[1, 2]\n");
+    assert!(stderr_s.is_empty());
+}
+
+#[test]
+fn test_repl_undo_clear() {
+    let input = "1 2 clear\nu\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[]\n[1, 2]\n");
+    assert!(stderr.is_empty());
+}
+
+#[test]
+fn test_repl_undo_empty_history_writes_stderr_and_continues() {
+    // u su storia vuota scrive su stderr ("niente da annullare") e NON chiude la sessione
+    let input = "u\n5 5 +\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "10\n");
+    assert_eq!(stderr, "niente da annullare\n");
+}
+
+#[test]
+fn test_repl_undo_full_word_case_insensitive() {
+    // undo come parola intera, anche maiuscola
+    let input = "10 20 +\nundo\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "30\n20\n");
+    assert!(stderr.is_empty());
+
+    let input_upper = "7 8 *\nUNDO\n";
+    let (code_u, stdout_u, stderr_u) = run_rpn_with_stdin(&["--stack"], input_upper);
+    assert_eq!(code_u, Some(0));
+    assert_eq!(stdout_u, "[56]\n[7, 8]\n");
+    assert!(stderr_u.is_empty());
+}
+
+#[test]
+fn test_help_and_repl_help_contain_undo() {
+    // -h deve contenere "u, undo"
+    let (code_h, stdout_h, stderr_h) = run_rpn(&["-h"]);
+    assert_eq!(code_h, Some(0));
+    assert!(stdout_h.contains("u, undo"));
+    assert!(stderr_h.is_empty());
+
+    // ? in REPL deve contenere "u, undo"
+    let (code_q, stdout_q, stderr_q) = run_rpn_with_stdin(&[], "?\n");
+    assert_eq!(code_q, Some(0));
+    assert!(stdout_q.contains("u, undo"));
+    assert!(stderr_q.is_empty());
+}

@@ -190,6 +190,34 @@ scorciatoie: se si togliesse `rd`/`ru`, la riga dello stack resterebbe con `x↔
 Verifica: `./target/debug/rpn -e "1 2 3 4 5 rd"` deve stampare `4`, e con `--stack` mostrare
 `[1, 5, 2, 3, 4]` (il primo valore **non** si muove).
 
+### D15 — Storia e undo: un passo per token, tetto di 100, `clear` annullabile
+Fase 6a. Il motore tiene la storia internamente (`VecDeque<Vec<Num>>`, più
+`pub const MAX_UNDO_DEPTH: usize = 100;`), esposta da `undo() -> bool`, `can_undo()`, `undo_depth()`.
+
+- **Granularità: un passo per token applicato** (un numero impilato, un'operazione eseguita, un `clear`).
+  È la granularità degli `Outcome`, quindi la UI potrà fare «un ⌘Z per ogni pressione di tasto» senza
+  contare i token: `1 2 3 + +` sono cinque passi, e l'undo torna indietro uno alla volta.
+- **Coerente con D5**: i passi dei token riusciti si accodano **al commit** della riga; una riga che
+  fallisce non cambia né lo stack né la storia (`undo_depth()` resta invariato).
+- **`clear()` è annullabile**: azzerare è un'azione come le altre, e chi sbaglia a premere `C` deve poter
+  tornare indietro. Per questo l'enum ha guadagnato `Op::Clear` (arità 0, token `clear`): così `clear` è
+  raggiungibile anche dalla riga di comando e produce un normale `Outcome::Applied { op: Op::Clear, top: None }`.
+- **Tetto**: 100 passi, i più vecchi si scartano. Una calcolatrice non è un database.
+- **Niente redo**, per ora (scelta mia, non richiesta): dopo un undo, una nuova azione è semplicemente una
+  nuova azione. Se un giorno serve il redo, si aggiunge qui.
+- **REPL**: comandi `u` e `undo` (case-insensitive). Storia vuota → `niente da annullare` su **stderr** e la
+  sessione continua.
+
+**Stato attuale dell'enum `Op`** (cresciuto oltre l'elenco di §4, che resta la specifica della fase 2):
+`Add Sub Mul Div Dup Swap Drop` · `Neg Percent` · `RollDown RollUp` (D14) · `Clear` (arità 0). Le
+scientifiche della fase 6b si aggiungono a questo elenco.
+
+**Come tornare indietro:** la storia vive in `Engine` (`engine.rs`: il campo, i tre metodi pubblici e
+l'accodamento nei punti di mutazione); nel REPL è un ramo di `crates/rpn-cli/src/main.rs` più il test.
+Tolto quello, il resto del motore non se ne accorge. `Op::Clear` invece resta utile di suo: se lo si
+togliesse, `clear` tornerebbe raggiungibile solo via `Engine::clear()`.
+Verifica: `printf '1 2 clear\nu\n' | ./target/debug/rpn --stack` deve stampare `[]` e poi `[1, 2]`.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust

@@ -15,6 +15,7 @@ pub enum Op {
     Percent,
     RollDown,
     RollUp,
+    Clear,
 }
 
 impl Op {
@@ -24,6 +25,7 @@ impl Op {
         match self {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Swap | Op::RollDown | Op::RollUp => 2,
             Op::Dup | Op::Drop | Op::Neg | Op::Percent => 1,
+            Op::Clear => 0,
         }
     }
 
@@ -42,6 +44,7 @@ impl Op {
             t if t.eq_ignore_ascii_case("neg") => Some(Op::Neg),
             t if t.eq_ignore_ascii_case("rd") => Some(Op::RollDown),
             t if t.eq_ignore_ascii_case("ru") => Some(Op::RollUp),
+            t if t.eq_ignore_ascii_case("clear") => Some(Op::Clear),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl Op {
             Op::Percent => "%",
             Op::RollDown => "rd",
             Op::RollUp => "ru",
+            Op::Clear => "clear",
         }
     }
 }
@@ -88,6 +92,7 @@ mod tests {
         assert_eq!(Op::Percent.arity(), 1);
         assert_eq!(Op::RollDown.arity(), 2);
         assert_eq!(Op::RollUp.arity(), 2);
+        assert_eq!(Op::Clear.arity(), 0);
     }
 
     #[test]
@@ -124,6 +129,10 @@ mod tests {
         assert_eq!(Op::from_token("ru"), Some(Op::RollUp));
         assert_eq!(Op::from_token("RU"), Some(Op::RollUp));
         assert_eq!(Op::from_token("Ru"), Some(Op::RollUp));
+
+        assert_eq!(Op::from_token("clear"), Some(Op::Clear));
+        assert_eq!(Op::from_token("CLEAR"), Some(Op::Clear));
+        assert_eq!(Op::from_token("cLeAr"), Some(Op::Clear));
     }
 
     #[test]
@@ -149,6 +158,7 @@ mod tests {
         assert_eq!(Op::Percent.symbol(), "%");
         assert_eq!(Op::RollDown.symbol(), "rd");
         assert_eq!(Op::RollUp.symbol(), "ru");
+        assert_eq!(Op::Clear.symbol(), "clear");
     }
 
     #[test]
@@ -159,5 +169,6 @@ mod tests {
         assert_eq!(format!("{}", Op::Percent), "%");
         assert_eq!(format!("{}", Op::RollDown), "rd");
         assert_eq!(format!("{}", Op::RollUp), "ru");
+        assert_eq!(format!("{}", Op::Clear), "clear");
     }
 }

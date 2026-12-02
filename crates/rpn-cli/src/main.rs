@@ -20,6 +20,7 @@ fn print_usage(to_stderr: bool) {
         MODALITÀ REPL:\n    \
             Senza argomenti (o con --stack), avvia la modalità interattiva su stdin.\n    \
             Nel REPL:\n        \
+                u, undo         Annulla l'ultimo passo\n        \
                 q, quit, exit   Esce dalla calcolatrice\n        \
                 ?               Mostra questo messaggio di aiuto\n\n\
         OPZIONI:\n    \
@@ -39,6 +40,7 @@ fn print_usage(to_stderr: bool) {
 fn print_repl_help() {
     println!(
         "Comandi REPL:\n    \
+            u, undo         Annulla l'ultimo passo\n    \
             q, quit, exit   Esce dal programma\n    \
             ?               Mostra questo messaggio di aiuto\n\n\
         Operazioni disponibili:\n    \
@@ -84,6 +86,24 @@ fn run_repl(show_stack: bool) -> i32 {
 
                 if trimmed == "?" {
                     print_repl_help();
+                    continue;
+                }
+
+                if trimmed.eq_ignore_ascii_case("u")
+                    || trimmed.eq_ignore_ascii_case("undo")
+                    || trimmed == "\\u"
+                {
+                    if engine.undo() {
+                        if show_stack {
+                            let formatted: Vec<String> =
+                                engine.stack().iter().map(|n| n.to_string()).collect();
+                            println!("[{}]", formatted.join(", "));
+                        } else if let Some(top) = engine.top() {
+                            println!("{top}");
+                        }
+                    } else {
+                        eprintln!("niente da annullare");
+                    }
                     continue;
                 }
 

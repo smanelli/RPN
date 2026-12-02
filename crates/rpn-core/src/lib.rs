@@ -6,7 +6,7 @@ pub mod engine;
 pub mod error;
 pub mod op;
 
-pub use engine::{Engine, Outcome};
+pub use engine::{Engine, MAX_UNDO_DEPTH, Outcome};
 pub use error::RpnError;
 pub use op::Op;
 
