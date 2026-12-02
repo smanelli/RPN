@@ -18,12 +18,41 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v5
+      - name: Installa librerie GTK4 e libadwaita (solo Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev xvfb
       - name: Build
-        run: cargo build --release --workspace
-      - name: Prova a vuoto del binario
+        # Su macOS la crate GTK non si compila (i runner non hanno GTK): la si esclude e la UI macOS
+        # si costruisce come sempre. Su Linux si costruisce tutto, crate GTK compresa.
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cargo build --release --workspace --exclude rpn-ui-gtk
+          else
+            cargo build --release --workspace
+          fi
+      - name: Prova a vuoto della CLI
         # `3 4 +` fa 7, non 14: il valore atteso è scritto qui accanto all'espressione apposta,
         # perché questo controllo non è mai stato eseguito finché la release non è stata provata (v0.1.0).
         run: ./target/release/rpn -e "3 4 +" | grep -qx 7
+      - name: Esegui la UI GTK su Linux con Xvfb
+        # Compilare non è girare. Qui la UI GTK viene eseguita davvero su Linux, in un display
+        # virtuale, e deve produrre un PNG non vuoto: è la prova che il binario parte e disegna.
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          xvfb-run -a env RPN_DUMP_PNG="$PWD/target/ci-dump.png" GSK_RENDERER=cairo \
+            timeout 60 ./target/release/rpn-app-gtk
+          test -s target/ci-dump.png
+          size=$(stat -c%s target/ci-dump.png)
+          echo "dump Linux da $size byte"
+          # Un PNG vuoto è di pochi byte; una finestra disegnata no. Soglia volutamente larga.
+          test "$size" -gt 2000
+      - name: Pacchetto Linux della UI GTK
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          tar -czf target/RPN-linux-x86_64.tar.gz -C target/release rpn-app-gtk
+          tar -tzf target/RPN-linux-x86_64.tar.gz
       - name: Bundle .app (solo macOS)
         if: runner.os == 'macOS'
         run: |
@@ -32,11 +61,24 @@ jobs:
           # RPN.app pronto da trascinare in /Applications. `ditto --keepParent` conserva la
           # cartella RPN.app, i permessi e la struttura del bundle (zip da solo non lo fa).
           ditto -c -k --sequesterRsrc --keepParent target/RPN.app target/RPN.app.zip
+          # La versione dichiarata dal bundle deve essere quella del workspace: se divergono,
+          # qualcuno ha taggato senza alzare [workspace.package] version (successo con v0.2.0).
+          expected=$(cargo pkgid -p rpn-core | sed 's/.*[@#]//')
+          actual=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            target/RPN.app/Contents/Info.plist)
+          echo "versione bundle=$actual workspace=$expected"
+          test "$actual" = "$expected"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
           name: RPN-app-macos
           path: target/RPN.app.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: RPN-app-linux-gtk
+          path: target/RPN-linux-x86_64.tar.gz
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
