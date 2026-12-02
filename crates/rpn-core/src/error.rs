@@ -32,10 +32,16 @@ pub enum RpnError {
     BadRegister {
         token: String,
     },
+    /// Il bit specificato per toggle_bit non è valido o fuori scala [0, 64): `"bit 64"`, `"bit x"`, `"bit"`.
+    BadBit {
+        token: String,
+    },
     /// L'operazione richiede operandi interi ed è stata invocata su un reale.
     NotInteger {
         op: Op,
     },
+    /// Il comando di bit richiede operandi interi ed è stato invocato su un reale.
+    NotIntegerBit,
 }
 
 impl std::fmt::Display for RpnError {
@@ -72,8 +78,14 @@ impl std::fmt::Display for RpnError {
             Self::BadRegister { token } => {
                 write!(f, "registro non valido: '{token}'")
             }
+            Self::BadBit { token } => {
+                write!(f, "bit fuori scala: '{token}'")
+            }
             Self::NotInteger { op } => {
                 write!(f, "operazione riservata agli interi: '{}'", op.symbol())
+            }
+            Self::NotIntegerBit => {
+                write!(f, "operazione riservata agli interi: 'bit'")
             }
         }
     }
@@ -127,6 +139,14 @@ mod tests {
 
         let err7 = RpnError::NotInteger { op: Op::BitNot };
         assert_eq!(err7.to_string(), "operazione riservata agli interi: 'NOT'");
+
+        let err8 = RpnError::BadBit {
+            token: "bit 64".to_string(),
+        };
+        assert_eq!(err8.to_string(), "bit fuori scala: 'bit 64'");
+
+        let err9 = RpnError::NotIntegerBit;
+        assert_eq!(err9.to_string(), "operazione riservata agli interi: 'bit'");
     }
 
     #[test]

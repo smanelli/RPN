@@ -37,10 +37,14 @@ mod macos {
     use objc2_foundation::{
         MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
     };
-    use rpn_core::{AngleMode, Command, Engine, Op};
+    use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
 
     pub const WINDOW_WIDTH_STANDARD: f64 = 360.0;
     pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
+    pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
+    pub const WINDOW_HEIGHT_STANDARD: f64 = 744.0;
+    pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 744.0;
+    pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 828.0;
     pub const WINDOW_HEIGHT: f64 = 744.0;
 
     pub const KEYPAD_COLS_STANDARD: [f64; 4] = [16.0, 100.0, 184.0, 268.0];
@@ -51,7 +55,6 @@ mod macos {
     pub const CAPSULE_FONT_SIZE: f64 = 12.0;
 
     pub const TOGGLE_SIZE: f64 = 36.0;
-    pub const TOGGLE_Y: f64 = 704.0;
 
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
@@ -63,18 +66,21 @@ mod macos {
     pub const ANGLE_BUTTON_Y: f64 = 568.0;
 
     /// Modalità di visualizzazione dell'interfaccia.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub enum ViewMode {
+        #[default]
         Standard,
         Scientific,
+        Programmer,
     }
 
     impl ViewMode {
         #[must_use]
-        pub fn toggle(self) -> Self {
+        pub fn cycle(self) -> Self {
             match self {
                 Self::Standard => Self::Scientific,
-                Self::Scientific => Self::Standard,
+                Self::Scientific => Self::Programmer,
+                Self::Programmer => Self::Standard,
             }
         }
 
@@ -84,10 +90,25 @@ mod macos {
         }
 
         #[must_use]
+        pub fn is_programmer(self) -> bool {
+            matches!(self, Self::Programmer)
+        }
+
+        #[must_use]
         pub fn window_width(self) -> f64 {
             match self {
                 Self::Standard => WINDOW_WIDTH_STANDARD,
                 Self::Scientific => WINDOW_WIDTH_SCIENTIFIC,
+                Self::Programmer => WINDOW_WIDTH_PROGRAMMER,
+            }
+        }
+
+        #[must_use]
+        pub fn window_height(self) -> f64 {
+            match self {
+                Self::Standard => WINDOW_HEIGHT_STANDARD,
+                Self::Scientific => WINDOW_HEIGHT_SCIENTIFIC,
+                Self::Programmer => WINDOW_HEIGHT_PROGRAMMER,
             }
         }
     }
@@ -700,31 +721,328 @@ mod macos {
         specs
     }
 
-    /// Specifica del pulsante di commutazione della vista (sci, 36x36, y = 704).
+    /// Tooltip per i 64 bit (MSB 63 a LSB 0).
+    pub const BIT_TOOLTIPS: [&str; 64] = [
+        "bit 63 — clicca per capovolgere",
+        "bit 62 — clicca per capovolgere",
+        "bit 61 — clicca per capovolgere",
+        "bit 60 — clicca per capovolgere",
+        "bit 59 — clicca per capovolgere",
+        "bit 58 — clicca per capovolgere",
+        "bit 57 — clicca per capovolgere",
+        "bit 56 — clicca per capovolgere",
+        "bit 55 — clicca per capovolgere",
+        "bit 54 — clicca per capovolgere",
+        "bit 53 — clicca per capovolgere",
+        "bit 52 — clicca per capovolgere",
+        "bit 51 — clicca per capovolgere",
+        "bit 50 — clicca per capovolgere",
+        "bit 49 — clicca per capovolgere",
+        "bit 48 — clicca per capovolgere",
+        "bit 47 — clicca per capovolgere",
+        "bit 46 — clicca per capovolgere",
+        "bit 45 — clicca per capovolgere",
+        "bit 44 — clicca per capovolgere",
+        "bit 43 — clicca per capovolgere",
+        "bit 42 — clicca per capovolgere",
+        "bit 41 — clicca per capovolgere",
+        "bit 40 — clicca per capovolgere",
+        "bit 39 — clicca per capovolgere",
+        "bit 38 — clicca per capovolgere",
+        "bit 37 — clicca per capovolgere",
+        "bit 36 — clicca per capovolgere",
+        "bit 35 — clicca per capovolgere",
+        "bit 34 — clicca per capovolgere",
+        "bit 33 — clicca per capovolgere",
+        "bit 32 — clicca per capovolgere",
+        "bit 31 — clicca per capovolgere",
+        "bit 30 — clicca per capovolgere",
+        "bit 29 — clicca per capovolgere",
+        "bit 28 — clicca per capovolgere",
+        "bit 27 — clicca per capovolgere",
+        "bit 26 — clicca per capovolgere",
+        "bit 25 — clicca per capovolgere",
+        "bit 24 — clicca per capovolgere",
+        "bit 23 — clicca per capovolgere",
+        "bit 22 — clicca per capovolgere",
+        "bit 21 — clicca per capovolgere",
+        "bit 20 — clicca per capovolgere",
+        "bit 19 — clicca per capovolgere",
+        "bit 18 — clicca per capovolgere",
+        "bit 17 — clicca per capovolgere",
+        "bit 16 — clicca per capovolgere",
+        "bit 15 — clicca per capovolgere",
+        "bit 14 — clicca per capovolgere",
+        "bit 13 — clicca per capovolgere",
+        "bit 12 — clicca per capovolgere",
+        "bit 11 — clicca per capovolgere",
+        "bit 10 — clicca per capovolgere",
+        "bit 9 — clicca per capovolgere",
+        "bit 8 — clicca per capovolgere",
+        "bit 7 — clicca per capovolgere",
+        "bit 6 — clicca per capovolgere",
+        "bit 5 — clicca per capovolgere",
+        "bit 4 — clicca per capovolgere",
+        "bit 3 — clicca per capovolgere",
+        "bit 2 — clicca per capovolgere",
+        "bit 1 — clicca per capovolgere",
+        "bit 0 — clicca per capovolgere",
+    ];
+
+    /// Scorciatoie per i 64 bit (MSB 63 a LSB 0).
+    pub const BIT_SHORTCUTS: [&str; 64] = [
+        "bit 63", "bit 62", "bit 61", "bit 60", "bit 59", "bit 58", "bit 57", "bit 56", "bit 55",
+        "bit 54", "bit 53", "bit 52", "bit 51", "bit 50", "bit 49", "bit 48", "bit 47", "bit 46",
+        "bit 45", "bit 44", "bit 43", "bit 42", "bit 41", "bit 40", "bit 39", "bit 38", "bit 37",
+        "bit 36", "bit 35", "bit 34", "bit 33", "bit 32", "bit 31", "bit 30", "bit 29", "bit 28",
+        "bit 27", "bit 26", "bit 25", "bit 24", "bit 23", "bit 22", "bit 21", "bit 20", "bit 19",
+        "bit 18", "bit 17", "bit 16", "bit 15", "bit 14", "bit 13", "bit 12", "bit 11", "bit 10",
+        "bit 9", "bit 8", "bit 7", "bit 6", "bit 5", "bit 4", "bit 3", "bit 2", "bit 1", "bit 0",
+    ];
+
+    /// Specifica del pulsante di commutazione della vista (36x36).
+    /// Il commutatore è ciclico (Base -> Scientifica -> Programmatore -> Base);
+    /// etichetta e tooltip indicano la vista di destinazione.
     #[must_use]
-    pub fn toggle_button_spec(scientific: bool) -> ButtonSpec {
-        let x = if scientific {
-            WINDOW_WIDTH_SCIENTIFIC - 16.0 - TOGGLE_SIZE
-        } else {
-            WINDOW_WIDTH_STANDARD - 16.0 - TOGGLE_SIZE
+    pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
+        let (title, tooltip, x, y) = match mode {
+            ViewMode::Standard => (
+                "sci",
+                "passa alla vista scientifica — ⌘K",
+                WINDOW_WIDTH_STANDARD - 16.0 - TOGGLE_SIZE,
+                704.0,
+            ),
+            ViewMode::Scientific => (
+                "prog",
+                "passa alla vista programmatore — ⌘K",
+                WINDOW_WIDTH_SCIENTIFIC - 16.0 - TOGGLE_SIZE,
+                704.0,
+            ),
+            ViewMode::Programmer => (
+                "base",
+                "passa alla vista base — ⌘K",
+                WINDOW_WIDTH_PROGRAMMER - 16.0 - TOGGLE_SIZE,
+                788.0,
+            ),
         };
+
         ButtonSpec {
-            title: "sci",
-            tooltip: "tastierino scientifico: mostra o nascondi — ⌘K",
+            title,
+            tooltip,
             shortcut: "⌘K",
             is_orange: false,
             font_size: 13.0,
             x,
-            y: TOGGLE_Y,
+            y,
             width: TOGGLE_SIZE,
             height: TOGGLE_SIZE,
         }
     }
 
-    /// Restituisce le specifiche di tutti i 41 pulsanti (20 tastierino + 7 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º).
+    /// Specifiche dei 6 tasti esadecimali A-F in colonna 1 (x = 100.0).
+    #[must_use]
+    pub fn hex_button_specs() -> [ButtonSpec; 6] {
+        const HEX_DEFS: [(&str, &str, &str, f64); 6] = [
+            ("A", "cifra esadecimale A — A", "A", 436.0),
+            ("B", "cifra esadecimale B — B", "B", 352.0),
+            ("C", "cifra esadecimale C — C", "C", 268.0),
+            ("D", "cifra esadecimale D — D", "D", 184.0),
+            ("E", "cifra esadecimale E — E", "E", 100.0),
+            ("F", "cifra esadecimale F — F", "F", 16.0),
+        ];
+
+        let mut specs = [ButtonSpec {
+            title: "",
+            tooltip: "",
+            shortcut: "",
+            is_orange: false,
+            font_size: 24.0,
+            x: 100.0,
+            y: 0.0,
+            width: 76.0,
+            height: 76.0,
+        }; 6];
+
+        for (idx, def) in HEX_DEFS.iter().enumerate() {
+            specs[idx] = ButtonSpec {
+                title: def.0,
+                tooltip: def.1,
+                shortcut: def.2,
+                is_orange: false,
+                font_size: 24.0,
+                x: 100.0,
+                y: def.3,
+                width: 76.0,
+                height: 76.0,
+            };
+        }
+
+        specs
+    }
+
+    /// Specifiche dei 9 tasti delle operazioni sui bit in colonna 0 (x = 16.0, larghezza 76, altezza 42, passo 50).
+    #[must_use]
+    pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
+        const BIT_OP_DEFS: [(&str, &str, &str, f64); 9] = [
+            ("NOT", "negazione bit a bit — not", "not", 466.0),
+            ("AND", "AND bit a bit — and", "and", 416.0),
+            ("OR", "OR bit a bit — or", "or", 366.0),
+            ("XOR", "XOR bit a bit — xor", "xor", 316.0),
+            ("<<", "scorrimento a sinistra — <<", "<<", 266.0),
+            (">>", "scorrimento a destra — >>", ">>", 216.0),
+            ("ROL", "rotazione a sinistra — rol", "rol", 166.0),
+            ("ROR", "rotazione a destra — ror", "ror", 116.0),
+            (
+                "BSWAP",
+                "inversione dell'ordine dei byte — bswap",
+                "bswap",
+                66.0,
+            ),
+        ];
+
+        let mut specs = [ButtonSpec {
+            title: "",
+            tooltip: "",
+            shortcut: "",
+            is_orange: false,
+            font_size: 14.0,
+            x: 16.0,
+            y: 0.0,
+            width: 76.0,
+            height: 42.0,
+        }; 9];
+
+        for (idx, def) in BIT_OP_DEFS.iter().enumerate() {
+            specs[idx] = ButtonSpec {
+                title: def.0,
+                tooltip: def.1,
+                shortcut: def.2,
+                is_orange: false,
+                font_size: 14.0,
+                x: 16.0,
+                y: def.3,
+                width: 76.0,
+                height: 42.0,
+            };
+        }
+
+        specs
+    }
+
+    /// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, y = 620.0).
+    #[must_use]
+    pub fn base_button_specs() -> [ButtonSpec; 4] {
+        const BASE_DEFS: [(&str, &str, &str); 4] = [
+            ("HEX", "base esadecimale — hex", "hex"),
+            ("DEC", "base decimale — dec", "dec"),
+            ("OCT", "base ottale — oct", "oct"),
+            ("BIN", "base binaria — bin", "bin"),
+        ];
+
+        let mut specs = [ButtonSpec {
+            title: "",
+            tooltip: "",
+            shortcut: "",
+            is_orange: false,
+            font_size: 13.0,
+            x: 0.0,
+            y: 620.0,
+            width: 118.0,
+            height: 28.0,
+        }; 4];
+
+        for (idx, def) in BASE_DEFS.iter().enumerate() {
+            let x = 16.0 + idx as f64 * (118.0 + 8.0);
+            specs[idx] = ButtonSpec {
+                title: def.0,
+                tooltip: def.1,
+                shortcut: def.2,
+                is_orange: false,
+                font_size: 13.0,
+                x,
+                y: 620.0,
+                width: 118.0,
+                height: 28.0,
+            };
+        }
+
+        specs
+    }
+
+    /// Specifiche dei 64 elementi della parola a 64 bit (y = 564.0, altezza 44.0).
+    #[must_use]
+    pub fn bit_row_specs() -> [ButtonSpec; 64] {
+        let mut specs = [ButtonSpec {
+            title: "0",
+            tooltip: "",
+            shortcut: "",
+            is_orange: false,
+            font_size: 9.0,
+            x: 0.0,
+            y: 564.0,
+            width: 6.0,
+            height: 44.0,
+        }; 64];
+
+        for (idx, spec) in specs.iter_mut().enumerate() {
+            let byte_idx = idx / 8;
+            let bit_in_byte = idx % 8;
+            let x = 16.0 + byte_idx as f64 * (55.0 + 8.0) + bit_in_byte as f64 * (6.0 + 1.0);
+            *spec = ButtonSpec {
+                title: "0",
+                tooltip: BIT_TOOLTIPS[idx],
+                shortcut: BIT_SHORTCUTS[idx],
+                is_orange: false,
+                font_size: 9.0,
+                x,
+                y: 564.0,
+                width: 6.0,
+                height: 44.0,
+            };
+        }
+
+        specs
+    }
+
+    /// Restituisce i pulsanti visibili per ciascuna vista specifica.
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
+        match mode {
+            ViewMode::Standard => {
+                let mut v = Vec::with_capacity(28);
+                v.extend(keypad_button_specs(false));
+                v.extend(capsule_button_specs(false));
+                v.push(toggle_button_spec(mode));
+                v
+            }
+            ViewMode::Scientific => {
+                let mut v = Vec::with_capacity(41);
+                v.extend(keypad_button_specs(true));
+                v.extend(capsule_button_specs(true));
+                v.extend(scientific_button_specs());
+                v.push(toggle_button_spec(mode));
+                v.push(second_button_spec(false));
+                v
+            }
+            ViewMode::Programmer => {
+                let mut v = Vec::with_capacity(111);
+                v.extend(keypad_button_specs(true));
+                v.extend(hex_button_specs());
+                v.extend(bit_op_button_specs());
+                v.extend(capsule_button_specs(true));
+                v.extend(base_button_specs());
+                v.extend(bit_row_specs());
+                v.push(toggle_button_spec(mode));
+                v
+            }
+        }
+    }
+
+    /// Restituisce le specifiche di tutti i 124 pulsanti creati nell'applicazione.
     #[must_use]
     pub fn all_button_specs() -> Vec<ButtonSpec> {
-        let mut specs = Vec::with_capacity(41);
+        let mut specs = Vec::with_capacity(124);
         for k in keypad_button_specs(false) {
             specs.push(k);
         }
@@ -734,8 +1052,20 @@ mod macos {
         for s in scientific_button_specs() {
             specs.push(s);
         }
-        specs.push(toggle_button_spec(false));
+        specs.push(toggle_button_spec(ViewMode::Standard));
         specs.push(second_button_spec(false));
+        for h in hex_button_specs() {
+            specs.push(h);
+        }
+        for b in bit_op_button_specs() {
+            specs.push(b);
+        }
+        for base in base_button_specs() {
+            specs.push(base);
+        }
+        for bit in bit_row_specs() {
+            specs.push(bit);
+        }
         specs
     }
 
@@ -780,6 +1110,16 @@ mod macos {
             "sin⁻¹" | "asin" => Some(Op::Asin),
             "cos⁻¹" | "acos" => Some(Op::Acos),
             "tan⁻¹" | "atan" => Some(Op::Atan),
+            // Operazioni sui bit
+            "NOT" | "not" | "~" => Some(Op::BitNot),
+            "AND" | "and" | "&" => Some(Op::BitAnd),
+            "OR" | "or" | "|" => Some(Op::BitOr),
+            "XOR" | "xor" | "^" => Some(Op::BitXor),
+            "<<" | "shl" => Some(Op::Shl),
+            ">>" | "shr" => Some(Op::Shr),
+            "ROL" | "rol" => Some(Op::RotateLeft),
+            "ROR" | "ror" => Some(Op::RotateRight),
+            "BSWAP" | "bswap" => Some(Op::ByteFlip),
             _ => None,
         }
     }
@@ -805,6 +1145,11 @@ mod macos {
         keypad_buttons: RefCell<Vec<Retained<NSButton>>>,
         capsule_buttons: RefCell<Vec<Retained<NSButton>>>,
         separators: RefCell<Vec<Retained<NSBox>>>,
+        programmer_hex_buttons: RefCell<Vec<Retained<NSButton>>>,
+        programmer_bit_op_buttons: RefCell<Vec<Retained<NSButton>>>,
+        programmer_base_buttons: RefCell<Vec<Retained<NSButton>>>,
+        programmer_bit_buttons: RefCell<Vec<Retained<NSButton>>>,
+        view_mode_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
     }
 
     define_class!(
@@ -832,17 +1177,48 @@ mod macos {
         }
 
         impl RpnController {
-            /// Action per tutti i pulsanti operativi (tastierino, capsule, scientifici).
+            /// Action per tutti i pulsanti operativi standard (tastierino, capsule, scientifici, bit op).
             #[unsafe(method(pressed:))]
             fn pressed(&self, sender: &NSButton) {
                 let title = sender.title().to_string();
                 self.handle_action(&title);
             }
 
-            /// Action per commutare la vista scientifica / standard.
+            /// Action per i tasti esadecimali A-F.
+            #[unsafe(method(pressedHex:))]
+            fn pressed_hex_action(&self, sender: &NSButton) {
+                let title = sender.title().to_string();
+                if title == "C" {
+                    self.handle_action("C_hex");
+                } else {
+                    self.handle_action(&title);
+                }
+            }
+
+            /// Action per i tasti di selezione base (HEX, DEC, OCT, BIN).
+            #[unsafe(method(pressedBase:))]
+            fn pressed_base_action(&self, sender: &NSButton) {
+                let title = sender.title().to_string();
+                self.handle_base_action(&title);
+            }
+
+            /// Action per i 64 bit della parola.
+            #[unsafe(method(pressedBit:))]
+            fn pressed_bit_action(&self, sender: &NSButton) {
+                let bit = sender.tag() as u8;
+                self.handle_bit_click(bit);
+            }
+
+            /// Action per commutare ciclicamente la vista (Standard -> Scientifica -> Programmatore -> Standard).
+            #[unsafe(method(toggleView:))]
+            fn toggle_view_action(&self, _sender: Option<&AnyObject>) {
+                self.toggle_view();
+            }
+
+            /// Action per commutare la vista (compatibilità con menu/selettori esistenti).
             #[unsafe(method(toggleScientific:))]
             fn toggle_scientific_action(&self, _sender: Option<&AnyObject>) {
-                self.toggle_scientific();
+                self.toggle_view();
             }
 
             /// Action per commutare la seconda funzione (2º).
@@ -869,6 +1245,11 @@ mod macos {
         keypad_buttons: Vec<Retained<NSButton>>,
         capsule_buttons: Vec<Retained<NSButton>>,
         separators: Vec<Retained<NSBox>>,
+        programmer_hex_buttons: Vec<Retained<NSButton>>,
+        programmer_bit_op_buttons: Vec<Retained<NSButton>>,
+        programmer_base_buttons: Vec<Retained<NSButton>>,
+        programmer_bit_buttons: Vec<Retained<NSButton>>,
+        view_mode_menu_item: Option<Retained<NSMenuItem>>,
     }
 
     impl RpnController {
@@ -902,10 +1283,21 @@ mod macos {
                 keypad_buttons: RefCell::new(Vec::new()),
                 capsule_buttons: RefCell::new(Vec::new()),
                 separators: RefCell::new(Vec::new()),
+                programmer_hex_buttons: RefCell::new(Vec::new()),
+                programmer_bit_op_buttons: RefCell::new(Vec::new()),
+                programmer_base_buttons: RefCell::new(Vec::new()),
+                programmer_bit_buttons: RefCell::new(Vec::new()),
+                view_mode_menu_item: RefCell::new(None),
             };
             let this = Self::alloc(mtm).set_ivars(ivars);
             // SAFETY: La chiamata a `init` di `NSObject` è corretta e sicura.
             unsafe { msg_send![super(this), init] }
+        }
+
+        /// Modalità di visualizzazione corrente.
+        #[must_use]
+        pub fn view_mode(&self) -> ViewMode {
+            *self.ivars().view_mode.borrow()
         }
 
         /// Collega i riferimenti alle viste gestite per il ridimensionamento dinamico.
@@ -918,24 +1310,45 @@ mod macos {
             *self.ivars().keypad_buttons.borrow_mut() = views.keypad_buttons;
             *self.ivars().capsule_buttons.borrow_mut() = views.capsule_buttons;
             *self.ivars().separators.borrow_mut() = views.separators;
+            *self.ivars().programmer_hex_buttons.borrow_mut() = views.programmer_hex_buttons;
+            *self.ivars().programmer_bit_op_buttons.borrow_mut() = views.programmer_bit_op_buttons;
+            *self.ivars().programmer_base_buttons.borrow_mut() = views.programmer_base_buttons;
+            *self.ivars().programmer_bit_buttons.borrow_mut() = views.programmer_bit_buttons;
+            *self.ivars().view_mode_menu_item.borrow_mut() = views.view_mode_menu_item;
         }
 
-        /// Commuta tra vista standard e scientifica, ridimensionando la finestra e
-        /// conservando l'angolo in alto a sinistra.
-        fn toggle_scientific(&self) {
-            let new_mode = self.ivars().view_mode.borrow().toggle();
+        /// Commuta ciclicamente tra le tre viste: Base -> Scientifica -> Programmatore -> Base.
+        fn toggle_view(&self) {
+            let prev_mode = *self.ivars().view_mode.borrow();
+            let new_mode = prev_mode.cycle();
             *self.ivars().view_mode.borrow_mut() = new_mode;
+
+            // Commuta anche il motore: entrando in programmatore engine.set_number_mode(Integer)
+            // e engine.set_base(Hex); uscendo engine.set_number_mode(Real).
+            {
+                let mut engine = self.ivars().engine.borrow_mut();
+                if new_mode == ViewMode::Programmer {
+                    engine.set_number_mode(NumberMode::Integer);
+                    engine.set_base(Base::Hex);
+                } else if prev_mode == ViewMode::Programmer {
+                    engine.set_number_mode(NumberMode::Real);
+                    engine.set_base(Base::Dec);
+                }
+            }
+
             let is_sci = new_mode.is_scientific();
+            let is_prog = new_mode.is_programmer();
 
             // 1. Finestra: ridimensiona e conserva l'angolo in alto a sinistra
             if let Some(ref window) = *self.ivars().window.borrow() {
                 let target_width = new_mode.window_width();
+                let target_height = new_mode.window_height();
                 let old_frame = window.frame();
                 let top_left = NSPoint::new(
                     old_frame.origin.x,
                     old_frame.origin.y + old_frame.size.height,
                 );
-                window.setContentSize(NSSize::new(target_width, WINDOW_HEIGHT));
+                window.setContentSize(NSSize::new(target_width, target_height));
                 window.setFrameTopLeftPoint(top_left);
             }
 
@@ -948,15 +1361,15 @@ mod macos {
             }
 
             // 3. Sposta i 20 tasti del tastierino
-            let keypad_cols = if is_sci {
+            let keypad_cols = if new_mode == ViewMode::Standard {
+                KEYPAD_COLS_STANDARD
+            } else {
                 [
                     KEYPAD_COLS_SCIENTIFIC[2],
                     KEYPAD_COLS_SCIENTIFIC[3],
                     KEYPAD_COLS_SCIENTIFIC[4],
                     KEYPAD_COLS_SCIENTIFIC[5],
                 ]
-            } else {
-                KEYPAD_COLS_STANDARD
             };
             let keypad_btns = self.ivars().keypad_buttons.borrow();
             for (idx, btn) in keypad_btns.iter().enumerate() {
@@ -968,7 +1381,11 @@ mod macos {
             }
 
             // 4. Sposta le 7 capsule
-            let capsule_x_start = if is_sci { 184.0 } else { 16.0 };
+            let capsule_x_start = if new_mode == ViewMode::Standard {
+                16.0
+            } else {
+                184.0
+            };
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
                 let x = capsule_x_start + idx as f64 * (CAPSULE_WIDTH + 8.0);
@@ -978,48 +1395,115 @@ mod macos {
                 ));
             }
 
-            // 5. Sposta il pulsante di commutazione (sci)
-            let toggle_x = if is_sci {
-                WINDOW_WIDTH_SCIENTIFIC - 16.0 - TOGGLE_SIZE
-            } else {
-                WINDOW_WIDTH_STANDARD - 16.0 - TOGGLE_SIZE
-            };
+            // 5. Sposta e aggiorna il pulsante di commutazione
+            let toggle_spec = toggle_button_spec(new_mode);
             if let Some(ref toggle_btn) = *self.ivars().toggle_button.borrow() {
                 toggle_btn.setFrame(NSRect::new(
-                    NSPoint::new(toggle_x, TOGGLE_Y),
-                    NSSize::new(TOGGLE_SIZE, TOGGLE_SIZE),
+                    NSPoint::new(toggle_spec.x, toggle_spec.y),
+                    NSSize::new(toggle_spec.width, toggle_spec.height),
                 ));
+                toggle_btn.setTitle(&NSString::from_str(toggle_spec.title));
+                toggle_btn.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
             }
 
-            // 6. Ridimensiona display e separatori
-            let display_width = if is_sci {
-                WINDOW_WIDTH_SCIENTIFIC - 32.0
+            // 6. Ridimensiona e posiziona display e separatori
+            let display_width = if new_mode == ViewMode::Standard {
+                328.0
             } else {
-                WINDOW_WIDTH_STANDARD - 32.0
+                496.0
             };
+            let display_base_y = if is_prog { 648.0 } else { 564.0 };
             self.ivars().display_x.setFrame(NSRect::new(
-                NSPoint::new(16.0, 564.0),
+                NSPoint::new(16.0, display_base_y),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_y.setFrame(NSRect::new(
-                NSPoint::new(16.0, 595.0),
+                NSPoint::new(16.0, display_base_y + 31.0),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_z.setFrame(NSRect::new(
-                NSPoint::new(16.0, 626.0),
+                NSPoint::new(16.0, display_base_y + 62.0),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_t.setFrame(NSRect::new(
-                NSPoint::new(16.0, 657.0),
+                NSPoint::new(16.0, display_base_y + 93.0),
                 NSSize::new(display_width, 31.0),
             ));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
-                let y = [595.0, 626.0, 657.0][idx];
+                let sep_y = display_base_y + (idx + 1) as f64 * 31.0;
                 sep.setFrame(NSRect::new(
-                    NSPoint::new(16.0, y),
+                    NSPoint::new(16.0, sep_y),
                     NSSize::new(display_width, 1.0),
                 ));
+            }
+
+            // 7. Mostra/nascondi angle button (nascosto in Programmer)
+            if let Some(ref btn) = *self.ivars().angle_button.borrow() {
+                btn.setHidden(is_prog);
+            }
+
+            // 8. Mostra/nascondi i widget specifici di Programmer
+            for btn in self.ivars().programmer_hex_buttons.borrow().iter() {
+                btn.setHidden(!is_prog);
+            }
+            for btn in self.ivars().programmer_bit_op_buttons.borrow().iter() {
+                btn.setHidden(!is_prog);
+            }
+            for btn in self.ivars().programmer_base_buttons.borrow().iter() {
+                btn.setHidden(!is_prog);
+            }
+            for btn in self.ivars().programmer_bit_buttons.borrow().iter() {
+                btn.setHidden(!is_prog);
+            }
+
+            // 9. Aggiorna voce di menu
+            if let Some(ref menu_item) = *self.ivars().view_mode_menu_item.borrow() {
+                let title = match new_mode {
+                    ViewMode::Standard => "Tastierino scientifico",
+                    ViewMode::Scientific => "Tastierino programmatore",
+                    ViewMode::Programmer => "Tastierino standard",
+                };
+                menu_item.setTitle(&NSString::from_str(title));
+            }
+
+            let engine = self.ivars().engine.borrow();
+            let buffer = self.ivars().buffer.borrow();
+            let pending = *self.ivars().pending.borrow();
+            self.update_display_with(&engine, &buffer, pending);
+        }
+
+        /// Alias per toggle_view per compatibilità con il responder chain.
+        fn toggle_scientific(&self) {
+            self.toggle_view();
+        }
+
+        /// Gestione click su un tasto base (HEX, DEC, OCT, BIN).
+        fn handle_base_action(&self, base_name: &str) {
+            let mut engine = self.ivars().engine.borrow_mut();
+            let base = match base_name {
+                "HEX" => Base::Hex,
+                "DEC" => Base::Dec,
+                "OCT" => Base::Oct,
+                "BIN" => Base::Bin,
+                _ => return,
+            };
+            engine.set_base(base);
+            let buffer = self.ivars().buffer.borrow();
+            let pending = *self.ivars().pending.borrow();
+            self.update_display_with(&engine, &buffer, pending);
+        }
+
+        /// Gestione click su uno dei 64 bit: se cima è intero, inverte il bit. Se non intero, ignora.
+        fn handle_bit_click(&self, bit: u8) {
+            let mut engine = self.ivars().engine.borrow_mut();
+            if let Some(Value::Int(_)) = engine.top() {
+                if let Err(err) = engine.apply_command(Command::ToggleBit(bit)) {
+                    eprintln!("rpn: {err}");
+                }
+                let buffer = self.ivars().buffer.borrow();
+                let pending = *self.ivars().pending.borrow();
+                self.update_display_with(&engine, &buffer, pending);
             }
         }
 
@@ -1074,10 +1558,11 @@ mod macos {
             }
         }
 
-        /// Aggiorna il testo delle 4 righe del display (X in basso, Y, Z, T sopra).
+        /// Aggiorna il testo delle 4 righe del display (X in basso, Y, Z, T sopra) e i widget della vista programmatore.
         fn update_display_with(&self, engine: &Engine, buffer: &str, pending: PendingState) {
             self.update_angle_button_display(engine.angle_mode());
 
+            let base = engine.base();
             let stack = engine.stack();
             let len = stack.len();
 
@@ -1085,17 +1570,17 @@ mod macos {
                 PendingState::Store => {
                     let x = "STO _".to_string();
                     let y = if len >= 1 {
-                        stack[len - 1].to_string()
+                        format_value(&stack[len - 1], base)
                     } else {
                         String::new()
                     };
                     let z = if len >= 2 {
-                        stack[len - 2].to_string()
+                        format_value(&stack[len - 2], base)
                     } else {
                         String::new()
                     };
                     let t = if len >= 3 {
-                        stack[len - 3].to_string()
+                        format_value(&stack[len - 3], base)
                     } else {
                         String::new()
                     };
@@ -1104,17 +1589,17 @@ mod macos {
                 PendingState::Recall => {
                     let x = "RCL _".to_string();
                     let y = if len >= 1 {
-                        stack[len - 1].to_string()
+                        format_value(&stack[len - 1], base)
                     } else {
                         String::new()
                     };
                     let z = if len >= 2 {
-                        stack[len - 2].to_string()
+                        format_value(&stack[len - 2], base)
                     } else {
                         String::new()
                     };
                     let t = if len >= 3 {
-                        stack[len - 3].to_string()
+                        format_value(&stack[len - 3], base)
                     } else {
                         String::new()
                     };
@@ -1124,39 +1609,39 @@ mod macos {
                     if !buffer.is_empty() {
                         let x = buffer.to_string();
                         let y = if len >= 1 {
-                            stack[len - 1].to_string()
+                            format_value(&stack[len - 1], base)
                         } else {
                             String::new()
                         };
                         let z = if len >= 2 {
-                            stack[len - 2].to_string()
+                            format_value(&stack[len - 2], base)
                         } else {
                             String::new()
                         };
                         let t = if len >= 3 {
-                            stack[len - 3].to_string()
+                            format_value(&stack[len - 3], base)
                         } else {
                             String::new()
                         };
                         (x, y, z, t)
                     } else {
                         let x = if len >= 1 {
-                            stack[len - 1].to_string()
+                            format_value(&stack[len - 1], base)
                         } else {
                             String::new()
                         };
                         let y = if len >= 2 {
-                            stack[len - 2].to_string()
+                            format_value(&stack[len - 2], base)
                         } else {
                             String::new()
                         };
                         let z = if len >= 3 {
-                            stack[len - 3].to_string()
+                            format_value(&stack[len - 3], base)
                         } else {
                             String::new()
                         };
                         let t = if len >= 4 {
-                            stack[len - 4].to_string()
+                            format_value(&stack[len - 4], base)
                         } else {
                             String::new()
                         };
@@ -1177,6 +1662,43 @@ mod macos {
             self.ivars()
                 .display_t
                 .setStringValue(&NSString::from_str(&text_t));
+
+            // Aggiorna evidenziazione dei 4 tasti delle basi
+            let orange_color = NSColor::systemOrangeColor();
+            let base_buttons = self.ivars().programmer_base_buttons.borrow();
+            for btn in base_buttons.iter() {
+                let title = btn.title().to_string();
+                let is_active = matches!(
+                    (title.as_str(), base),
+                    ("HEX", Base::Hex)
+                        | ("DEC", Base::Dec)
+                        | ("OCT", Base::Oct)
+                        | ("BIN", Base::Bin)
+                );
+                btn.setContentTintColor(if is_active { Some(&orange_color) } else { None });
+            }
+
+            // Aggiorna i 64 bit della parola (MSB 63 a LSB 0)
+            let bit_buttons = self.ivars().programmer_bit_buttons.borrow();
+            let int_val_opt = match engine.top() {
+                Some(Value::Int(i)) => Some(i as u64),
+                _ => None,
+            };
+            for btn in bit_buttons.iter() {
+                let bit = btn.tag() as u8;
+                let is_one = if let Some(val) = int_val_opt {
+                    (val >> bit) & 1 == 1
+                } else {
+                    false
+                };
+                if is_one {
+                    btn.setTitle(ns_string!("1"));
+                    btn.setContentTintColor(Some(&orange_color));
+                } else {
+                    btn.setTitle(ns_string!("0"));
+                    btn.setContentTintColor(None);
+                }
+            }
         }
 
         /// Testo attualmente mostrato sul display nella riga X (per l'azione di copia negli appunti).
@@ -1190,7 +1712,7 @@ mod macos {
                     if !buffer.is_empty() {
                         buffer.clone()
                     } else if let Some(top) = self.ivars().engine.borrow().top() {
-                        top.to_string()
+                        format_value(&top, self.ivars().engine.borrow().base())
                     } else {
                         String::new()
                     }
@@ -1227,8 +1749,12 @@ mod macos {
 
             // 2. Azioni standard a riposo (nessuna attesa)
             match action {
-                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "." => {
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D"
+                | "E" | "F" | "," | "." => {
                     buffer.push_str(action);
+                }
+                "C_hex" => {
+                    buffer.push('C');
                 }
                 "enter" | "Enter" => {
                     if !buffer.is_empty() {
@@ -1399,6 +1925,10 @@ mod macos {
             "*" => Some("×"),
             "/" => Some("÷"),
             "%" => Some("%"),
+            "&" => Some("AND"),
+            "|" => Some("OR"),
+            "^" => Some("XOR"),
+            "~" => Some("NOT"),
             "\u{1b}" => Some("C"),
             "\u{8}" | "\u{7f}" => Some("⌫"),
             "n" => Some("+/−"),
@@ -1439,13 +1969,13 @@ mod macos {
             fn key_down(&self, event: &NSEvent) {
                 let flags = event.modifierFlags();
 
-                // ⌘K commuta il tastierino scientifico se non intercettato prima dal menu
+                // ⌘K commuta ciclicamente la vista se non intercettato prima dal menu
                 if flags.contains(NSEventModifierFlags::Command) {
                     if event
                         .charactersIgnoringModifiers()
                         .is_some_and(|chars| chars.to_string().eq_ignore_ascii_case("k"))
                     {
-                        self.ivars().controller.toggle_scientific();
+                        self.ivars().controller.toggle_view();
                         return;
                     }
                     // Le altre scorciatoie Command (⌘Z, ⌘C, ⌘V) passano dal menu AppKit.
@@ -1473,6 +2003,35 @@ mod macos {
                 // Tasti piani e con Shift
                 if let Some(chars) = event.charactersIgnoringModifiers() {
                     let s = chars.to_string();
+                    if self.ivars().controller.view_mode() == ViewMode::Programmer {
+                        match s.as_str() {
+                            "a" | "A" => {
+                                self.ivars().controller.handle_action("A");
+                                return;
+                            }
+                            "b" | "B" => {
+                                self.ivars().controller.handle_action("B");
+                                return;
+                            }
+                            "c" | "C" => {
+                                self.ivars().controller.handle_action("C_hex");
+                                return;
+                            }
+                            "d" | "D" => {
+                                self.ivars().controller.handle_action("D");
+                                return;
+                            }
+                            "e" | "E" => {
+                                self.ivars().controller.handle_action("E");
+                                return;
+                            }
+                            "f" | "F" => {
+                                self.ivars().controller.handle_action("F");
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
                     if let Some(action) = key_to_action(&s) {
                         self.ivars().controller.handle_action(action);
                     } else {
@@ -1821,6 +2380,10 @@ mod macos {
         let mut scientific_buttons = Vec::with_capacity(12);
         let mut toggle_button_opt = None;
         let mut second_button_opt = None;
+        let mut programmer_hex_buttons = Vec::with_capacity(6);
+        let mut programmer_bit_op_buttons = Vec::with_capacity(9);
+        let mut programmer_base_buttons = Vec::with_capacity(4);
+        let mut programmer_bit_buttons = Vec::with_capacity(64);
 
         for (idx, spec) in all_button_specs().iter().enumerate() {
             let btn_title = NSString::from_str(spec.title);
@@ -1889,7 +2452,7 @@ mod macos {
                 content_view.addSubview(&button);
                 scientific_buttons.push(button);
             } else if idx == 39 {
-                // Commutatore vista (sci, 1 tasto)
+                // Commutatore vista (sci/prog/base, 1 tasto)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -1908,7 +2471,7 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
-            } else {
+            } else if idx == 40 {
                 // Tasto seconda funzione (2º, 1 tasto)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -1929,6 +2492,92 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 second_button_opt = Some(button);
+            } else if idx < 47 {
+                // Tasti esadecimali (6 tasti: A-F)
+                let button = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &btn_title,
+                        Some(&controller),
+                        Some(sel!(pressedHex:)),
+                        mtm,
+                    )
+                };
+                button.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, spec.y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                button.setHidden(true);
+                content_view.addSubview(&button);
+                programmer_hex_buttons.push(button);
+            } else if idx < 56 {
+                // Operazioni sui bit (9 tasti)
+                let button = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &btn_title,
+                        Some(&controller),
+                        Some(sel!(pressed:)),
+                        mtm,
+                    )
+                };
+                button.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, spec.y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                button.setHidden(true);
+                content_view.addSubview(&button);
+                programmer_bit_op_buttons.push(button);
+            } else if idx < 60 {
+                // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN)
+                let button = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &btn_title,
+                        Some(&controller),
+                        Some(sel!(pressedBase:)),
+                        mtm,
+                    )
+                };
+                button.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, spec.y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                button.setHidden(true);
+                content_view.addSubview(&button);
+                programmer_base_buttons.push(button);
+            } else {
+                // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
+                let bit_idx = (63 - (idx - 60)) as isize;
+                let button = unsafe {
+                    NSButton::buttonWithTitle_target_action(
+                        &btn_title,
+                        Some(&controller),
+                        Some(sel!(pressedBit:)),
+                        mtm,
+                    )
+                };
+                button.setTag(bit_idx);
+                button.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, spec.y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                button.setHidden(true);
+                content_view.addSubview(&button);
+                programmer_bit_buttons.push(button);
             }
         }
 
@@ -1951,6 +2600,11 @@ mod macos {
             keypad_buttons,
             capsule_buttons,
             separators,
+            programmer_hex_buttons,
+            programmer_bit_op_buttons,
+            programmer_base_buttons,
+            programmer_bit_buttons,
+            view_mode_menu_item: Some(sci_menu_item),
         });
 
         // Rende `key_view` primo responder prima dell'attivazione per gestire subito la tastiera.
@@ -1971,32 +2625,169 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn test_all_41_buttons_present() {
-        let buttons = all_button_specs();
+    fn test_button_counts_scientific_and_programmer() {
+        let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
-            buttons.len(),
+            sci_buttons.len(),
             41,
-            "Ci devono essere esattamente 41 pulsanti (20 tastierino + 7 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
+            "La vista scientifica deve avere esattamente 41 pulsanti (20 tastierino + 7 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
+        );
+
+        let prog_buttons = buttons_for_view(ViewMode::Programmer);
+        assert_eq!(
+            prog_buttons.len(),
+            111,
+            "La vista programmatore deve avere esattamente 111 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 7 capsule + 4 basi + 64 parola bit + 1 commutatore)"
+        );
+
+        let std_buttons = buttons_for_view(ViewMode::Standard);
+        assert_eq!(
+            std_buttons.len(),
+            28,
+            "La vista standard deve avere esattamente 28 pulsanti (20 tastierino + 7 capsule + 1 commutatore)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
-        for btn in &buttons {
-            assert!(!btn.title.is_empty(), "Titolo non vuoto");
-            assert!(
-                !btn.tooltip.is_empty(),
-                "Tooltip non vuoto per {}",
-                btn.title
-            );
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            for btn in buttons_for_view(mode) {
+                assert!(!btn.title.is_empty(), "Titolo non vuoto");
+                assert!(
+                    !btn.tooltip.is_empty(),
+                    "Tooltip non vuoto per {}",
+                    btn.title
+                );
+                assert!(
+                    btn.tooltip.contains(" — "),
+                    "Tooltip deve contenere em-dash nel formato 'descrizione — scorciatoia': {}",
+                    btn.tooltip
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_no_button_overlaps_all_views() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let width = mode.window_width();
+            let height = mode.window_height();
+            let buttons = buttons_for_view(mode);
+
+            // Verifica che ogni pulsante stia dentro la finestra
+            for btn in &buttons {
+                assert!(
+                    btn.x >= 0.0,
+                    "Pulsante '{}' in {:?} esce a sinistra: x = {}",
+                    btn.title,
+                    mode,
+                    btn.x
+                );
+                assert!(
+                    btn.x + btn.width <= width,
+                    "Pulsante '{}' in {:?} esce a destra: x + w = {} > {}",
+                    btn.title,
+                    mode,
+                    btn.x + btn.width,
+                    width
+                );
+                assert!(
+                    btn.y >= 0.0,
+                    "Pulsante '{}' in {:?} esce in basso: y = {}",
+                    btn.title,
+                    mode,
+                    btn.y
+                );
+                assert!(
+                    btn.y + btn.height <= height,
+                    "Pulsante '{}' in {:?} esce in alto: y + h = {} > {}",
+                    btn.title,
+                    mode,
+                    btn.y + btn.height,
+                    height
+                );
+            }
+
+            // Verifica che nessuna coppia di pulsanti si intersechi
+            for i in 0..buttons.len() {
+                for j in (i + 1)..buttons.len() {
+                    let b1 = &buttons[i];
+                    let b2 = &buttons[j];
+
+                    let intersects = b1.x < b2.x + b2.width
+                        && b1.x + b1.width > b2.x
+                        && b1.y < b2.y + b2.height
+                        && b1.y + b1.height > b2.y;
+
+                    assert!(
+                        !intersects,
+                        "Sovrapposizione rilevata in vista {:?} tra '{}' ({}, {}, {}, {}) e '{}' ({}, {}, {}, {})",
+                        mode,
+                        b1.title,
+                        b1.x,
+                        b1.y,
+                        b1.width,
+                        b1.height,
+                        b2.title,
+                        b2.x,
+                        b2.y,
+                        b2.width,
+                        b2.height
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_base_buttons_exist_and_tooltips() {
+        let bases = base_button_specs();
+        assert_eq!(bases.len(), 4, "Devono esserci esattamente 4 tasti base");
+        let titles: Vec<&str> = bases.iter().map(|b| b.title).collect();
+        assert_eq!(titles, vec!["HEX", "DEC", "OCT", "BIN"]);
+
+        for btn in &bases {
+            assert!(!btn.title.is_empty());
+            assert!(!btn.tooltip.is_empty());
             assert!(
                 btn.tooltip.contains(" — "),
                 "Tooltip deve contenere em-dash nel formato 'descrizione — scorciatoia': {}",
                 btn.tooltip
             );
+            assert!(!btn.shortcut.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_bit_row_has_64_elements() {
+        let bits = bit_row_specs();
+        assert_eq!(
+            bits.len(),
+            64,
+            "La parola a 64 bit deve avere esattamente 64 elementi"
+        );
+
+        for (idx, btn) in bits.iter().enumerate() {
+            let bit_idx = 63 - idx;
             assert!(
-                !btn.shortcut.is_empty(),
-                "Scorciatoia non vuota per {}",
-                btn.title
+                btn.tooltip.contains(&format!("bit {bit_idx}")),
+                "Tooltip deve contenere 'bit {bit_idx}': {}",
+                btn.tooltip
             );
+            assert!(
+                btn.tooltip.contains(" — "),
+                "Tooltip deve contenere em-dash: {}",
+                btn.tooltip
+            );
+            assert_eq!(btn.width, 6.0);
+            assert_eq!(btn.height, 44.0);
+            assert_eq!(btn.y, 564.0);
         }
     }
 
@@ -2182,6 +2973,30 @@ mod tests {
         assert_eq!(action_to_op("tan⁻¹"), Some(Op::Atan));
         assert_eq!(action_to_op("atan"), Some(Op::Atan));
 
+        // 9 operazioni sui bit
+        assert_eq!(action_to_op("NOT"), Some(Op::BitNot));
+        assert_eq!(action_to_op("not"), Some(Op::BitNot));
+        assert_eq!(action_to_op("~"), Some(Op::BitNot));
+        assert_eq!(action_to_op("AND"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("and"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("&"), Some(Op::BitAnd));
+        assert_eq!(action_to_op("OR"), Some(Op::BitOr));
+        assert_eq!(action_to_op("or"), Some(Op::BitOr));
+        assert_eq!(action_to_op("|"), Some(Op::BitOr));
+        assert_eq!(action_to_op("XOR"), Some(Op::BitXor));
+        assert_eq!(action_to_op("xor"), Some(Op::BitXor));
+        assert_eq!(action_to_op("^"), Some(Op::BitXor));
+        assert_eq!(action_to_op("<<"), Some(Op::Shl));
+        assert_eq!(action_to_op("shl"), Some(Op::Shl));
+        assert_eq!(action_to_op(">>"), Some(Op::Shr));
+        assert_eq!(action_to_op("shr"), Some(Op::Shr));
+        assert_eq!(action_to_op("ROL"), Some(Op::RotateLeft));
+        assert_eq!(action_to_op("rol"), Some(Op::RotateLeft));
+        assert_eq!(action_to_op("ROR"), Some(Op::RotateRight));
+        assert_eq!(action_to_op("ror"), Some(Op::RotateRight));
+        assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
+        assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
+
         assert_eq!(action_to_op("0"), None);
         assert_eq!(action_to_op("enter"), None);
         assert_eq!(action_to_op("C"), None);
@@ -2210,9 +3025,13 @@ mod tests {
 
     #[test]
     fn test_keypad_and_stack_geometry() {
-        // Finestra standard e scientifica
+        // Finestra standard, scientifica e programmatore
         assert_eq!(WINDOW_WIDTH_STANDARD, 360.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
+        assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 744.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
+        assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 828.0);
         assert_eq!(WINDOW_HEIGHT, 744.0);
 
         // Colonne tastierino
@@ -2259,18 +3078,27 @@ mod tests {
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[6].x, 472.0);
 
-        // Commutatore 36x36 a y = 704
-        let toggle_std = toggle_button_spec(false);
+        // Commutatore 36x36
+        let toggle_std = toggle_button_spec(ViewMode::Standard);
+        assert_eq!(toggle_std.title, "sci");
         assert_eq!(toggle_std.width, 36.0);
         assert_eq!(toggle_std.height, 36.0);
         assert_eq!(toggle_std.y, 704.0);
         assert_eq!(toggle_std.x, 308.0);
 
-        let toggle_sci = toggle_button_spec(true);
+        let toggle_sci = toggle_button_spec(ViewMode::Scientific);
+        assert_eq!(toggle_sci.title, "prog");
         assert_eq!(toggle_sci.width, 36.0);
         assert_eq!(toggle_sci.height, 36.0);
         assert_eq!(toggle_sci.y, 704.0);
         assert_eq!(toggle_sci.x, 476.0);
+
+        let toggle_prog = toggle_button_spec(ViewMode::Programmer);
+        assert_eq!(toggle_prog.title, "base");
+        assert_eq!(toggle_prog.width, 36.0);
+        assert_eq!(toggle_prog.height, 36.0);
+        assert_eq!(toggle_prog.y, 788.0);
+        assert_eq!(toggle_prog.x, 476.0);
 
         // Tasto 2º (sopra colonna scientifica a y = 524)
         let second_btn = second_button_spec(false);
@@ -2288,6 +3116,26 @@ mod tests {
             assert_eq!(btn.height, 76.0);
             assert!(btn.x == 16.0 || btn.x == 100.0);
             assert!(btn.y >= 16.0 && btn.y <= 436.0);
+        }
+
+        // 6 Tasti esadecimali A-F in colonna 1 (x = 100.0)
+        let hex_btns = hex_button_specs();
+        assert_eq!(hex_btns.len(), 6);
+        for btn in &hex_btns {
+            assert_eq!(btn.width, 76.0);
+            assert_eq!(btn.height, 76.0);
+            assert_eq!(btn.x, 100.0);
+            assert!(btn.y >= 16.0 && btn.y <= 436.0);
+        }
+
+        // 9 Tasti operazioni sui bit in colonna 0 (x = 16.0)
+        let bit_op_btns = bit_op_button_specs();
+        assert_eq!(bit_op_btns.len(), 9);
+        for btn in &bit_op_btns {
+            assert_eq!(btn.width, 76.0);
+            assert_eq!(btn.height, 42.0);
+            assert_eq!(btn.x, 16.0);
+            assert!(btn.y >= 66.0 && btn.y <= 466.0);
         }
     }
 
@@ -2307,6 +3155,10 @@ mod tests {
         assert_eq!(key_to_action("*"), Some("×"));
         assert_eq!(key_to_action("/"), Some("÷"));
         assert_eq!(key_to_action("%"), Some("%"));
+        assert_eq!(key_to_action("&"), Some("AND"));
+        assert_eq!(key_to_action("|"), Some("OR"));
+        assert_eq!(key_to_action("^"), Some("XOR"));
+        assert_eq!(key_to_action("~"), Some("NOT"));
         assert_eq!(key_to_action("\u{1b}"), Some("C"));
         assert_eq!(key_to_action("\u{8}"), Some("⌫"));
         assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
@@ -2440,17 +3292,32 @@ mod tests {
     }
 
     #[test]
-    fn test_commutatore_inverts_view() {
+    fn test_commutatore_cycles_three_views() {
         let mut mode = ViewMode::Standard;
         assert!(!mode.is_scientific());
+        assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 360.0);
+        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(toggle_button_spec(mode).title, "sci");
 
-        mode = mode.toggle();
+        mode = mode.cycle();
         assert!(mode.is_scientific());
+        assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
+        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(toggle_button_spec(mode).title, "prog");
 
-        mode = mode.toggle();
+        mode = mode.cycle();
         assert!(!mode.is_scientific());
+        assert!(mode.is_programmer());
+        assert_eq!(mode.window_width(), 528.0);
+        assert_eq!(mode.window_height(), 828.0);
+        assert_eq!(toggle_button_spec(mode).title, "base");
+
+        mode = mode.cycle();
+        assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360.0);
+        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(toggle_button_spec(mode).title, "sci");
     }
 }

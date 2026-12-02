@@ -15,6 +15,7 @@ pub enum Command {
     Op(Op),
     Store(usize),  // STO n — copia X nel registro n, lo stack NON cambia
     Recall(usize), // RCL n — impila il registro n
+    ToggleBit(u8), // bit n — capovolge il bit n (0..63) della cima dello stack
     SetDeg,        // DEG — imposta la modalità d'angolo in gradi
     SetRad,        // RAD — imposta la modalità d'angolo in radianti
     SetMode(NumberMode),
@@ -27,7 +28,7 @@ impl Command {
     pub fn arity(self) -> usize {
         match self {
             Self::Op(op) => op.arity(),
-            Self::Store(_) => 1,
+            Self::Store(_) | Self::ToggleBit(_) => 1,
             Self::Recall(_) | Self::SetDeg | Self::SetRad | Self::SetMode(_) | Self::SetBase(_) => {
                 0
             }
@@ -41,6 +42,7 @@ impl std::fmt::Display for Command {
             Self::Op(op) => write!(f, "{}", op.symbol()),
             Self::Store(n) => write!(f, "sto {n}"),
             Self::Recall(n) => write!(f, "rcl {n}"),
+            Self::ToggleBit(n) => write!(f, "bit {n}"),
             Self::SetDeg => write!(f, "deg"),
             Self::SetRad => write!(f, "rad"),
             Self::SetMode(NumberMode::Integer) => write!(f, "int"),
@@ -56,7 +58,8 @@ impl std::fmt::Display for Command {
 /// Quanti token consuma il comando trovato in testa alla riga.
 ///
 /// Ritorna `Ok(None)` se il token non è un comando (allora è un numero o un errore),
-/// `Err(RpnError::BadRegister { .. })` se è `sto`/`rcl` senza un registro valido.
+/// `Err(RpnError::BadRegister { .. })` se è `sto`/`rcl` senza un registro valido,
+/// `Err(RpnError::BadBit { .. })` se è `bit` senza un indice di bit valido in [0, 64).
 pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
     if tokens.is_empty() {
         return Ok(None);
@@ -86,6 +89,18 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
             token: format!("{head} {}", tokens[1]),
         })?;
         return Ok(Some((Command::Recall(reg), 2)));
+    }
+
+    if head.eq_ignore_ascii_case("bit") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadBit {
+                token: head.to_string(),
+            });
+        }
+        let bit = parse_bit(tokens[1]).ok_or_else(|| RpnError::BadBit {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::ToggleBit(bit), 2)));
     }
 
     if head.eq_ignore_ascii_case("deg") {
@@ -143,6 +158,11 @@ fn parse_register(arg: &str) -> Option<usize> {
     }
 }
 
+fn parse_bit(arg: &str) -> Option<u8> {
+    let val = arg.parse::<u8>().ok()?;
+    if val < 64 { Some(val) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +179,53 @@ mod tests {
         assert_eq!(parse(&["STO", "9"]), Ok(Some((Command::Store(9), 2))));
         assert_eq!(parse(&["rcl", "3"]), Ok(Some((Command::Recall(3), 2))));
         assert_eq!(parse(&["RcL", "7"]), Ok(Some((Command::Recall(7), 2))));
+    }
+
+    #[test]
+    fn test_parse_toggle_bit() {
+        assert_eq!(parse(&["bit", "0"]), Ok(Some((Command::ToggleBit(0), 2))));
+        assert_eq!(parse(&["BIT", "63"]), Ok(Some((Command::ToggleBit(63), 2))));
+        assert_eq!(parse(&["Bit", "42"]), Ok(Some((Command::ToggleBit(42), 2))));
+    }
+
+    #[test]
+    fn test_parse_bad_bit() {
+        assert_eq!(
+            parse(&["bit"]),
+            Err(RpnError::BadBit {
+                token: "bit".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["BIT"]),
+            Err(RpnError::BadBit {
+                token: "BIT".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["bit", "64"]),
+            Err(RpnError::BadBit {
+                token: "bit 64".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["bit", "x"]),
+            Err(RpnError::BadBit {
+                token: "bit x".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["bit", "-1"]),
+            Err(RpnError::BadBit {
+                token: "bit -1".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["bit", "255"]),
+            Err(RpnError::BadBit {
+                token: "bit 255".to_string(),
+            })
+        );
     }
 
     #[test]
@@ -246,6 +313,7 @@ mod tests {
         assert_eq!(Command::Op(Op::Add).arity(), 2);
         assert_eq!(Command::Store(3).arity(), 1);
         assert_eq!(Command::Recall(3).arity(), 0);
+        assert_eq!(Command::ToggleBit(7).arity(), 1);
         assert_eq!(Command::SetDeg.arity(), 0);
         assert_eq!(Command::SetRad.arity(), 0);
         assert_eq!(Command::SetMode(NumberMode::Integer).arity(), 0);
@@ -258,6 +326,7 @@ mod tests {
         assert_eq!(Command::Op(Op::Add).to_string(), "+");
         assert_eq!(Command::Store(3).to_string(), "sto 3");
         assert_eq!(Command::Recall(3).to_string(), "rcl 3");
+        assert_eq!(Command::ToggleBit(7).to_string(), "bit 7");
         assert_eq!(Command::SetDeg.to_string(), "deg");
         assert_eq!(Command::SetRad.to_string(), "rad");
         assert_eq!(Command::SetMode(NumberMode::Integer).to_string(), "int");

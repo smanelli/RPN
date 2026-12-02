@@ -97,6 +97,8 @@ pub enum Outcome {
     },
     /// Base numerica modificata (bin, oct, dec, hex).
     BaseChanged { base: Base, top: Option<Value> },
+    /// Bit capovolto nella cima dello stack.
+    BitToggled { bit: u8, top: Option<Value> },
 }
 
 impl Outcome {
@@ -110,7 +112,8 @@ impl Outcome {
             | Self::Recalled { top, .. }
             | Self::AngleModeChanged { top, .. }
             | Self::NumberModeChanged { top, .. }
-            | Self::BaseChanged { top, .. } => *top,
+            | Self::BaseChanged { top, .. }
+            | Self::BitToggled { top, .. } => *top,
         }
     }
 }
@@ -881,6 +884,38 @@ impl Engine {
                 self.set_base(base);
                 let top = self.top();
                 Ok(Outcome::BaseChanged { base, top })
+            }
+            Command::ToggleBit(bit) => {
+                if bit >= 64 {
+                    return Err(RpnError::BadBit {
+                        token: format!("bit {bit}"),
+                    });
+                }
+                let needed = 1;
+                let found = self.stack.len();
+                if found < needed {
+                    return Err(RpnError::CommandStackUnderflow {
+                        command,
+                        needed,
+                        found,
+                    });
+                }
+                let last = found - 1;
+                let val = self.stack[last];
+                match val {
+                    Value::Int(i) => {
+                        let res = Value::Int(i ^ (1i64.wrapping_shl(bit as u32)));
+                        let prev_stack = self.stack.clone();
+                        let prev_registers = self.registers;
+                        self.stack[last] = res;
+                        self.push_history(prev_stack, prev_registers);
+                        Ok(Outcome::BitToggled {
+                            bit,
+                            top: Some(res),
+                        })
+                    }
+                    Value::Real(_) => Err(RpnError::NotIntegerBit),
+                }
             }
         }
     }
@@ -3811,5 +3846,63 @@ mod tests {
         // Annulla push 12
         assert!(engine.undo());
         assert_eq!(engine.stack(), &[]);
+    }
+
+    #[test]
+    fn test_toggle_bit() {
+        let mut engine = Engine::new();
+
+        // 0 bit 63 -> i64::MIN (-9223372036854775808)
+        engine.eval_line("int 0 bit 63").expect("0 bit 63");
+        assert_eq!(engine.top(), Some(Value::Int(i64::MIN)));
+        assert_eq!(engine.stack(), &[Value::Int(i64::MIN)]);
+
+        // Annulla bit 63 -> torna a 0
+        assert!(engine.undo());
+        assert_eq!(engine.top(), Some(Value::Int(0)));
+
+        // -1 bit 0 -> -2
+        engine.eval_line("-1 bit 0").expect("-1 bit 0");
+        assert_eq!(engine.top(), Some(Value::Int(-2)));
+
+        // 0 bit 64 -> errore bit fuori scala
+        let mut engine_err = Engine::new();
+        assert_eq!(
+            engine_err.eval_line("int 0 bit 64"),
+            Err(RpnError::BadBit {
+                token: "bit 64".to_string(),
+            })
+        );
+        // Transazionalità: stack vuoto
+        assert_eq!(engine_err.depth(), 0);
+
+        // 1.5 bit 3 -> errore di tipo NotIntegerBit (1.5 è Real)
+        let mut engine_real = Engine::new();
+        assert_eq!(
+            engine_real.eval_line("1.5 bit 3"),
+            Err(RpnError::NotIntegerBit)
+        );
+        assert_eq!(engine_real.depth(), 0);
+
+        // Underflow su stack vuoto
+        let mut engine_empty = Engine::new();
+        assert_eq!(
+            engine_empty.apply_command(Command::ToggleBit(0)),
+            Err(RpnError::CommandStackUnderflow {
+                command: Command::ToggleBit(0),
+                needed: 1,
+                found: 0,
+            })
+        );
+
+        // Errore BadBit se apply_command invocato direttamente con bit >= 64
+        let mut engine_direct = Engine::new();
+        engine_direct.push(Value::Int(0));
+        assert_eq!(
+            engine_direct.apply_command(Command::ToggleBit(64)),
+            Err(RpnError::BadBit {
+                token: "bit 64".to_string(),
+            })
+        );
     }
 }
