@@ -42,10 +42,10 @@ mod macos {
     pub const WINDOW_WIDTH_STANDARD: f64 = 360.0;
     pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
     pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
-    pub const WINDOW_HEIGHT_STANDARD: f64 = 744.0;
+    pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
     pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 744.0;
-    pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 828.0;
-    pub const WINDOW_HEIGHT: f64 = 744.0;
+    pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
+    pub const WINDOW_HEIGHT: f64 = 660.0;
 
     pub const KEYPAD_COLS_STANDARD: [f64; 4] = [16.0, 100.0, 184.0, 268.0];
     pub const KEYPAD_COLS_SCIENTIFIC: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
@@ -110,6 +110,30 @@ mod macos {
                 Self::Scientific => WINDOW_HEIGHT_SCIENTIFIC,
                 Self::Programmer => WINDOW_HEIGHT_PROGRAMMER,
             }
+        }
+
+        #[must_use]
+        pub fn capsule_y(self) -> f64 {
+            match self {
+                Self::Standard => 440.0,
+                Self::Scientific | Self::Programmer => 524.0,
+            }
+        }
+
+        #[must_use]
+        pub fn display_base_y(self) -> f64 {
+            match self {
+                Self::Standard => 480.0,
+                Self::Scientific => 564.0,
+                Self::Programmer => 660.0,
+            }
+        }
+
+        #[cfg_attr(not(test), allow(dead_code))]
+        #[must_use]
+        pub fn display_rows(self) -> [f64; 4] {
+            let base = self.display_base_y();
+            [base, base + 31.0, base + 62.0, base + 93.0]
         }
     }
 
@@ -669,7 +693,7 @@ mod macos {
         specs
     }
 
-    /// Specifiche delle 7 capsule di gestione stack e registri (y = 440).
+    /// Specifiche delle 7 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
     #[must_use]
     pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 7] {
         const CAPSULE_DEFS: [(&str, &str, &str); 7] = [
@@ -691,6 +715,7 @@ mod macos {
         ];
 
         let start_x = if scientific { 184.0 } else { 16.0 };
+        let y = if scientific { 524.0 } else { 440.0 };
         let mut specs = [ButtonSpec {
             title: "",
             tooltip: "",
@@ -698,7 +723,7 @@ mod macos {
             is_orange: false,
             font_size: CAPSULE_FONT_SIZE,
             x: 0.0,
-            y: 524.0,
+            y,
             width: CAPSULE_WIDTH,
             height: CAPSULE_HEIGHT,
         }; 7];
@@ -712,7 +737,7 @@ mod macos {
                 is_orange: false,
                 font_size: CAPSULE_FONT_SIZE,
                 x,
-                y: 524.0,
+                y,
                 width: CAPSULE_WIDTH,
                 height: CAPSULE_HEIGHT,
             };
@@ -805,26 +830,13 @@ mod macos {
     /// etichetta e tooltip indicano la vista di destinazione.
     #[must_use]
     pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
-        let (title, tooltip, x, y) = match mode {
-            ViewMode::Standard => (
-                "sci",
-                "passa alla vista scientifica — ⌘K",
-                WINDOW_WIDTH_STANDARD - 16.0 - TOGGLE_SIZE,
-                704.0,
-            ),
-            ViewMode::Scientific => (
-                "prog",
-                "passa alla vista programmatore — ⌘K",
-                WINDOW_WIDTH_SCIENTIFIC - 16.0 - TOGGLE_SIZE,
-                704.0,
-            ),
-            ViewMode::Programmer => (
-                "base",
-                "passa alla vista base — ⌘K",
-                WINDOW_WIDTH_PROGRAMMER - 16.0 - TOGGLE_SIZE,
-                788.0,
-            ),
+        let (title, tooltip) = match mode {
+            ViewMode::Standard => ("sci", "passa alla vista scientifica — ⌘K"),
+            ViewMode::Scientific => ("prog", "passa alla vista programmatore — ⌘K"),
+            ViewMode::Programmer => ("base", "passa alla vista base — ⌘K"),
         };
+        let x = mode.window_width() - 16.0 - TOGGLE_SIZE;
+        let y = mode.window_height() - 40.0;
 
         ButtonSpec {
             title,
@@ -1386,11 +1398,12 @@ mod macos {
             } else {
                 184.0
             };
+            let capsule_y = new_mode.capsule_y();
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
                 let x = capsule_x_start + idx as f64 * (CAPSULE_WIDTH + 8.0);
                 btn.setFrame(NSRect::new(
-                    NSPoint::new(x, 524.0),
+                    NSPoint::new(x, capsule_y),
                     NSSize::new(CAPSULE_WIDTH, CAPSULE_HEIGHT),
                 ));
             }
@@ -1412,21 +1425,22 @@ mod macos {
             } else {
                 496.0
             };
-            let display_base_y = if is_prog { 648.0 } else { 564.0 };
+            let display_base_y = new_mode.display_base_y();
+            let display_rows = new_mode.display_rows();
             self.ivars().display_x.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_base_y),
+                NSPoint::new(16.0, display_rows[0]),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_y.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_base_y + 31.0),
+                NSPoint::new(16.0, display_rows[1]),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_z.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_base_y + 62.0),
+                NSPoint::new(16.0, display_rows[2]),
                 NSSize::new(display_width, 31.0),
             ));
             self.ivars().display_t.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_base_y + 93.0),
+                NSPoint::new(16.0, display_rows[3]),
                 NSSize::new(display_width, 31.0),
             ));
 
@@ -1441,6 +1455,10 @@ mod macos {
             // 7. Mostra/nascondi angle button (nascosto in Programmer)
             if let Some(ref btn) = *self.ivars().angle_button.borrow() {
                 btn.setHidden(is_prog);
+                btn.setFrame(NSRect::new(
+                    NSPoint::new(ANGLE_BUTTON_X, display_base_y + 4.0),
+                    NSSize::new(ANGLE_BUTTON_WIDTH, ANGLE_BUTTON_HEIGHT),
+                ));
             }
 
             // 8. Mostra/nascondi i widget specifici di Programmer
@@ -2290,28 +2308,38 @@ mod macos {
             std::process::exit(1);
         };
 
-        // Display: da y = 564 a y = 688, 4 righe alte 31, allineate a destra, margine interno 16,
+        // Display: da y = 480 a y = 604, 4 righe alte 31, allineate a destra, margine interno 16,
         // font monospaziato di sistema a 22 punti.
         let weight = unsafe { NSFontWeightRegular };
         let display_font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
 
+        let std_base_y = ViewMode::Standard.display_base_y();
         let display_x = create_display_row(
-            NSRect::new(NSPoint::new(16.0, 564.0), NSSize::new(328.0, 31.0)),
+            NSRect::new(NSPoint::new(16.0, std_base_y), NSSize::new(328.0, 31.0)),
             &display_font,
             mtm,
         );
         let display_y = create_display_row(
-            NSRect::new(NSPoint::new(16.0, 595.0), NSSize::new(328.0, 31.0)),
+            NSRect::new(
+                NSPoint::new(16.0, std_base_y + 31.0),
+                NSSize::new(328.0, 31.0),
+            ),
             &display_font,
             mtm,
         );
         let display_z = create_display_row(
-            NSRect::new(NSPoint::new(16.0, 626.0), NSSize::new(328.0, 31.0)),
+            NSRect::new(
+                NSPoint::new(16.0, std_base_y + 62.0),
+                NSSize::new(328.0, 31.0),
+            ),
             &display_font,
             mtm,
         );
         let display_t = create_display_row(
-            NSRect::new(NSPoint::new(16.0, 657.0), NSSize::new(328.0, 31.0)),
+            NSRect::new(
+                NSPoint::new(16.0, std_base_y + 93.0),
+                NSSize::new(328.0, 31.0),
+            ),
             &display_font,
             mtm,
         );
@@ -2343,7 +2371,8 @@ mod macos {
 
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
         let mut separators = Vec::with_capacity(3);
-        for &sep_y in &[595.0, 626.0, 657.0] {
+        for idx in 0..3 {
+            let sep_y = std_base_y + (idx + 1) as f64 * 31.0;
             let sep = NSBox::initWithFrame(
                 NSBox::alloc(mtm),
                 NSRect::new(NSPoint::new(16.0, sep_y), NSSize::new(328.0, 1.0)),
@@ -2365,7 +2394,7 @@ mod macos {
             )
         };
         angle_button.setFrame(NSRect::new(
-            NSPoint::new(angle_spec.x, angle_spec.y),
+            NSPoint::new(angle_spec.x, std_base_y + 4.0),
             NSSize::new(angle_spec.width, angle_spec.height),
         ));
         angle_button.setBezelStyle(NSBezelStyle::FlexiblePush);
@@ -3029,10 +3058,10 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_STANDARD, 360.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
-        assert_eq!(WINDOW_HEIGHT_STANDARD, 744.0);
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
         assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
-        assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 828.0);
-        assert_eq!(WINDOW_HEIGHT, 744.0);
+        assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
+        assert_eq!(WINDOW_HEIGHT, 660.0);
 
         // Colonne tastierino
         assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0]);
@@ -3050,7 +3079,7 @@ mod tests {
             assert!(btn.y >= 16.0 && btn.y <= 352.0);
         }
 
-        // Specifiche e geometria capsule (salite a y = 524.0)
+        // Specifiche e geometria capsule (y = 440.0 in base, y = 524.0 in scientifica/programmatore)
         assert_eq!(CAPSULE_WIDTH, 40.0);
         assert_eq!(CAPSULE_HEIGHT, 28.0);
         assert_eq!(CAPSULE_FONT_SIZE, 12.0);
@@ -3061,7 +3090,7 @@ mod tests {
             assert_eq!(cap.width, 40.0);
             assert_eq!(cap.height, 28.0);
             assert_eq!(cap.font_size, 12.0);
-            assert_eq!(cap.y, 524.0);
+            assert_eq!(cap.y, 440.0);
             assert!(!cap.is_orange);
         }
         assert_eq!(std_caps[0].x, 16.0);
@@ -3083,7 +3112,7 @@ mod tests {
         assert_eq!(toggle_std.title, "sci");
         assert_eq!(toggle_std.width, 36.0);
         assert_eq!(toggle_std.height, 36.0);
-        assert_eq!(toggle_std.y, 704.0);
+        assert_eq!(toggle_std.y, 620.0);
         assert_eq!(toggle_std.x, 308.0);
 
         let toggle_sci = toggle_button_spec(ViewMode::Scientific);
@@ -3097,7 +3126,7 @@ mod tests {
         assert_eq!(toggle_prog.title, "base");
         assert_eq!(toggle_prog.width, 36.0);
         assert_eq!(toggle_prog.height, 36.0);
-        assert_eq!(toggle_prog.y, 788.0);
+        assert_eq!(toggle_prog.y, 800.0);
         assert_eq!(toggle_prog.x, 476.0);
 
         // Tasto 2º (sopra colonna scientifica a y = 524)
@@ -3297,7 +3326,7 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 360.0);
-        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(mode.window_height(), 660.0);
         assert_eq!(toggle_button_spec(mode).title, "sci");
 
         mode = mode.cycle();
@@ -3311,13 +3340,91 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 828.0);
+        assert_eq!(mode.window_height(), 840.0);
         assert_eq!(toggle_button_spec(mode).title, "base");
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360.0);
-        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(mode.window_height(), 660.0);
         assert_eq!(toggle_button_spec(mode).title, "sci");
+    }
+
+    #[test]
+    fn test_view_geometry_rules() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            // 1. Per ogni vista: capsule_y == top_del_gruppo_piu_alto + 12
+            let top_keypad = match mode {
+                ViewMode::Standard => {
+                    let k = keypad_button_specs(false);
+                    k.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
+                }
+                ViewMode::Scientific => {
+                    let s = scientific_button_specs();
+                    s.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
+                }
+                ViewMode::Programmer => {
+                    let h = hex_button_specs();
+                    h.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
+                }
+            };
+            assert_eq!(
+                mode.capsule_y(),
+                top_keypad + 12.0,
+                "Regola 1 fallita in {:?}: capsule_y ({}) != top_del_gruppo_piu_alto ({}) + 12",
+                mode,
+                mode.capsule_y(),
+                top_keypad
+            );
+            let caps = capsule_button_specs(mode != ViewMode::Standard);
+            assert_eq!(
+                caps[0].y,
+                mode.capsule_y(),
+                "capsule_button_specs per {:?} non coincide con capsule_y",
+                mode
+            );
+
+            // 2. Per ogni vista: display_y_bottom == top_del_gruppo_sotto + 12
+            // Per Standard e Scientific il display sta 12pt sopra le capsule (capsule_y + 28 + 12)
+            // Per Programmer i bit e i tasti base occupano spazio sotto il display (top base = 648),
+            // quindi il display sta 12pt sopra i tasti base (648 + 12 = 660)
+            let expected_display_bottom = match mode {
+                ViewMode::Standard | ViewMode::Scientific => {
+                    mode.capsule_y() + CAPSULE_HEIGHT + 12.0
+                }
+                ViewMode::Programmer => {
+                    let base_specs = base_button_specs();
+                    let base_top = base_specs
+                        .iter()
+                        .map(|b| b.y + b.height)
+                        .fold(0.0, f64::max);
+                    base_top + 12.0
+                }
+            };
+            assert_eq!(
+                mode.display_base_y(),
+                expected_display_bottom,
+                "Regola 2 fallita in {:?}: display_base_y ({}) != atteso ({})",
+                mode,
+                mode.display_base_y(),
+                expected_display_bottom
+            );
+
+            // 3. Per ogni vista: window_height == display_y_top + 31 + 56
+            let display_rows = mode.display_rows();
+            let display_y_top = display_rows[3];
+            assert_eq!(
+                mode.window_height(),
+                display_y_top + 31.0 + 56.0,
+                "Regola 3 fallita in {:?}: window_height ({}) != display_y_top ({}) + 31 + 56",
+                mode,
+                mode.window_height(),
+                display_y_top
+            );
+        }
     }
 }
