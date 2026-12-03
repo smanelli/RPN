@@ -39,7 +39,7 @@ mod macos {
     };
     use objc2_foundation::{
         MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
-        NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, ns_string,
+        NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
     };
     use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
 
@@ -49,6 +49,7 @@ mod macos {
     pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
     pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 744.0;
     pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const WINDOW_HEIGHT: f64 = 660.0;
 
     pub const KEYPAD_COLS_STANDARD: [f64; 4] = [16.0, 100.0, 184.0, 268.0];
@@ -69,6 +70,11 @@ mod macos {
     pub const YELLOW_SECOND_GREEN: f64 = 0.8353;
     pub const YELLOW_SECOND_BLUE: f64 = 0.1137;
 
+    /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º.
+    pub const DARK_SECOND_RED: f64 = 0.1176;
+    pub const DARK_SECOND_GREEN: f64 = 0.1176;
+    pub const DARK_SECOND_BLUE: f64 = 0.1176;
+
     /// Colore giallo di sistema personalizzato `#f7d51d` per il tasto `2º`.
     #[must_use]
     pub fn second_button_color() -> Retained<NSColor> {
@@ -78,6 +84,63 @@ mod macos {
             YELLOW_SECOND_BLUE,
             1.0,
         )
+    }
+
+    /// Colore scuro di sistema personalizzato `#1e1e1e` per il tasto `2º`.
+    #[must_use]
+    pub fn second_button_dark_color() -> Retained<NSColor> {
+        NSColor::colorWithSRGBRed_green_blue_alpha(
+            DARK_SECOND_RED,
+            DARK_SECOND_GREEN,
+            DARK_SECOND_BLUE,
+            1.0,
+        )
+    }
+
+    /// Crea il titolo attribuito per il tasto `2º`:
+    /// - a riposo (`is_active == false`): testo scuro `#1e1e1e` su sfondo giallo;
+    /// - attivo (`is_active == true`): testo giallo `#f7d51d` su sfondo scuro.
+    #[must_use]
+    pub fn second_button_attributed_title(is_active: bool) -> Retained<NSAttributedString> {
+        let title_ns = NSString::from_str("2º");
+        let len = title_ns.length();
+        let attr = NSMutableAttributedString::initWithString(
+            NSMutableAttributedString::alloc(),
+            &title_ns,
+        );
+        let font = NSFont::boldSystemFontOfSize(13.0);
+        let color = if is_active {
+            second_button_color()
+        } else {
+            second_button_dark_color()
+        };
+        let para = NSMutableParagraphStyle::new();
+        para.setAlignment(NSTextAlignment::Center);
+
+        unsafe {
+            let full_range = NSRange::new(0, len);
+            attr.addAttribute_value_range(NSFontAttributeName, &font, full_range);
+            attr.addAttribute_value_range(NSForegroundColorAttributeName, &color, full_range);
+            attr.addAttribute_value_range(NSParagraphStyleAttributeName, &para, full_range);
+        }
+
+        Retained::into_super(attr)
+    }
+
+    /// Aggiorna l'aspetto visivo del tasto `2º`:
+    /// - a riposo: bezel giallo `#f7d51d`, testo scuro `#1e1e1e`;
+    /// - attivo: inversione con bezel scuro `#1e1e1e`, testo giallo `#f7d51d`.
+    pub fn update_second_button_appearance(button: &NSButton, is_active: bool) {
+        let (bezel, attr_title) = if is_active {
+            (
+                second_button_dark_color(),
+                second_button_attributed_title(true),
+            )
+        } else {
+            (second_button_color(), second_button_attributed_title(false))
+        };
+        button.setBezelColor(Some(&bezel));
+        button.setAttributedTitle(&attr_title);
     }
 
     pub const ANGLE_BUTTON_WIDTH: f64 = 44.0;
@@ -155,6 +218,118 @@ mod macos {
             let base = self.display_base_y();
             [base, base + 31.0, base + 62.0, base + 93.0]
         }
+
+        #[must_use]
+        pub const fn as_str(self) -> &'static str {
+            match self {
+                Self::Standard => "standard",
+                Self::Scientific => "scientific",
+                Self::Programmer => "programmer",
+            }
+        }
+
+        #[must_use]
+        pub fn from_str_lossy(s: &str) -> Self {
+            match s.trim().to_ascii_lowercase().as_str() {
+                "scientific" | "sci" => Self::Scientific,
+                "programmer" | "prog" => Self::Programmer,
+                _ => Self::Standard,
+            }
+        }
+    }
+
+    pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
+    pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
+    pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
+
+    #[must_use]
+    pub const fn angle_mode_as_str(mode: AngleMode) -> &'static str {
+        match mode {
+            AngleMode::Deg => "deg",
+            AngleMode::Rad => "rad",
+        }
+    }
+
+    #[must_use]
+    pub fn angle_mode_from_str_lossy(s: &str) -> AngleMode {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rad" | "radianti" => AngleMode::Rad,
+            _ => AngleMode::Deg,
+        }
+    }
+
+    #[must_use]
+    pub const fn base_as_str(base: Base) -> &'static str {
+        match base {
+            Base::Hex => "hex",
+            Base::Dec => "dec",
+            Base::Oct => "oct",
+            Base::Bin => "bin",
+        }
+    }
+
+    #[must_use]
+    pub fn base_from_str_lossy(s: &str) -> Base {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "hex" | "16" => Base::Hex,
+            "oct" | "8" => Base::Oct,
+            "bin" | "2" => Base::Bin,
+            _ => Base::Dec,
+        }
+    }
+
+    /// Salva la modalità della vista in `NSUserDefaults`.
+    pub fn save_pref_view_mode(mode: ViewMode) {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_VIEW_MODE);
+        let val = NSString::from_str(mode.as_str());
+        unsafe { defaults.setObject_forKey(Some(&val), &key) };
+    }
+
+    /// Rilegge la modalità della vista da `NSUserDefaults` con fallback sicuro a `Standard`.
+    #[must_use]
+    pub fn load_pref_view_mode() -> ViewMode {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_VIEW_MODE);
+        defaults.stringForKey(&key).map_or(ViewMode::Standard, |s| {
+            ViewMode::from_str_lossy(&s.to_string())
+        })
+    }
+
+    /// Salva l'unità di misura degli angoli in `NSUserDefaults`.
+    pub fn save_pref_angle_mode(mode: AngleMode) {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_ANGLE_MODE);
+        let val = NSString::from_str(angle_mode_as_str(mode));
+        unsafe { defaults.setObject_forKey(Some(&val), &key) };
+    }
+
+    /// Rilegge l'unità di misura degli angoli da `NSUserDefaults` con fallback sicuro a `Deg`.
+    #[must_use]
+    pub fn load_pref_angle_mode() -> AngleMode {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_ANGLE_MODE);
+        defaults.stringForKey(&key).map_or(AngleMode::Deg, |s| {
+            angle_mode_from_str_lossy(&s.to_string())
+        })
+    }
+
+    /// Salva la base di calcolo della vista programmatore in `NSUserDefaults`.
+    pub fn save_pref_programmer_base(base: Base) {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_PROGRAMMER_BASE);
+        let val = NSString::from_str(base_as_str(base));
+        unsafe { defaults.setObject_forKey(Some(&val), &key) };
+    }
+
+    /// Rilegge la base della vista programmatore da `NSUserDefaults` con fallback sicuro a `Hex`.
+    #[must_use]
+    pub fn load_pref_programmer_base() -> Base {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_PROGRAMMER_BASE);
+        defaults
+            .stringForKey(&key)
+            .map_or(Base::Hex, |s| base_from_str_lossy(&s.to_string()))
     }
 
     /// Stato di attesa per i comandi con argomento (STO e RCL) in due tempi.
@@ -454,15 +629,15 @@ mod macos {
         let bot_range = NSRange::new(top_len + 1, bot_len);
 
         let (font_top, color_top, font_bot, color_bot) = if is_second {
-            let ft = NSFont::boldSystemFontOfSize(11.0);
+            let ft = NSFont::boldSystemFontOfSize(13.0);
             let ct = NSColor::labelColor();
-            let fb = NSFont::systemFontOfSize(18.0);
+            let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor().colorWithAlphaComponent(0.45);
             (ft, ct, fb, cb)
         } else {
-            let ft = NSFont::systemFontOfSize(11.0);
+            let ft = NSFont::systemFontOfSize(13.0);
             let ct = NSColor::labelColor().colorWithAlphaComponent(0.45);
-            let fb = NSFont::systemFontOfSize(18.0);
+            let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor();
             (ft, ct, fb, cb)
         };
@@ -486,7 +661,7 @@ mod macos {
             tooltip: "",
             shortcut: "",
             is_orange: false,
-            font_size: 18.0,
+            font_size: 21.0,
             x: 0.0,
             y: 0.0,
             width: 76.0,
@@ -505,7 +680,7 @@ mod macos {
                 tooltip: slot.tooltip,
                 shortcut,
                 is_orange: false,
-                font_size: 18.0,
+                font_size: 21.0,
                 x: slot.x,
                 y: slot.y,
                 width: 76.0,
@@ -1359,21 +1534,25 @@ mod macos {
     impl RpnController {
         /// Alloca e inizializza una nuova istanza di `RpnController`.
         fn new(
-            display_x: Retained<NSTextField>,
-            display_y: Retained<NSTextField>,
-            display_z: Retained<NSTextField>,
-            display_t: Retained<NSTextField>,
+            display_rows: [Retained<NSTextField>; 4],
+            initial_mode: ViewMode,
+            initial_angle: AngleMode,
+            initial_base: Base,
             mtm: MainThreadMarker,
         ) -> Retained<Self> {
+            let [display_x, display_y, display_z, display_t] = display_rows;
             let mut engine = Engine::new();
-            // All'apertura la UI imposta Deg (parità con la Calcolatrice di macOS)
-            engine.set_angle_mode(AngleMode::Deg);
+            engine.set_angle_mode(initial_angle);
+            if initial_mode == ViewMode::Programmer {
+                engine.set_number_mode(NumberMode::Integer);
+                engine.set_base(initial_base);
+            }
 
             let ivars = ControllerIvars {
                 engine: RefCell::new(engine),
                 buffer: RefCell::new(String::new()),
                 pending: RefCell::new(PendingState::None),
-                view_mode: RefCell::new(ViewMode::Standard),
+                view_mode: RefCell::new(initial_mode),
                 second_function: RefCell::new(false),
                 display_x,
                 display_y,
@@ -1421,23 +1600,54 @@ mod macos {
             *self.ivars().view_mode_menu_item.borrow_mut() = views.view_mode_menu_item;
         }
 
-        /// Commuta ciclicamente tra le tre viste: Base -> Scientifica -> Programmatore -> Base.
+        /// Commuta ciclicamente tra le tre viste: Base -> Scientifica -> Programmatore -> Base e salva la preferenza.
         fn toggle_view(&self) {
             let prev_mode = *self.ivars().view_mode.borrow();
             let new_mode = prev_mode.cycle();
+            self.apply_view_mode(new_mode, true);
+        }
+
+        /// Applica la modalità della vista specificata riposizionando i widget, ridimensionando la finestra
+        /// e aggiornando il motore. Se `save_pref` è true, memorizza la modalità su `NSUserDefaults`.
+        fn apply_view_mode(&self, new_mode: ViewMode, save_pref: bool) {
             *self.ivars().view_mode.borrow_mut() = new_mode;
 
+            // Se attivo, disarma il tasto 2º al cambio di vista
+            if *self.ivars().second_function.borrow() {
+                *self.ivars().second_function.borrow_mut() = false;
+                if let Some(ref btn) = *self.ivars().second_button.borrow() {
+                    btn.setState(NSControlStateValueOff);
+                    update_second_button_appearance(btn, false);
+                }
+                for (idx, btn) in self.ivars().scientific_buttons.borrow().iter().enumerate() {
+                    if idx < SCI_SLOTS.len() {
+                        let slot = &SCI_SLOTS[idx];
+                        let attr_title = make_scientific_attributed_title(
+                            slot.level2_title,
+                            slot.level1_title,
+                            false,
+                        );
+                        btn.setAttributedTitle(&attr_title);
+                    }
+                }
+            }
+
             // Commuta anche il motore: entrando in programmatore engine.set_number_mode(Integer)
-            // e engine.set_base(Hex); uscendo engine.set_number_mode(Real).
+            // e engine.set_base(load_pref_programmer_base()); uscendo engine.set_number_mode(Real) e engine.set_base(Dec).
             {
                 let mut engine = self.ivars().engine.borrow_mut();
                 if new_mode == ViewMode::Programmer {
                     engine.set_number_mode(NumberMode::Integer);
-                    engine.set_base(Base::Hex);
-                } else if prev_mode == ViewMode::Programmer {
+                    let base = load_pref_programmer_base();
+                    engine.set_base(base);
+                } else {
                     engine.set_number_mode(NumberMode::Real);
                     engine.set_base(Base::Dec);
                 }
+            }
+
+            if save_pref {
+                save_pref_view_mode(new_mode);
             }
 
             let is_sci = new_mode.is_scientific();
@@ -1599,6 +1809,7 @@ mod macos {
                 _ => return,
             };
             engine.set_base(base);
+            save_pref_programmer_base(base);
             let buffer = self.ivars().buffer.borrow();
             let pending = *self.ivars().pending.borrow();
             self.update_display_with(&engine, &buffer, pending);
@@ -1622,7 +1833,7 @@ mod macos {
             let new_state = !*self.ivars().second_function.borrow();
             *self.ivars().second_function.borrow_mut() = new_state;
 
-            // Aggiorna lo stato di pressione del tasto 2º (interruttore a due stati di sistema)
+            // Aggiorna lo stato di pressione e l'aspetto cromatico del tasto 2º
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
                 let state_val = if new_state {
                     NSControlStateValueOn
@@ -1630,6 +1841,7 @@ mod macos {
                     NSControlStateValueOff
                 };
                 btn.setState(state_val);
+                update_second_button_appearance(btn, new_state);
             }
 
             // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici
@@ -1647,7 +1859,7 @@ mod macos {
             }
         }
 
-        /// Commuta tra gradi (Deg) e radianti (Rad) nel motore e aggiorna l'etichetta del tasto.
+        /// Commuta tra gradi (Deg) e radianti (Rad) nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
         fn toggle_angle_mode(&self) {
             let next_mode = {
                 let mut engine = self.ivars().engine.borrow_mut();
@@ -1659,6 +1871,7 @@ mod macos {
                 engine.set_angle_mode(next);
                 next
             };
+            save_pref_angle_mode(next_mode);
             self.update_angle_button_display(next_mode);
         }
 
@@ -2374,10 +2587,15 @@ mod macos {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&window_menu));
 
-        // Finestra principale con contentView 360x744, centrata, stile Titled | Closable | Miniaturizable.
+        // Carica la configurazione salvata (o valori di default Standard / Deg / Hex)
+        let saved_mode = load_pref_view_mode();
+        let saved_angle = load_pref_angle_mode();
+        let saved_base = load_pref_programmer_base();
+
+        // Finestra principale con dimensioni della modalità salvata, centrata, stile Titled | Closable | Miniaturizable.
         let window_rect = NSRect::new(
             NSPoint::new(0.0, 0.0),
-            NSSize::new(WINDOW_WIDTH_STANDARD, WINDOW_HEIGHT),
+            NSSize::new(saved_mode.window_width(), saved_mode.window_height()),
         );
         let window_style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
@@ -2404,37 +2622,46 @@ mod macos {
             std::process::exit(1);
         };
 
-        // Display: da y = 480 a y = 604, 4 righe alte 31, allineate a destra, margine interno 16,
+        // Display: 4 righe alte 31, allineate a destra, margine interno 16,
         // font monospaziato di sistema a 22 punti.
         let weight = unsafe { NSFontWeightRegular };
         let display_font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
 
-        let std_base_y = ViewMode::Standard.display_base_y();
+        let initial_base_y = saved_mode.display_base_y();
+        let display_width = if saved_mode == ViewMode::Standard {
+            328.0
+        } else {
+            496.0
+        };
+        let display_rows = saved_mode.display_rows();
         let display_x = create_display_row(
-            NSRect::new(NSPoint::new(16.0, std_base_y), NSSize::new(328.0, 31.0)),
+            NSRect::new(
+                NSPoint::new(16.0, display_rows[0]),
+                NSSize::new(display_width, 31.0),
+            ),
             &display_font,
             mtm,
         );
         let display_y = create_display_row(
             NSRect::new(
-                NSPoint::new(16.0, std_base_y + 31.0),
-                NSSize::new(328.0, 31.0),
+                NSPoint::new(16.0, display_rows[1]),
+                NSSize::new(display_width, 31.0),
             ),
             &display_font,
             mtm,
         );
         let display_z = create_display_row(
             NSRect::new(
-                NSPoint::new(16.0, std_base_y + 62.0),
-                NSSize::new(328.0, 31.0),
+                NSPoint::new(16.0, display_rows[2]),
+                NSSize::new(display_width, 31.0),
             ),
             &display_font,
             mtm,
         );
         let display_t = create_display_row(
             NSRect::new(
-                NSPoint::new(16.0, std_base_y + 93.0),
-                NSSize::new(328.0, 31.0),
+                NSPoint::new(16.0, display_rows[3]),
+                NSSize::new(display_width, 31.0),
             ),
             &display_font,
             mtm,
@@ -2442,10 +2669,15 @@ mod macos {
 
         // Controller con ivars dello stato e riferimenti alle 4 righe del display.
         let controller = RpnController::new(
-            display_x.clone(),
-            display_y.clone(),
-            display_z.clone(),
-            display_t.clone(),
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            saved_mode,
+            saved_angle,
+            saved_base,
             mtm,
         );
         app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
@@ -2468,10 +2700,10 @@ mod macos {
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
         let mut separators = Vec::with_capacity(3);
         for idx in 0..3 {
-            let sep_y = std_base_y + (idx + 1) as f64 * 31.0;
+            let sep_y = initial_base_y + (idx + 1) as f64 * 31.0;
             let sep = NSBox::initWithFrame(
                 NSBox::alloc(mtm),
-                NSRect::new(NSPoint::new(16.0, sep_y), NSSize::new(328.0, 1.0)),
+                NSRect::new(NSPoint::new(16.0, sep_y), NSSize::new(display_width, 1.0)),
             );
             sep.setBoxType(NSBoxType::Separator);
             content_view.addSubview(&sep);
@@ -2479,7 +2711,8 @@ mod macos {
         }
 
         // Commutatore gradi/radianti (nel display, angolo in basso a sinistra)
-        let angle_spec = angle_button_spec(true);
+        let is_deg = saved_angle == AngleMode::Deg;
+        let angle_spec = angle_button_spec(is_deg);
         let angle_btn_title = NSString::from_str(angle_spec.title);
         let angle_button = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -2490,7 +2723,7 @@ mod macos {
             )
         };
         angle_button.setFrame(NSRect::new(
-            NSPoint::new(angle_spec.x, std_base_y + 4.0),
+            NSPoint::new(angle_spec.x, initial_base_y + 4.0),
             NSSize::new(angle_spec.width, angle_spec.height),
         ));
         angle_button.setBezelStyle(NSBezelStyle::FlexiblePush);
@@ -2605,10 +2838,9 @@ mod macos {
                 toggle_button_opt = Some(button);
             } else if idx == 40 {
                 // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
-                let yellow_color = second_button_color();
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
-                        &btn_title,
+                        ns_string!(""),
                         Some(&controller),
                         Some(sel!(toggleSecondFunction:)),
                         mtm,
@@ -2620,10 +2852,8 @@ mod macos {
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
                 button.setButtonType(NSButtonType::PushOnPushOff);
-                button.setContentTintColor(Some(&yellow_color));
                 button.setState(NSControlStateValueOff);
-                let btn_font = NSFont::systemFontOfSize(spec.font_size);
-                button.setFont(Some(&btn_font));
+                update_second_button_appearance(&button, false);
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
@@ -2743,6 +2973,9 @@ mod macos {
             view_mode_menu_item: Some(sci_menu_item),
         });
 
+        // Applica subito la vista salvata prima di mostrare la finestra (niente sfarfallio)
+        controller.apply_view_mode(saved_mode, false);
+
         // Rende `key_view` primo responder prima dell'attivazione per gestire subito la tastiera.
         let key_responder: &NSResponder = &key_view;
         window.makeFirstResponder(Some(key_responder));
@@ -2757,7 +2990,9 @@ mod macos {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::macos::*;
-    use rpn_core::{Command, Op};
+    use objc2_app_kit::{NSAttributedStringNSStringDrawing, NSButton};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use rpn_core::{AngleMode, Base, Command, Op};
     use std::collections::HashSet;
 
     #[test]
@@ -2901,6 +3136,67 @@ mod tests {
         assert_eq!(YELLOW_SECOND_RED, 0.9686);
         assert_eq!(YELLOW_SECOND_GREEN, 0.8353);
         assert_eq!(YELLOW_SECOND_BLUE, 0.1137);
+
+        // Verifica costanti RGB dello scuro di contrasto #1e1e1e
+        assert_eq!(DARK_SECOND_RED, 0.1176);
+        assert_eq!(DARK_SECOND_GREEN, 0.1176);
+        assert_eq!(DARK_SECOND_BLUE, 0.1176);
+
+        let mtm = unsafe { objc2_foundation::MainThreadMarker::new_unchecked() };
+        let button = NSButton::new(mtm);
+        button.setFrame(NSRect::new(
+            NSPoint::new(spec.x, spec.y),
+            NSSize::new(spec.width, spec.height),
+        ));
+
+        // 1. Verifica che il frame coincida esattamente con il rettangolo 76x28 a y = 524
+        let frame = button.frame();
+        assert_eq!(frame.origin.x, 16.0);
+        assert_eq!(frame.origin.y, 524.0);
+        assert_eq!(frame.size.width, 76.0);
+        assert_eq!(frame.size.height, 28.0);
+
+        // 2. A riposo: bezel giallo #f7d51d, testo scuro #1e1e1e
+        update_second_button_appearance(&button, false);
+        let color_rest = button.bezelColor().expect("bezelColor a riposo");
+        let r_rest = color_rest.redComponent();
+        let g_rest = color_rest.greenComponent();
+        let b_rest = color_rest.blueComponent();
+        assert!(
+            (r_rest - YELLOW_SECOND_RED).abs() < 1e-3,
+            "Red a riposo: {r_rest} != {YELLOW_SECOND_RED}"
+        );
+        assert!(
+            (g_rest - YELLOW_SECOND_GREEN).abs() < 1e-3,
+            "Green a riposo: {g_rest} != {YELLOW_SECOND_GREEN}"
+        );
+        assert!(
+            (b_rest - YELLOW_SECOND_BLUE).abs() < 1e-3,
+            "Blue a riposo: {b_rest} != {YELLOW_SECOND_BLUE}"
+        );
+
+        // 3. Attivo: inversione completa — bezel scuro #1e1e1e, testo giallo #f7d51d
+        update_second_button_appearance(&button, true);
+        let color_active = button.bezelColor().expect("bezelColor attivo");
+        let r_active = color_active.redComponent();
+        let g_active = color_active.greenComponent();
+        let b_active = color_active.blueComponent();
+        assert!(
+            (r_active - DARK_SECOND_RED).abs() < 1e-3,
+            "Red attivo: {r_active} != {DARK_SECOND_RED}"
+        );
+        assert!(
+            (g_active - DARK_SECOND_GREEN).abs() < 1e-3,
+            "Green attivo: {g_active} != {DARK_SECOND_GREEN}"
+        );
+        assert!(
+            (b_active - DARK_SECOND_BLUE).abs() < 1e-3,
+            "Blue attivo: {b_active} != {DARK_SECOND_BLUE}"
+        );
+
+        // 4. Verifica inversione netta tra i due stati
+        assert!((r_rest - r_active).abs() > 0.5);
+        assert!((g_rest - g_active).abs() > 0.5);
     }
 
     #[test]
@@ -3631,5 +3927,135 @@ mod tests {
                 display_y_top
             );
         }
+    }
+
+    #[test]
+    fn test_scientific_attributed_title_dimensions_and_fit() {
+        for slot in &SCI_SLOTS {
+            for is_second in [false, true] {
+                let attr = make_scientific_attributed_title(
+                    slot.level2_title,
+                    slot.level1_title,
+                    is_second,
+                );
+                let sz = attr.size();
+                // Ogni tasto scientifico ha larghezza 76.0 e altezza 76.0
+                assert!(
+                    sz.width <= 76.0,
+                    "Etichetta '{} / {}' (second={}) eccede larghezza 76.0: {:.1}",
+                    slot.level2_title,
+                    slot.level1_title,
+                    is_second,
+                    sz.width
+                );
+                assert!(
+                    sz.height <= 76.0,
+                    "Etichetta '{} / {}' (second={}) eccede altezza 76.0: {:.1}",
+                    slot.level2_title,
+                    slot.level1_title,
+                    is_second,
+                    sz.height
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_view_mode_string_roundtrip_and_unknown_fallback() {
+        // Roundtrip per tutti e tre i valori
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let s = mode.as_str();
+            let parsed = ViewMode::from_str_lossy(s);
+            assert_eq!(
+                parsed, mode,
+                "Roundtrip fallito per {mode:?} con stringa '{s}'"
+            );
+        }
+
+        // Varianti case-insensitive e abbreviazioni
+        assert_eq!(ViewMode::from_str_lossy("Standard"), ViewMode::Standard);
+        assert_eq!(ViewMode::from_str_lossy("SCIENTIFIC"), ViewMode::Scientific);
+        assert_eq!(ViewMode::from_str_lossy("sci"), ViewMode::Scientific);
+        assert_eq!(ViewMode::from_str_lossy("Programmer"), ViewMode::Programmer);
+        assert_eq!(ViewMode::from_str_lossy("prog"), ViewMode::Programmer);
+
+        // Stringhe ignote, vuote o con caratteri non validi ricadono sempre su Standard
+        assert_eq!(ViewMode::from_str_lossy("ignoto"), ViewMode::Standard);
+        assert_eq!(ViewMode::from_str_lossy(""), ViewMode::Standard);
+        assert_eq!(ViewMode::from_str_lossy("   "), ViewMode::Standard);
+        assert_eq!(
+            ViewMode::from_str_lossy("scientific_extra"),
+            ViewMode::Standard
+        );
+        assert_eq!(ViewMode::from_str_lossy("12345"), ViewMode::Standard);
+    }
+
+    #[test]
+    fn test_angle_mode_and_base_string_roundtrip_and_fallback() {
+        // AngleMode roundtrip
+        for mode in [AngleMode::Deg, AngleMode::Rad] {
+            let s = angle_mode_as_str(mode);
+            let parsed = angle_mode_from_str_lossy(s);
+            assert_eq!(parsed, mode);
+        }
+        assert_eq!(angle_mode_from_str_lossy("unknown"), AngleMode::Deg);
+        assert_eq!(angle_mode_from_str_lossy(""), AngleMode::Deg);
+        assert_eq!(angle_mode_from_str_lossy("   "), AngleMode::Deg);
+
+        // Base roundtrip
+        for base in [Base::Hex, Base::Dec, Base::Oct, Base::Bin] {
+            let s = base_as_str(base);
+            let parsed = base_from_str_lossy(s);
+            assert_eq!(parsed, base);
+        }
+        assert_eq!(base_from_str_lossy("unknown"), Base::Dec);
+        assert_eq!(base_from_str_lossy(""), Base::Dec);
+        assert_eq!(base_from_str_lossy("   "), Base::Dec);
+    }
+
+    #[test]
+    fn test_nsuserdefaults_persistence_roundtrip() {
+        // Salva e rilegge ViewMode
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            save_pref_view_mode(mode);
+            let loaded = load_pref_view_mode();
+            assert_eq!(
+                loaded, mode,
+                "Salvataggio e lettura ViewMode fallito per {mode:?}"
+            );
+        }
+
+        // Salva e rilegge AngleMode
+        for angle in [AngleMode::Deg, AngleMode::Rad] {
+            save_pref_angle_mode(angle);
+            let loaded = load_pref_angle_mode();
+            assert_eq!(
+                loaded, angle,
+                "Salvataggio e lettura AngleMode fallito per {angle:?}"
+            );
+        }
+
+        // Salva e rilegge Base
+        for base in [Base::Hex, Base::Dec, Base::Oct, Base::Bin] {
+            save_pref_programmer_base(base);
+            let loaded = load_pref_programmer_base();
+            assert_eq!(
+                loaded, base,
+                "Salvataggio e lettura Base fallito per {base:?}"
+            );
+        }
+
+        // Ripristina stato pulito di default
+        save_pref_view_mode(ViewMode::Standard);
+        save_pref_angle_mode(AngleMode::Deg);
+        save_pref_programmer_base(Base::Hex);
     }
 }
