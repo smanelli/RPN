@@ -28,6 +28,7 @@ mod macos {
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
         NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
         NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
@@ -65,10 +66,23 @@ mod macos {
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
     pub const SECOND_BUTTON_Y: f64 = 524.0;
 
-    /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º.
+    /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º sotto apparenza scura.
     pub const DARK_SECOND_RED: f64 = 0.1176;
     pub const DARK_SECOND_GREEN: f64 = 0.1176;
     pub const DARK_SECOND_BLUE: f64 = 0.1176;
+
+    /// Colore per lo stato attivo del tasto 2º sotto apparenza chiara.
+    /// Variante chiara della stessa tinta scura/neutra a contrasto: `#424242` (RGB ~0.2588)
+    /// che mantiene leggibile il testo giallo `systemYellowColor` evitando l'effetto "scuro su chiaro" eccessivo.
+    pub const LIGHT_SECOND_ACTIVE_RED: f64 = 0.2588;
+    pub const LIGHT_SECOND_ACTIVE_GREEN: f64 = 0.2588;
+    pub const LIGHT_SECOND_ACTIVE_BLUE: f64 = 0.2588;
+
+    /// Verifica se l'apparenza specificata è scura (DarkAqua o variante VibrantDark).
+    #[must_use]
+    pub fn is_dark_appearance(appearance: &NSAppearance) -> bool {
+        appearance.name().to_string().contains("Dark")
+    }
 
     /// Colore giallo di sistema Apple (`NSColor::systemYellowColor`) per il tasto `2º`.
     #[must_use]
@@ -76,7 +90,7 @@ mod macos {
         NSColor::systemYellowColor()
     }
 
-    /// Colore scuro di sistema personalizzato `#1e1e1e` per il tasto `2º`.
+    /// Colore scuro di sistema personalizzato `#1e1e1e` per il tasto `2º` (variante scura).
     #[must_use]
     pub fn second_button_dark_color() -> Retained<NSColor> {
         NSColor::colorWithSRGBRed_green_blue_alpha(
@@ -87,9 +101,34 @@ mod macos {
         )
     }
 
+    /// Colore per lo stato attivo del tasto `2º` sotto apparenza chiara (variante chiara `#424242`).
+    #[must_use]
+    pub fn second_button_light_active_color() -> Retained<NSColor> {
+        NSColor::colorWithSRGBRed_green_blue_alpha(
+            LIGHT_SECOND_ACTIVE_RED,
+            LIGHT_SECOND_ACTIVE_GREEN,
+            LIGHT_SECOND_ACTIVE_BLUE,
+            1.0,
+        )
+    }
+
+    /// Risolve il colore del bezel per il tasto `2º` attivo data un'apparenza:
+    /// - se l'apparenza è scura, restituisce la variante scura `#1e1e1e`;
+    /// - se l'apparenza è chiara, restituisce la variante chiara `#424242`.
+    #[must_use]
+    pub fn second_button_active_color_for_appearance(
+        appearance: &NSAppearance,
+    ) -> Retained<NSColor> {
+        if is_dark_appearance(appearance) {
+            second_button_dark_color()
+        } else {
+            second_button_light_active_color()
+        }
+    }
+
     /// Crea il titolo attribuito per il tasto `2º`:
     /// - a riposo (`is_active == false`): testo scuro `#1e1e1e` su sfondo giallo;
-    /// - attivo (`is_active == true`): testo giallo `#f7d51d` su sfondo scuro.
+    /// - attivo (`is_active == true`): testo giallo `#f7d51d` su sfondo bezel attivo.
     #[must_use]
     pub fn second_button_attributed_title(is_active: bool) -> Retained<NSAttributedString> {
         let title_ns = NSString::from_str("2º");
@@ -119,13 +158,13 @@ mod macos {
 
     /// Aggiorna l'aspetto visivo del tasto `2º`:
     /// - a riposo: bezel giallo `#f7d51d`, testo scuro `#1e1e1e`;
-    /// - attivo: inversione con bezel scuro `#1e1e1e`, testo giallo `#f7d51d`.
+    /// - attivo: inversione con bezel risolto per l'apparenza corrente (variante scura `#1e1e1e` o chiara `#424242`),
+    ///   e testo giallo `#f7d51d`.
     pub fn update_second_button_appearance(button: &NSButton, is_active: bool) {
         let (bezel, attr_title) = if is_active {
-            (
-                second_button_dark_color(),
-                second_button_attributed_title(true),
-            )
+            let eff = button.effectiveAppearance();
+            let active_color = second_button_active_color_for_appearance(&eff);
+            (active_color, second_button_attributed_title(true))
         } else {
             (second_button_color(), second_button_attributed_title(false))
         };
@@ -320,6 +359,95 @@ mod macos {
         defaults
             .stringForKey(&key)
             .map_or(Base::Hex, |s| base_from_str_lossy(&s.to_string()))
+    }
+
+    /// Modalità di aspetto dell'applicazione (Sistema -> Chiaro -> Scuro).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub enum AppearanceMode {
+        #[default]
+        System,
+        Light,
+        Dark,
+    }
+
+    impl AppearanceMode {
+        #[must_use]
+        pub fn cycle(self) -> Self {
+            match self {
+                Self::System => Self::Light,
+                Self::Light => Self::Dark,
+                Self::Dark => Self::System,
+            }
+        }
+
+        #[must_use]
+        pub const fn as_str(self) -> &'static str {
+            match self {
+                Self::System => "system",
+                Self::Light => "light",
+                Self::Dark => "dark",
+            }
+        }
+
+        #[must_use]
+        pub fn from_str_lossy(s: &str) -> Self {
+            match s.trim().to_ascii_lowercase().as_str() {
+                "light" | "chiaro" => Self::Light,
+                "dark" | "scuro" => Self::Dark,
+                _ => Self::System,
+            }
+        }
+
+        #[must_use]
+        pub const fn menu_title(self) -> &'static str {
+            match self {
+                Self::System => "Aspetto: Sistema",
+                Self::Light => "Aspetto: Chiaro",
+                Self::Dark => "Aspetto: Scuro",
+            }
+        }
+    }
+
+    pub const PREF_KEY_APPEARANCE: &str = "appearance";
+
+    /// Salva la modalità dell'aspetto in `NSUserDefaults`.
+    pub fn save_pref_appearance(mode: AppearanceMode) {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_APPEARANCE);
+        let val = NSString::from_str(mode.as_str());
+        unsafe { defaults.setObject_forKey(Some(&val), &key) };
+    }
+
+    /// Rilegge la modalità dell'aspetto da `NSUserDefaults` con fallback sicuro a `System`.
+    #[must_use]
+    pub fn load_pref_appearance() -> AppearanceMode {
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let key = NSString::from_str(PREF_KEY_APPEARANCE);
+        defaults
+            .stringForKey(&key)
+            .map_or(AppearanceMode::System, |s| {
+                AppearanceMode::from_str_lossy(&s.to_string())
+            })
+    }
+
+    /// Applica l'aspetto specificato all'applicazione:
+    /// - `System`: `setAppearance(None)` (segui il tema di macOS)
+    /// - `Light`: `appearanceNamed(NSAppearanceNameAqua)`
+    /// - `Dark`: `appearanceNamed(NSAppearanceNameDarkAqua)`
+    pub fn apply_appearance(app: &NSApplication, mode: AppearanceMode) {
+        match mode {
+            AppearanceMode::System => {
+                app.setAppearance(None);
+            }
+            AppearanceMode::Light => {
+                let app_aqua = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameAqua) };
+                app.setAppearance(app_aqua.as_deref());
+            }
+            AppearanceMode::Dark => {
+                let app_dark = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) };
+                app.setAppearance(app_dark.as_deref());
+            }
+        }
     }
 
     /// Stato di attesa per i comandi con argomento (STO e RCL) in due tempi.
@@ -1378,29 +1506,31 @@ mod macos {
     /// Variabili d'istanza (ivars) della classe Objective-C `RpnController`.
     ///
     /// Lo stato è racchiuso in `RefCell` perché le action arrivano tramite riferimento condiviso `&self`.
-    struct ControllerIvars {
-        engine: RefCell<Engine>,
-        buffer: RefCell<String>,
-        pending: RefCell<PendingState>,
-        view_mode: RefCell<ViewMode>,
-        second_function: RefCell<bool>,
-        display_x: Retained<NSTextField>,
-        display_y: Retained<NSTextField>,
-        display_z: Retained<NSTextField>,
-        display_t: Retained<NSTextField>,
-        window: RefCell<Option<Retained<NSWindow>>>,
-        toggle_button: RefCell<Option<Retained<NSButton>>>,
-        second_button: RefCell<Option<Retained<NSButton>>>,
-        angle_button: RefCell<Option<Retained<NSButton>>>,
-        scientific_buttons: RefCell<Vec<Retained<NSButton>>>,
-        keypad_buttons: RefCell<Vec<Retained<NSButton>>>,
-        capsule_buttons: RefCell<Vec<Retained<NSButton>>>,
-        separators: RefCell<Vec<Retained<NSBox>>>,
-        programmer_hex_buttons: RefCell<Vec<Retained<NSButton>>>,
-        programmer_bit_op_buttons: RefCell<Vec<Retained<NSButton>>>,
-        programmer_base_buttons: RefCell<Vec<Retained<NSButton>>>,
-        programmer_bit_buttons: RefCell<Vec<Retained<NSButton>>>,
-        view_mode_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
+    pub(crate) struct ControllerIvars {
+        pub(crate) engine: RefCell<Engine>,
+        pub(crate) buffer: RefCell<String>,
+        pub(crate) pending: RefCell<PendingState>,
+        pub(crate) view_mode: RefCell<ViewMode>,
+        pub(crate) second_function: RefCell<bool>,
+        pub(crate) display_x: Retained<NSTextField>,
+        pub(crate) display_y: Retained<NSTextField>,
+        pub(crate) display_z: Retained<NSTextField>,
+        pub(crate) display_t: Retained<NSTextField>,
+        pub(crate) window: RefCell<Option<Retained<NSWindow>>>,
+        pub(crate) toggle_button: RefCell<Option<Retained<NSButton>>>,
+        pub(crate) second_button: RefCell<Option<Retained<NSButton>>>,
+        pub(crate) angle_button: RefCell<Option<Retained<NSButton>>>,
+        pub(crate) scientific_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) keypad_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) capsule_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) separators: RefCell<Vec<Retained<NSBox>>>,
+        pub(crate) programmer_hex_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) programmer_bit_op_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) programmer_base_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) programmer_bit_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) view_mode_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
+        pub(crate) appearance_mode: RefCell<AppearanceMode>,
+        pub(crate) appearance_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
     }
 
     define_class!(
@@ -1411,7 +1541,7 @@ mod macos {
         #[thread_kind = MainThreadOnly]
         #[name = "RpnController"]
         #[ivars = ControllerIvars]
-        struct RpnController;
+        pub(crate) struct RpnController;
 
         // SAFETY: `NSObjectProtocol` non ha requisiti di sicurezza particolari.
         unsafe impl NSObjectProtocol for RpnController {}
@@ -1501,33 +1631,41 @@ mod macos {
             fn toggle_angle_mode_action(&self, _sender: Option<&AnyObject>) {
                 self.toggle_angle_mode();
             }
+
+            /// Action per commutare ciclicamente l'aspetto (Sistema -> Chiaro -> Scuro -> Sistema).
+            #[unsafe(method(toggleAppearance:))]
+            fn toggle_appearance_action(&self, _sender: Option<&AnyObject>) {
+                self.toggle_appearance();
+            }
         }
     );
 
     /// Insieme dei riferimenti alle viste gestite per il ridimensionamento dinamico.
-    struct AttachedViews {
-        window: Retained<NSWindow>,
-        toggle_button: Retained<NSButton>,
-        second_button: Retained<NSButton>,
-        angle_button: Retained<NSButton>,
-        scientific_buttons: Vec<Retained<NSButton>>,
-        keypad_buttons: Vec<Retained<NSButton>>,
-        capsule_buttons: Vec<Retained<NSButton>>,
-        separators: Vec<Retained<NSBox>>,
-        programmer_hex_buttons: Vec<Retained<NSButton>>,
-        programmer_bit_op_buttons: Vec<Retained<NSButton>>,
-        programmer_base_buttons: Vec<Retained<NSButton>>,
-        programmer_bit_buttons: Vec<Retained<NSButton>>,
-        view_mode_menu_item: Option<Retained<NSMenuItem>>,
+    pub struct AttachedViews {
+        pub window: Option<Retained<NSWindow>>,
+        pub toggle_button: Retained<NSButton>,
+        pub second_button: Retained<NSButton>,
+        pub angle_button: Retained<NSButton>,
+        pub scientific_buttons: Vec<Retained<NSButton>>,
+        pub keypad_buttons: Vec<Retained<NSButton>>,
+        pub capsule_buttons: Vec<Retained<NSButton>>,
+        pub separators: Vec<Retained<NSBox>>,
+        pub programmer_hex_buttons: Vec<Retained<NSButton>>,
+        pub programmer_bit_op_buttons: Vec<Retained<NSButton>>,
+        pub programmer_base_buttons: Vec<Retained<NSButton>>,
+        pub programmer_bit_buttons: Vec<Retained<NSButton>>,
+        pub view_mode_menu_item: Option<Retained<NSMenuItem>>,
+        pub appearance_menu_item: Option<Retained<NSMenuItem>>,
     }
 
     impl RpnController {
         /// Alloca e inizializza una nuova istanza di `RpnController`.
-        fn new(
+        pub fn new(
             display_rows: [Retained<NSTextField>; 4],
             initial_mode: ViewMode,
             initial_angle: AngleMode,
             initial_base: Base,
+            initial_appearance: AppearanceMode,
             mtm: MainThreadMarker,
         ) -> Retained<Self> {
             let [display_x, display_y, display_z, display_t] = display_rows;
@@ -1561,6 +1699,8 @@ mod macos {
                 programmer_base_buttons: RefCell::new(Vec::new()),
                 programmer_bit_buttons: RefCell::new(Vec::new()),
                 view_mode_menu_item: RefCell::new(None),
+                appearance_mode: RefCell::new(initial_appearance),
+                appearance_menu_item: RefCell::new(None),
             };
             let this = Self::alloc(mtm).set_ivars(ivars);
             // SAFETY: La chiamata a `init` di `NSObject` è corretta e sicura.
@@ -1573,9 +1713,16 @@ mod macos {
             *self.ivars().view_mode.borrow()
         }
 
+        /// Modalità di aspetto corrente.
+        #[cfg_attr(not(test), allow(dead_code))]
+        #[must_use]
+        pub fn appearance_mode(&self) -> AppearanceMode {
+            *self.ivars().appearance_mode.borrow()
+        }
+
         /// Collega i riferimenti alle viste gestite per il ridimensionamento dinamico.
-        fn attach_views(&self, views: AttachedViews) {
-            *self.ivars().window.borrow_mut() = Some(views.window);
+        pub fn attach_views(&self, views: AttachedViews) {
+            *self.ivars().window.borrow_mut() = views.window;
             *self.ivars().toggle_button.borrow_mut() = Some(views.toggle_button);
             *self.ivars().second_button.borrow_mut() = Some(views.second_button);
             *self.ivars().angle_button.borrow_mut() = Some(views.angle_button);
@@ -1588,6 +1735,7 @@ mod macos {
             *self.ivars().programmer_base_buttons.borrow_mut() = views.programmer_base_buttons;
             *self.ivars().programmer_bit_buttons.borrow_mut() = views.programmer_bit_buttons;
             *self.ivars().view_mode_menu_item.borrow_mut() = views.view_mode_menu_item;
+            *self.ivars().appearance_menu_item.borrow_mut() = views.appearance_menu_item;
         }
 
         /// Commuta ciclicamente tra le tre viste: Base -> Scientifica -> Programmatore -> Base e salva la preferenza.
@@ -1818,6 +1966,56 @@ mod macos {
             }
         }
 
+        /// Aggiorna l'enfasi visiva delle due etichette nei 12 tasti scientifici.
+        fn update_scientific_titles(&self, is_second: bool) {
+            let sci_btns = self.ivars().scientific_buttons.borrow();
+            for (idx, btn) in sci_btns.iter().enumerate() {
+                if idx < SCI_SLOTS.len() {
+                    let slot = &SCI_SLOTS[idx];
+                    let attr_title = make_scientific_attributed_title(
+                        slot.level2_title,
+                        slot.level1_title,
+                        is_second,
+                    );
+                    btn.setAttributedTitle(&attr_title);
+                }
+            }
+        }
+
+        /// Commuta ciclicamente tra le tre modalità di aspetto: Sistema -> Chiaro -> Scuro -> Sistema,
+        /// applica l'aspetto all'applicazione, aggiorna la voce di menu e salva la preferenza.
+        pub fn toggle_appearance(&self) {
+            let prev_mode = *self.ivars().appearance_mode.borrow();
+            let new_mode = prev_mode.cycle();
+            *self.ivars().appearance_mode.borrow_mut() = new_mode;
+            save_pref_appearance(new_mode);
+
+            let mtm = unsafe { objc2_foundation::MainThreadMarker::new_unchecked() };
+            let app = NSApplication::sharedApplication(mtm);
+            apply_appearance(&app, new_mode);
+
+            if let Some(item) = self.ivars().appearance_menu_item.borrow().as_ref() {
+                item.setTitle(&NSString::from_str(new_mode.menu_title()));
+            }
+
+            let is_second = *self.ivars().second_function.borrow();
+            if let Some(second_btn) = self.ivars().second_button.borrow().as_ref() {
+                update_second_button_appearance(second_btn, is_second);
+            }
+
+            self.update_scientific_titles(is_second);
+
+            if let Some(cv) = self
+                .ivars()
+                .window
+                .borrow()
+                .as_ref()
+                .and_then(|w| w.contentView())
+            {
+                cv.setNeedsDisplay(true);
+            }
+        }
+
         /// Commuta lo stato del tasto 2º e scambia l'enfasi delle due etichette dei 12 tasti scientifici.
         fn toggle_second_function(&self) {
             let new_state = !*self.ivars().second_function.borrow();
@@ -1835,18 +2033,7 @@ mod macos {
             }
 
             // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici
-            let sci_btns = self.ivars().scientific_buttons.borrow();
-            for (idx, btn) in sci_btns.iter().enumerate() {
-                if idx < SCI_SLOTS.len() {
-                    let slot = &SCI_SLOTS[idx];
-                    let attr_title = make_scientific_attributed_title(
-                        slot.level2_title,
-                        slot.level1_title,
-                        new_state,
-                    );
-                    btn.setAttributedTitle(&attr_title);
-                }
-            }
+            self.update_scientific_titles(new_state);
         }
 
         /// Commuta tra gradi (Deg) e radianti (Rad) nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
@@ -2286,8 +2473,17 @@ mod macos {
             fn key_down(&self, event: &NSEvent) {
                 let flags = event.modifierFlags();
 
-                // ⌘K commuta ciclicamente la vista se non intercettato prima dal menu
+                // ⌘K commuta ciclicamente la vista, ⌘⇧T commuta l'aspetto se non intercettati prima dal menu
                 if flags.contains(NSEventModifierFlags::Command) {
+                    if flags.contains(NSEventModifierFlags::Shift)
+                        && event
+                            .charactersIgnoringModifiers()
+                            .is_some_and(|chars| chars.to_string().eq_ignore_ascii_case("t"))
+                    {
+                        self.ivars().controller.toggle_appearance();
+                        return;
+                    }
+
                     if event
                         .charactersIgnoringModifiers()
                         .is_some_and(|chars| chars.to_string().eq_ignore_ascii_case("k"))
@@ -2395,6 +2591,11 @@ mod macos {
             fn toggle_angle_mode_action(&self, _sender: Option<&AnyObject>) {
                 self.ivars().controller.toggle_angle_mode();
             }
+
+            #[unsafe(method(toggleAppearance:))]
+            fn toggle_appearance_action(&self, _sender: Option<&AnyObject>) {
+                self.ivars().controller.toggle_appearance();
+            }
         }
     );
 
@@ -2413,7 +2614,7 @@ mod macos {
     }
 
     /// Crea un campo `NSTextField` non editabile per una singola riga del display.
-    fn create_display_row(
+    pub fn create_display_row(
         frame: NSRect,
         font: &NSFont,
         mtm: MainThreadMarker,
@@ -2441,6 +2642,10 @@ mod macos {
         let app = NSApplication::sharedApplication(mtm);
         app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
+        // Aspetto persistito in NSUserDefaults: applicato subito prima di creare o mostrare la finestra.
+        let saved_appearance = load_pref_appearance();
+        apply_appearance(&app, saved_appearance);
+
         // Barra dei menu completa con menu RPN, Modifica, Vista e Finestra.
         let main_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("MainMenu"));
 
@@ -2458,6 +2663,22 @@ mod macos {
         };
         unsafe { about_item.setTarget(Some(&app)) };
         app_menu.addItem(&about_item);
+
+        app_menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+        let appearance_title = NSString::from_str(saved_appearance.menu_title());
+        let appearance_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &appearance_title,
+                Some(sel!(toggleAppearance:)),
+                ns_string!("t"),
+            )
+        };
+        appearance_item.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        );
+        app_menu.addItem(&appearance_item);
 
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
 
@@ -2668,8 +2889,10 @@ mod macos {
             saved_mode,
             saved_angle,
             saved_base,
+            saved_appearance,
             mtm,
         );
+        unsafe { appearance_item.setTarget(Some(&controller)) };
         app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
 
         // Vista per la gestione dei tasti e degli appunti: aggiunta come prima vista (la più in fondo),
@@ -2948,7 +3171,7 @@ mod macos {
 
         // Collega i widget al controller per supportare il ridimensionamento
         controller.attach_views(AttachedViews {
-            window: window.clone(),
+            window: Some(window.clone()),
             toggle_button,
             second_button,
             angle_button,
@@ -2961,6 +3184,7 @@ mod macos {
             programmer_base_buttons,
             programmer_bit_buttons,
             view_mode_menu_item: Some(sci_menu_item),
+            appearance_menu_item: Some(appearance_item),
         });
 
         // Applica subito la vista salvata prima di mostrare la finestra (niente sfarfallio)
@@ -2981,11 +3205,15 @@ mod macos {
 mod tests {
     use super::macos::*;
     use objc2::rc::Retained;
+    use objc2::{MainThreadOnly, sel};
     use objc2_app_kit::{
-        NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSFont,
-        NSFontAttributeName, NSForegroundColorAttributeName,
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+        NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSEventModifierFlags,
+        NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenuItem,
     };
-    use objc2_foundation::{NSAttributedString, NSPoint, NSRect, NSSize, NSString};
+    use objc2_foundation::{
+        MainThreadMarker, NSAttributedString, NSPoint, NSRect, NSSize, NSString, ns_string,
+    };
     use rpn_core::{AngleMode, Base, Command, Op};
     use std::collections::HashSet;
 
@@ -3155,6 +3383,8 @@ mod tests {
 
         let mtm = unsafe { objc2_foundation::MainThreadMarker::new_unchecked() };
         let button = NSButton::new(mtm);
+        let dark_aqua = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) };
+        button.setAppearance(dark_aqua.as_deref());
         button.setFrame(NSRect::new(
             NSPoint::new(spec.x, spec.y),
             NSSize::new(spec.width, spec.height),
@@ -4256,9 +4486,254 @@ mod tests {
             );
         }
 
+        // Salva e rilegge AppearanceMode
+        for app_mode in [
+            AppearanceMode::System,
+            AppearanceMode::Light,
+            AppearanceMode::Dark,
+        ] {
+            save_pref_appearance(app_mode);
+            let loaded = load_pref_appearance();
+            assert_eq!(
+                loaded, app_mode,
+                "Salvataggio e lettura AppearanceMode fallito per {app_mode:?}"
+            );
+        }
+
         // Ripristina stato pulito di default
         save_pref_view_mode(ViewMode::Standard);
         save_pref_angle_mode(AngleMode::Deg);
         save_pref_programmer_base(Base::Hex);
+        save_pref_appearance(AppearanceMode::System);
+    }
+
+    #[test]
+    fn test_appearance_mode_string_roundtrip_and_unknown_fallback() {
+        for mode in [
+            AppearanceMode::System,
+            AppearanceMode::Light,
+            AppearanceMode::Dark,
+        ] {
+            let s = mode.as_str();
+            let parsed = AppearanceMode::from_str_lossy(s);
+            assert_eq!(
+                parsed, mode,
+                "Roundtrip fallito per {mode:?} con stringa '{s}'"
+            );
+        }
+
+        // Varianti case-insensitive e alias italiani
+        assert_eq!(
+            AppearanceMode::from_str_lossy("System"),
+            AppearanceMode::System
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("SYSTEM"),
+            AppearanceMode::System
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("Light"),
+            AppearanceMode::Light
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("LIGHT"),
+            AppearanceMode::Light
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("chiaro"),
+            AppearanceMode::Light
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("Chiaro"),
+            AppearanceMode::Light
+        );
+        assert_eq!(AppearanceMode::from_str_lossy("Dark"), AppearanceMode::Dark);
+        assert_eq!(AppearanceMode::from_str_lossy("DARK"), AppearanceMode::Dark);
+        assert_eq!(
+            AppearanceMode::from_str_lossy("scuro"),
+            AppearanceMode::Dark
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("Scuro"),
+            AppearanceMode::Dark
+        );
+
+        // Stringhe ignote o vuote ricadono su System
+        assert_eq!(
+            AppearanceMode::from_str_lossy("unknown"),
+            AppearanceMode::System
+        );
+        assert_eq!(AppearanceMode::from_str_lossy(""), AppearanceMode::System);
+        assert_eq!(
+            AppearanceMode::from_str_lossy("   "),
+            AppearanceMode::System
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("xyz"),
+            AppearanceMode::System
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("123"),
+            AppearanceMode::System
+        );
+    }
+
+    #[test]
+    fn test_appearance_mode_cycle_and_menu_titles() {
+        // Verifica ciclo a tre stati: Sistema -> Chiaro -> Scuro -> Sistema
+        let s0 = AppearanceMode::System;
+        let s1 = s0.cycle();
+        assert_eq!(s1, AppearanceMode::Light);
+        let s2 = s1.cycle();
+        assert_eq!(s2, AppearanceMode::Dark);
+        let s3 = s2.cycle();
+        assert_eq!(s3, AppearanceMode::System);
+
+        // Verifica titoli della voce di menu nei tre stati
+        assert_eq!(AppearanceMode::System.menu_title(), "Aspetto: Sistema");
+        assert_eq!(AppearanceMode::Light.menu_title(), "Aspetto: Chiaro");
+        assert_eq!(AppearanceMode::Dark.menu_title(), "Aspetto: Scuro");
+    }
+
+    #[test]
+    fn test_appearance_menu_item_attributes() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let title = NSString::from_str(AppearanceMode::System.menu_title());
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &title,
+                Some(sel!(toggleAppearance:)),
+                ns_string!("t"),
+            )
+        };
+        item.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        );
+
+        assert_eq!(item.title().to_string(), "Aspetto: Sistema");
+        assert_eq!(item.keyEquivalent().to_string(), "t");
+        let mask = item.keyEquivalentModifierMask();
+        assert!(mask.contains(NSEventModifierFlags::Command));
+        assert!(mask.contains(NSEventModifierFlags::Shift));
+        assert_eq!(item.action(), Some(sel!(toggleAppearance:)));
+    }
+
+    #[test]
+    fn test_second_button_active_color_differs_by_appearance() {
+        let aqua =
+            unsafe { NSAppearance::appearanceNamed(NSAppearanceNameAqua) }.expect("apparenza Aqua");
+        let dark_aqua = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) }
+            .expect("apparenza DarkAqua");
+
+        let color_light = second_button_active_color_for_appearance(&aqua)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB per apparenza chiara");
+        let color_dark = second_button_active_color_for_appearance(&dark_aqua)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB per apparenza scura");
+
+        let r_light = color_light.redComponent();
+        let r_dark = color_dark.redComponent();
+        let g_light = color_light.greenComponent();
+        let g_dark = color_dark.greenComponent();
+        let b_light = color_light.blueComponent();
+        let b_dark = color_dark.blueComponent();
+
+        // Verifica che il colore calcolato sotto le due apparenze differisca
+        assert!(
+            (r_light - r_dark).abs() > 0.05
+                || (g_light - g_dark).abs() > 0.05
+                || (b_light - b_dark).abs() > 0.05,
+            "Il colore scelto per il 2º attivo deve differire fra apparenza chiara ({r_light}) e scura ({r_dark})"
+        );
+
+        // Verifica corrispondenza componenti della variante scura (#1e1e1e)
+        assert!((r_dark - DARK_SECOND_RED).abs() < 1e-3);
+        assert!((g_dark - DARK_SECOND_GREEN).abs() < 1e-3);
+        assert!((b_dark - DARK_SECOND_BLUE).abs() < 1e-3);
+
+        // Verifica corrispondenza componenti della variante chiara (#424242)
+        assert!((r_light - LIGHT_SECOND_ACTIVE_RED).abs() < 1e-3);
+        assert!((g_light - LIGHT_SECOND_ACTIVE_GREEN).abs() < 1e-3);
+        assert!((b_light - LIGHT_SECOND_ACTIVE_BLUE).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_controller_appearance_toggle_cycle() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0)),
+            &font,
+            mtm,
+        );
+        let display_y = create_display_row(
+            NSRect::new(NSPoint::new(0.0, 31.0), NSSize::new(100.0, 31.0)),
+            &font,
+            mtm,
+        );
+        let display_z = create_display_row(
+            NSRect::new(NSPoint::new(0.0, 62.0), NSSize::new(100.0, 31.0)),
+            &font,
+            mtm,
+        );
+        let display_t = create_display_row(
+            NSRect::new(NSPoint::new(0.0, 93.0), NSSize::new(100.0, 31.0)),
+            &font,
+            mtm,
+        );
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+
+        let menu_item = NSMenuItem::new(mtm);
+        menu_item.setTitle(&NSString::from_str(AppearanceMode::System.menu_title()));
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: Some(menu_item.clone()),
+        });
+
+        // 1. Iniziale: Sistema
+        assert_eq!(controller.appearance_mode(), AppearanceMode::System);
+        assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
+
+        // 2. Primo toggle: Chiaro
+        controller.toggle_appearance();
+        assert_eq!(controller.appearance_mode(), AppearanceMode::Light);
+        assert_eq!(menu_item.title().to_string(), "Aspetto: Chiaro");
+        assert_eq!(load_pref_appearance(), AppearanceMode::Light);
+
+        // 3. Secondo toggle: Scuro
+        controller.toggle_appearance();
+        assert_eq!(controller.appearance_mode(), AppearanceMode::Dark);
+        assert_eq!(menu_item.title().to_string(), "Aspetto: Scuro");
+        assert_eq!(load_pref_appearance(), AppearanceMode::Dark);
+
+        // 4. Terzo toggle: torna a Sistema
+        controller.toggle_appearance();
+        assert_eq!(controller.appearance_mode(), AppearanceMode::System);
+        assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
+        assert_eq!(load_pref_appearance(), AppearanceMode::System);
     }
 }
