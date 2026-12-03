@@ -3508,7 +3508,10 @@ mod tests {
     };
     use rpn_core::{AngleMode, Base, Command, Engine, Op, Value};
     use std::collections::HashSet;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::thread;
+    use std::time::Duration;
 
     fn font_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSFont> {
         let obj = unsafe {
@@ -5003,6 +5006,77 @@ mod tests {
             appearance: load_pref_appearance(),
         };
         f()
+    }
+
+    #[test]
+    fn test_with_prefs_mutual_exclusion() {
+        let initial_view_mode = load_pref_view_mode();
+        let initial_angle_mode = load_pref_angle_mode();
+        let initial_base = load_pref_programmer_base();
+        let initial_appearance = load_pref_appearance();
+
+        let inside = Arc::new(AtomicUsize::new(0));
+        let max_observed = Arc::new(AtomicUsize::new(0));
+
+        let mut handles = Vec::new();
+        for i in 0..8 {
+            let inside = Arc::clone(&inside);
+            let max_observed = Arc::clone(&max_observed);
+            handles.push(thread::spawn(move || {
+                with_prefs(|| {
+                    let curr = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_observed.fetch_max(curr, Ordering::SeqCst);
+
+                    // Dorme ~20 ms per ampliare la finestra di contesa
+                    thread::sleep(Duration::from_millis(20));
+
+                    let curr_after = inside.load(Ordering::SeqCst);
+                    max_observed.fetch_max(curr_after, Ordering::SeqCst);
+
+                    // Altera le preferenze con valori dipendenti dal thread
+                    // per verificare che il ripristino di PrefsGuard funzioni per ciascuna chiave
+                    let alt_view = if i % 2 == 0 {
+                        ViewMode::Programmer
+                    } else {
+                        ViewMode::Scientific
+                    };
+                    let alt_angle = if i % 2 == 0 {
+                        AngleMode::Rad
+                    } else {
+                        AngleMode::Deg
+                    };
+                    let alt_base = if i % 2 == 0 { Base::Hex } else { Base::Bin };
+                    let alt_app = if i % 2 == 0 {
+                        AppearanceMode::Dark
+                    } else {
+                        AppearanceMode::Light
+                    };
+                    save_pref_view_mode(alt_view);
+                    save_pref_angle_mode(alt_angle);
+                    save_pref_programmer_base(alt_base);
+                    save_pref_appearance(alt_app);
+
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                });
+            }));
+        }
+
+        for handle in handles {
+            handle.join().expect("thread join riuscito");
+        }
+
+        let max = max_observed.load(Ordering::SeqCst);
+        assert_eq!(
+            max, 1,
+            "Mutua esclusione violata: osservati {max} thread contemporaneamente dentro with_prefs"
+        );
+
+        // Verifica il ripristino: dopo tutti i thread, le quattro preferenze
+        // valgono quanto valevano prima del test.
+        assert_eq!(load_pref_view_mode(), initial_view_mode);
+        assert_eq!(load_pref_angle_mode(), initial_angle_mode);
+        assert_eq!(load_pref_programmer_base(), initial_base);
+        assert_eq!(load_pref_appearance(), initial_appearance);
     }
 
     #[test]
