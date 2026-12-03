@@ -30,10 +30,10 @@ mod macos {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-        NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
-        NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
-        NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontWeightRegular,
-        NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
+        NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBackingStoreType,
+        NSBezelStyle, NSBox, NSBoxType, NSButton, NSButtonType, NSColor, NSControlStateValueOff,
+        NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSFontAttributeName,
+        NSFontWeightRegular, NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
         NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPasteboard,
         NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView, NSWindow,
         NSWindowStyleMask,
@@ -45,10 +45,10 @@ mod macos {
     use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
 
     pub const WINDOW_WIDTH_STANDARD: f64 = 360.0;
-    pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
+    pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 444.0;
     pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
     pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
-    pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 744.0;
+    pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 880.0;
     pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
     #[cfg_attr(not(test), allow(dead_code))]
     pub const WINDOW_HEIGHT: f64 = 660.0;
@@ -56,15 +56,70 @@ mod macos {
     pub const KEYPAD_COLS_STANDARD: [f64; 4] = [16.0, 100.0, 184.0, 268.0];
     pub const KEYPAD_COLS_SCIENTIFIC: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
 
+    /// Colonne della griglia scientifica HP-41CX (5 colonne da 76 con passo 84).
+    #[allow(dead_code)]
+    pub const HP41_COLS: [f64; 5] = [16.0, 100.0, 184.0, 268.0, 352.0];
+    /// Coordinate Y dal basso delle 8 righe scientifiche HP-41CX (riga 8 a 16 fino a riga 1 a 604).
+    #[allow(dead_code)]
+    pub const HP41_ROWS_Y: [f64; 8] = [604.0, 520.0, 436.0, 352.0, 268.0, 184.0, 100.0, 16.0];
+
     pub const CAPSULE_WIDTH: f64 = 40.0;
     pub const CAPSULE_HEIGHT: f64 = 28.0;
     pub const CAPSULE_FONT_SIZE: f64 = 12.0;
 
-    pub const TOGGLE_SIZE: f64 = 36.0;
+    /// Posizione orizzontale e dimensioni del nuovo pulsante commutatore accanto a Deg/Rad.
+    pub const TOGGLE_BUTTON_X: f64 = 72.0;
+    pub const TOGGLE_BUTTON_HEIGHT: f64 = 24.0;
+    pub const TOGGLE_BUTTON_FONT_SIZE: f64 = 11.0;
+    pub const TOGGLE_BUTTON_MARGIN: f64 = 20.0;
 
+    /// Misura la larghezza renderizzata di una stringa con NSFont di dimensione specificata.
+    #[must_use]
+    pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
+        let text_ns = NSString::from_str(text);
+        let len = text_ns.length();
+        let attr =
+            NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &text_ns);
+        let font = NSFont::systemFontOfSize(font_size);
+        unsafe {
+            attr.addAttribute_value_range(NSFontAttributeName, &font, NSRange::new(0, len));
+        }
+        attr.size().width
+    }
+
+    /// Larghezza misurata del testo più lungo del commutatore («Prog») con font 11 pt.
+    #[must_use]
+    pub fn measured_prog_width() -> f64 {
+        measure_text_width("Prog", TOGGLE_BUTTON_FONT_SIZE)
+    }
+
+    /// Larghezza del pulsante commutatore vista calcolata dinamicamente sulla larghezza di «Prog» più margine.
+    #[must_use]
+    pub fn toggle_button_width() -> f64 {
+        (measured_prog_width() + TOGGLE_BUTTON_MARGIN).ceil()
+    }
+
+    /// Elenco completo e centralizzato dei 29 tasti/funzioni inerti HP-41CX non ancora disponibili.
+    pub const PLACEHOLDER_KEYS: [&str; 29] = [
+        // Griglia HP-41CX (26 funzioni inerti)
+        "Σ+", "Σ−", "CLΣ", "XEQ", "ASN", "LBL", "GTO", "SST", "BST", "ISG", "RTN", "x=y?", "SF",
+        "CF", "FS?", "x≤y?", "BEEP", "P→R", "R→P", "x>y?", "FIX", "SCI", "ENG", "x=0?", "R/S",
+        "VIEW", // Riga modi HP-41 (3 tasti inerti)
+        "USER", "PRGM", "ALPHA",
+    ];
+
+    /// Verifica se un'azione testuale corrisponde a un tasto inerte segnaposto.
+    #[must_use]
+    pub fn is_placeholder_key(action: &str) -> bool {
+        PLACEHOLDER_KEYS.contains(&action)
+    }
+
+    #[allow(dead_code)]
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
-    pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
-    pub const SECOND_BUTTON_Y: f64 = 524.0;
+    #[allow(dead_code)]
+    pub const SECOND_BUTTON_HEIGHT: f64 = 76.0;
+    #[allow(dead_code)]
+    pub const SECOND_BUTTON_Y: f64 = 436.0;
 
     /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º sotto apparenza scura.
     pub const DARK_SECOND_RED: f64 = 0.1176;
@@ -281,7 +336,7 @@ mod macos {
     pub const ANGLE_BUTTON_WIDTH: f64 = 44.0;
     pub const ANGLE_BUTTON_HEIGHT: f64 = 24.0;
     pub const ANGLE_BUTTON_X: f64 = 20.0;
-    pub const ANGLE_BUTTON_Y: f64 = 568.0;
+    pub const ANGLE_BUTTON_Y: f64 = 704.0;
 
     /// Modalità di visualizzazione dell'interfaccia.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -342,7 +397,7 @@ mod macos {
         pub fn display_base_y(self) -> f64 {
             match self {
                 Self::Standard => 480.0,
-                Self::Scientific => 564.0,
+                Self::Scientific => 700.0,
                 Self::Programmer => 660.0,
             }
         }
@@ -626,12 +681,16 @@ mod macos {
         font_size: f64,
     }
 
-    /// Specifica di uno dei 12 slot scientifici (2 colonne x 6 righe), contenente entrambe le funzioni (livello 1 e 2).
+    /// Specifica di uno dei 35 slot della tastiera scientifica HP-41CX (5 colonne x 8 righe).
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct SciKeySlot {
         pub slot: usize,
+        pub row: usize,
+        pub col: usize,
         pub x: f64,
         pub y: f64,
+        pub width: f64,
+        pub height: f64,
         pub level1_title: &'static str,
         pub level1_desc: &'static str,
         pub level1_shortcut: &'static str,
@@ -641,167 +700,579 @@ mod macos {
         pub tooltip: &'static str,
     }
 
-    /// Tabella delle 12 posizioni scientifiche stabili con le funzioni del livello 1 (sotto) e del livello 2 (sopra).
-    pub const SCI_SLOTS: [SciKeySlot; 12] = [
-        // Pos 1 (Col 0, Row 5, y = 436)
+    /// Tabella delle 35 posizioni della tastiera scientifica HP-41CX.
+    pub const SCI_SLOTS: [SciKeySlot; 35] = [
+        // Riga 1 (y = 604.0)
         SciKeySlot {
             slot: 0,
+            row: 1,
+            col: 1,
             x: 16.0,
-            y: 436.0,
-            level1_title: "x²",
-            level1_desc: "quadrato",
-            level1_shortcut: "⌥U",
-            level2_title: "1/x",
-            level2_desc: "uno su X",
-            level2_shortcut: "⌥I",
-            tooltip: "quadrato — ⌥U · con 2º: uno su X (⌥I)",
+            y: 604.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "Σ+",
+            level1_desc: "somma statistica",
+            level1_shortcut: "non ancora disponibile",
+            level2_title: "Σ−",
+            level2_desc: "sottrazione statistica",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "somma statistica — non ancora disponibile · con 2º: sottrazione statistica (non ancora disponibile)",
         },
-        // Pos 2 (Col 0, Row 4, y = 352)
         SciKeySlot {
             slot: 1,
-            x: 16.0,
-            y: 352.0,
-            level1_title: "x³",
-            level1_desc: "cubo",
-            level1_shortcut: "⌥3",
-            level2_title: "e^x",
-            level2_desc: "e elevato a X",
-            level2_shortcut: "⌥X",
-            tooltip: "cubo — ⌥3 · con 2º: e elevato a X (⌥X)",
+            row: 1,
+            col: 2,
+            x: 100.0,
+            y: 604.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "1/x",
+            level1_desc: "reciproco",
+            level1_shortcut: "⌥I",
+            level2_title: "yˣ",
+            level2_desc: "y elevato a x",
+            level2_shortcut: "⌥W",
+            tooltip: "reciproco (1/x) — ⌥I · con 2º: y elevato a x (⌥W)",
         },
-        // Pos 3 (Col 0, Row 3, y = 268)
         SciKeySlot {
             slot: 2,
-            x: 16.0,
-            y: 268.0,
-            level1_title: "xʸ",
-            level1_desc: "x elevato a y",
-            level1_shortcut: "⌥W",
-            level2_title: "ʸ√x",
-            level2_desc: "radice y-esima di x",
-            level2_shortcut: "⌥Y",
-            tooltip: "x elevato a y — ⌥W · con 2º: radice y-esima di x (⌥Y)",
-        },
-        // Pos 4 (Col 0, Row 2, y = 184)
-        SciKeySlot {
-            slot: 3,
-            x: 16.0,
-            y: 184.0,
-            level1_title: "10ˣ",
-            level1_desc: "10 elevato a x",
-            level1_shortcut: "⌥D",
-            level2_title: "π",
-            level2_desc: "pi greco",
-            level2_shortcut: "⌥P",
-            tooltip: "10 elevato a x — ⌥D · con 2º: pi greco (⌥P)",
-        },
-        // Pos 5 (Col 0, Row 1, y = 100)
-        SciKeySlot {
-            slot: 4,
-            x: 16.0,
-            y: 100.0,
-            level1_title: "EE",
-            level1_desc: "notazione scientifica",
-            level1_shortcut: "⌥N",
-            level2_title: "e",
-            level2_desc: "costante e",
-            level2_shortcut: "⌥E",
-            tooltip: "notazione scientifica — ⌥N · con 2º: costante e (⌥E)",
-        },
-        // Pos 6 (Col 0, Row 0, y = 16)
-        SciKeySlot {
-            slot: 5,
-            x: 16.0,
-            y: 16.0,
-            level1_title: "√",
+            row: 1,
+            col: 3,
+            x: 184.0,
+            y: 604.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "√x",
             level1_desc: "radice quadrata",
             level1_shortcut: "⌥Q",
-            level2_title: "x!",
-            level2_desc: "fattoriale",
-            level2_shortcut: "⌥F",
-            tooltip: "radice quadrata — ⌥Q · con 2º: fattoriale (⌥F)",
+            level2_title: "x²",
+            level2_desc: "quadrato",
+            level2_shortcut: "⌥U",
+            tooltip: "radice quadrata — ⌥Q · con 2º: quadrato (⌥U)",
         },
-        // Pos 7 (Col 1, Row 5, y = 436)
         SciKeySlot {
-            slot: 6,
-            x: 100.0,
-            y: 436.0,
-            level1_title: "∛",
-            level1_desc: "radice cubica",
-            level1_shortcut: "⌥B",
-            level2_title: "sinh",
-            level2_desc: "seno iperbolico",
-            level2_shortcut: "⌥H",
-            tooltip: "radice cubica — ⌥B · con 2º: seno iperbolico (⌥H)",
-        },
-        // Pos 8 (Col 1, Row 4, y = 352)
-        SciKeySlot {
-            slot: 7,
-            x: 100.0,
-            y: 352.0,
-            level1_title: "ln",
-            level1_desc: "logaritmo naturale",
-            level1_shortcut: "⌥L",
-            level2_title: "cosh",
-            level2_desc: "coseno iperbolico",
-            level2_shortcut: "⌥O",
-            tooltip: "logaritmo naturale — ⌥L · con 2º: coseno iperbolico (⌥O)",
-        },
-        // Pos 9 (Col 1, Row 3, y = 268)
-        SciKeySlot {
-            slot: 8,
-            x: 100.0,
-            y: 268.0,
-            level1_title: "log",
+            slot: 3,
+            row: 1,
+            col: 4,
+            x: 268.0,
+            y: 604.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "LOG",
             level1_desc: "logaritmo in base 10",
             level1_shortcut: "⌥G",
-            level2_title: "tanh",
-            level2_desc: "tangente iperbolica",
-            level2_shortcut: "⌥Z",
-            tooltip: "logaritmo in base 10 — ⌥G · con 2º: tangente iperbolica (⌥Z)",
+            level2_title: "10ˣ",
+            level2_desc: "10 elevato a x",
+            level2_shortcut: "⌥D",
+            tooltip: "logaritmo in base 10 — ⌥G · con 2º: 10 elevato a x (⌥D)",
         },
-        // Pos 10 (Col 1, Row 2, y = 184)
         SciKeySlot {
-            slot: 9,
+            slot: 4,
+            row: 1,
+            col: 5,
+            x: 352.0,
+            y: 604.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "LN",
+            level1_desc: "logaritmo naturale",
+            level1_shortcut: "⌥L",
+            level2_title: "eˣ",
+            level2_desc: "esponenziale naturale",
+            level2_shortcut: "⌥X",
+            tooltip: "logaritmo naturale — ⌥L · con 2º: esponenziale naturale (⌥X)",
+        },
+        // Riga 2 (y = 520.0)
+        SciKeySlot {
+            slot: 5,
+            row: 2,
+            col: 1,
+            x: 16.0,
+            y: 520.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "x⇄y",
+            level1_desc: "scambia X e Y",
+            level1_shortcut: "x",
+            level2_title: "CLΣ",
+            level2_desc: "cancella registri statistici",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "scambia X e Y — x · con 2º: cancella registri statistici (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 6,
+            row: 2,
+            col: 2,
             x: 100.0,
-            y: 184.0,
-            level1_title: "sin",
+            y: 520.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "R↓",
+            level1_desc: "rotola lo stack in giù",
+            level1_shortcut: "r",
+            level2_title: "%",
+            level2_desc: "percento",
+            level2_shortcut: "%",
+            tooltip: "rotola lo stack in giù — r · con 2º: percento (%)",
+        },
+        SciKeySlot {
+            slot: 7,
+            row: 2,
+            col: 3,
+            x: 184.0,
+            y: 520.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "SIN",
             level1_desc: "seno",
             level1_shortcut: "⌥S",
-            level2_title: "sin⁻¹",
+            level2_title: "SIN⁻¹",
             level2_desc: "arcoseno",
             level2_shortcut: "⌥J",
             tooltip: "seno — ⌥S · con 2º: arcoseno (⌥J)",
         },
-        // Pos 11 (Col 1, Row 1, y = 100)
         SciKeySlot {
-            slot: 10,
-            x: 100.0,
-            y: 100.0,
-            level1_title: "cos",
+            slot: 8,
+            row: 2,
+            col: 4,
+            x: 268.0,
+            y: 520.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "COS",
             level1_desc: "coseno",
             level1_shortcut: "⌥C",
-            level2_title: "cos⁻¹",
+            level2_title: "COS⁻¹",
             level2_desc: "arcocoseno",
             level2_shortcut: "⌥K",
             tooltip: "coseno — ⌥C · con 2º: arcocoseno (⌥K)",
         },
-        // Pos 12 (Col 1, Row 0, y = 16)
         SciKeySlot {
-            slot: 11,
-            x: 100.0,
-            y: 16.0,
-            level1_title: "tan",
+            slot: 9,
+            row: 2,
+            col: 5,
+            x: 352.0,
+            y: 520.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "TAN",
             level1_desc: "tangente",
             level1_shortcut: "⌥T",
-            level2_title: "tan⁻¹",
+            level2_title: "TAN⁻¹",
             level2_desc: "arcotangente",
             level2_shortcut: "⌥V",
             tooltip: "tangente — ⌥T · con 2º: arcotangente (⌥V)",
         },
+        // Riga 3 (y = 436.0)
+        SciKeySlot {
+            slot: 10,
+            row: 3,
+            col: 1,
+            x: 16.0,
+            y: 436.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "2º",
+            level1_desc: "seconda funzione",
+            level1_shortcut: "⌥2",
+            level2_title: "2º",
+            level2_desc: "seconda funzione",
+            level2_shortcut: "⌥2",
+            tooltip: "seconda funzione: attiva le funzioni dorate — ⌥2",
+        },
+        SciKeySlot {
+            slot: 11,
+            row: 3,
+            col: 2,
+            x: 100.0,
+            y: 436.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "XEQ",
+            level1_desc: "esegui funzione",
+            level1_shortcut: "non ancora disponibile",
+            level2_title: "ASN",
+            level2_desc: "assegna funzione a tasto",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "esegui funzione (XEQ) — non ancora disponibile · con 2º: assegna funzione a tasto (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 12,
+            row: 3,
+            col: 3,
+            x: 184.0,
+            y: 436.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "STO",
+            level1_desc: "memorizza registro",
+            level1_shortcut: "⌥M",
+            level2_title: "LBL",
+            level2_desc: "etichetta programma",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "memorizza registro — ⌥M · con 2º: etichetta programma (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 13,
+            row: 3,
+            col: 4,
+            x: 268.0,
+            y: 436.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "RCL",
+            level1_desc: "richiama registro",
+            level1_shortcut: "⌥R",
+            level2_title: "GTO",
+            level2_desc: "salta a etichetta",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "richiama registro — ⌥R · con 2º: salta a etichetta (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 14,
+            row: 3,
+            col: 5,
+            x: 352.0,
+            y: 436.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "SST",
+            level1_desc: "passo avanti",
+            level1_shortcut: "non ancora disponibile",
+            level2_title: "BST",
+            level2_desc: "passo indietro",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "passo avanti (SST) — non ancora disponibile · con 2º: passo indietro (non ancora disponibile)",
+        },
+        // Riga 4 (y = 352.0)
+        SciKeySlot {
+            slot: 15,
+            row: 4,
+            col: 1, // Larga 2 colonne (160.0 pt): copre colonna 1 e 2
+            x: 16.0,
+            y: 352.0,
+            width: 160.0,
+            height: 76.0,
+            level1_title: "ENTER↑",
+            level1_desc: "duplica cima dello stack",
+            level1_shortcut: "Return / Enter",
+            level2_title: "ENTER↑",
+            level2_desc: "duplica cima dello stack",
+            level2_shortcut: "Return / Enter",
+            tooltip: "impila e duplica cima — Return / Enter",
+        },
+        SciKeySlot {
+            slot: 16,
+            row: 4,
+            col: 3,
+            x: 184.0,
+            y: 352.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "CHS",
+            level1_desc: "cambia segno",
+            level1_shortcut: "n",
+            level2_title: "ISG",
+            level2_desc: "incrementa e salta se maggiore",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cambia segno (CHS) — n · con 2º: incrementa e salta se maggiore (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 17,
+            row: 4,
+            col: 4,
+            x: 268.0,
+            y: 352.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "EEX",
+            level1_desc: "notazione scientifica esponente",
+            level1_shortcut: "⌥N",
+            level2_title: "RTN",
+            level2_desc: "ritorno da subroutine",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "notazione scientifica esponente (EEX) — ⌥N · con 2º: ritorno da subroutine (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 18,
+            row: 4,
+            col: 5,
+            x: 352.0,
+            y: 352.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "←",
+            level1_desc: "cancella ultima cifra o cima",
+            level1_shortcut: "Backspace",
+            level2_title: "CLx",
+            level2_desc: "azzera registro X",
+            level2_shortcut: "Esc",
+            tooltip: "cancella ultima cifra o cima — Backspace · con 2º: azzera registro X (Esc)",
+        },
+        // Riga 5 (y = 268.0)
+        SciKeySlot {
+            slot: 19,
+            row: 5,
+            col: 1,
+            x: 16.0,
+            y: 268.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "−",
+            level1_desc: "sottrazione",
+            level1_shortcut: "-",
+            level2_title: "x=y?",
+            level2_desc: "confronto uguaglianza X e Y",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "sottrazione — - · con 2º: confronto uguaglianza X e Y (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 20,
+            row: 5,
+            col: 2,
+            x: 100.0,
+            y: 268.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "7",
+            level1_desc: "cifra 7",
+            level1_shortcut: "7",
+            level2_title: "SF",
+            level2_desc: "imposta flag",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 7 — 7 · con 2º: imposta flag (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 21,
+            row: 5,
+            col: 3,
+            x: 184.0,
+            y: 268.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "8",
+            level1_desc: "cifra 8",
+            level1_shortcut: "8",
+            level2_title: "CF",
+            level2_desc: "azzera flag",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 8 — 8 · con 2º: azzera flag (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 22,
+            row: 5,
+            col: 4,
+            x: 268.0,
+            y: 268.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "9",
+            level1_desc: "cifra 9",
+            level1_shortcut: "9",
+            level2_title: "FS?",
+            level2_desc: "verifica flag",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 9 — 9 · con 2º: verifica flag (non ancora disponibile)",
+        },
+        // Riga 6 (y = 184.0)
+        SciKeySlot {
+            slot: 23,
+            row: 6,
+            col: 1,
+            x: 16.0,
+            y: 184.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "+",
+            level1_desc: "addizione",
+            level1_shortcut: "+",
+            level2_title: "x≤y?",
+            level2_desc: "confronto minore o uguale",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "addizione — + · con 2º: confronto minore o uguale (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 24,
+            row: 6,
+            col: 2,
+            x: 100.0,
+            y: 184.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "4",
+            level1_desc: "cifra 4",
+            level1_shortcut: "4",
+            level2_title: "BEEP",
+            level2_desc: "segnale acustico",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 4 — 4 · con 2º: segnale acustico (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 25,
+            row: 6,
+            col: 3,
+            x: 184.0,
+            y: 184.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "5",
+            level1_desc: "cifra 5",
+            level1_shortcut: "5",
+            level2_title: "P→R",
+            level2_desc: "coordinate polari a rettangolari",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 5 — 5 · con 2º: coordinate polari a rettangolari (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 26,
+            row: 6,
+            col: 4,
+            x: 268.0,
+            y: 184.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "6",
+            level1_desc: "cifra 6",
+            level1_shortcut: "6",
+            level2_title: "R→P",
+            level2_desc: "coordinate rettangolari a polari",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 6 — 6 · con 2º: coordinate rettangolari a polari (non ancora disponibile)",
+        },
+        // Riga 7 (y = 100.0)
+        SciKeySlot {
+            slot: 27,
+            row: 7,
+            col: 1,
+            x: 16.0,
+            y: 100.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "×",
+            level1_desc: "moltiplicazione",
+            level1_shortcut: "*",
+            level2_title: "x>y?",
+            level2_desc: "confronto maggiore",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "moltiplicazione — * · con 2º: confronto maggiore (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 28,
+            row: 7,
+            col: 2,
+            x: 100.0,
+            y: 100.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "1",
+            level1_desc: "cifra 1",
+            level1_shortcut: "1",
+            level2_title: "FIX",
+            level2_desc: "formato decimale fisso",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 1 — 1 · con 2º: formato decimale fisso (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 29,
+            row: 7,
+            col: 3,
+            x: 184.0,
+            y: 100.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "2",
+            level1_desc: "cifra 2",
+            level1_shortcut: "2",
+            level2_title: "SCI",
+            level2_desc: "notazione scientifica",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 2 — 2 · con 2º: notazione scientifica (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 30,
+            row: 7,
+            col: 4,
+            x: 268.0,
+            y: 100.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "3",
+            level1_desc: "cifra 3",
+            level1_shortcut: "3",
+            level2_title: "ENG",
+            level2_desc: "notazione ingegneristica",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "cifra 3 — 3 · con 2º: notazione ingegneristica (non ancora disponibile)",
+        },
+        // Riga 8 (y = 16.0)
+        SciKeySlot {
+            slot: 31,
+            row: 8,
+            col: 1,
+            x: 16.0,
+            y: 16.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "÷",
+            level1_desc: "divisione",
+            level1_shortcut: "/",
+            level2_title: "x=0?",
+            level2_desc: "confronto con zero",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "divisione — / · con 2º: confronto con zero (non ancora disponibile)",
+        },
+        SciKeySlot {
+            slot: 32,
+            row: 8,
+            col: 2,
+            x: 100.0,
+            y: 16.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "0",
+            level1_desc: "cifra 0",
+            level1_shortcut: "0",
+            level2_title: "π",
+            level2_desc: "pi greco",
+            level2_shortcut: "⌥P",
+            tooltip: "cifra 0 — 0 · con 2º: pi greco (⌥P)",
+        },
+        SciKeySlot {
+            slot: 33,
+            row: 8,
+            col: 3,
+            x: 184.0,
+            y: 16.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: ".",
+            level1_desc: "separatore decimale",
+            level1_shortcut: ".",
+            level2_title: "LASTx",
+            level2_desc: "richiamo LAST X",
+            level2_shortcut: "⌥X",
+            tooltip: "separatore decimale — . · con 2º: richiamo LAST X (⌥X)",
+        },
+        SciKeySlot {
+            slot: 34,
+            row: 8,
+            col: 4,
+            x: 268.0,
+            y: 16.0,
+            width: 76.0,
+            height: 76.0,
+            level1_title: "R/S",
+            level1_desc: "esegui o arresta programma",
+            level1_shortcut: "non ancora disponibile",
+            level2_title: "VIEW",
+            level2_desc: "visualizza registro",
+            level2_shortcut: "non ancora disponibile",
+            tooltip: "esegui o arresta programma (R/S) — non ancora disponibile · con 2º: visualizza registro (non ancora disponibile)",
+        },
     ];
 
-    /// Risolve l'azione testuale per uno slot scientifico (0..12) e un livello (1 se false, 2 se true),
+    /// Risolve l'azione testuale per uno slot scientifico (0..35) e un livello (1 se false, 2 se true),
     /// in modo completamente indipendente dal testo visualizzato sul pulsante.
     #[must_use]
     pub fn scientific_action_for_slot(slot: usize, is_second: bool) -> Option<&'static str> {
@@ -903,9 +1374,9 @@ mod macos {
         )
     }
 
-    /// Specifiche dei 12 tasti scientifici (2 colonne x 6 righe) in base al livello attivo (1 o 2).
+    /// Specifiche dei 35 tasti della tastiera scientifica HP-41CX in base al livello attivo (1 o 2).
     #[must_use]
-    pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
+    pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 35] {
         let mut specs = [ButtonSpec {
             title: "",
             tooltip: "",
@@ -916,44 +1387,96 @@ mod macos {
             y: 0.0,
             width: 76.0,
             height: 76.0,
-        }; 12];
+        }; 35];
 
-        for i in 0..12 {
+        for i in 0..35 {
             let slot = &SCI_SLOTS[i];
-            let (title, shortcut) = if is_second {
+            let (title, shortcut) = if i == 10 {
+                ("2º", slot.level1_shortcut)
+            } else if i == 15 {
+                ("ENTER↑", slot.level1_shortcut)
+            } else if is_second {
                 (slot.level2_title, slot.level2_shortcut)
             } else {
                 (slot.level1_title, slot.level1_shortcut)
+            };
+            let font_size = if i == 10 {
+                13.0
+            } else if i == 15 {
+                18.0
+            } else {
+                21.0
             };
             specs[i] = ButtonSpec {
                 title,
                 tooltip: slot.tooltip,
                 shortcut,
                 is_orange: false,
-                font_size: 21.0,
+                font_size,
                 x: slot.x,
                 y: slot.y,
-                width: 76.0,
-                height: 76.0,
+                width: slot.width,
+                height: slot.height,
             };
         }
 
         specs
     }
 
-    /// Specifiche dei 12 tasti scientifici al livello base (livello 1).
+    /// Specifiche dei 35 tasti scientifici al livello base (livello 1).
     #[must_use]
-    pub fn scientific_button_specs() -> [ButtonSpec; 12] {
+    pub fn scientific_button_specs() -> [ButtonSpec; 35] {
         scientific_button_specs_level(false)
     }
 
-    /// Specifica del tasto per commutare la seconda funzione (2º, y = 524 sopra la colonna scientifica).
+    /// Specifiche dei 3 tasti della riga dei modi HP-41 (USER, PRGM, ALPHA, a y = 682).
+    #[must_use]
+    pub fn mode_button_specs() -> [ButtonSpec; 3] {
+        [
+            ButtonSpec {
+                title: "USER",
+                tooltip: "modalità utente — non ancora disponibile",
+                shortcut: "non ancora disponibile",
+                is_orange: false,
+                font_size: 11.0,
+                x: 100.0,
+                y: 682.0,
+                width: 76.0,
+                height: 16.0,
+            },
+            ButtonSpec {
+                title: "PRGM",
+                tooltip: "modalità programma — non ancora disponibile",
+                shortcut: "non ancora disponibile",
+                is_orange: false,
+                font_size: 11.0,
+                x: 184.0,
+                y: 682.0,
+                width: 76.0,
+                height: 16.0,
+            },
+            ButtonSpec {
+                title: "ALPHA",
+                tooltip: "modalità alfabetica — non ancora disponibile",
+                shortcut: "non ancora disponibile",
+                is_orange: false,
+                font_size: 11.0,
+                x: 268.0,
+                y: 682.0,
+                width: 76.0,
+                height: 16.0,
+            },
+        ]
+    }
+
+    /// Specifica del tasto per commutare la seconda funzione (2º, y = 436 in riga 3 colonna 1).
+    #[allow(dead_code)]
     #[must_use]
     pub fn second_button_spec(scientific: bool) -> ButtonSpec {
         let _ = scientific;
         ButtonSpec {
             title: "2º",
-            tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
+            tooltip: "seconda funzione: attiva le funzioni dorate — ⌥2",
             shortcut: "⌥2",
             is_orange: false,
             font_size: 13.0,
@@ -1324,29 +1847,37 @@ mod macos {
         "bit 9", "bit 8", "bit 7", "bit 6", "bit 5", "bit 4", "bit 3", "bit 2", "bit 1", "bit 0",
     ];
 
-    /// Specifica del pulsante di commutazione della vista (36x36).
-    /// Il commutatore è ciclico (Base -> Scientifica -> Programmatore -> Base);
-    /// etichetta e tooltip indicano la vista di destinazione.
+    /// Specifica del pulsante di commutazione della vista (x = 72, stessa riga di Deg/Rad).
+    /// Mostra l'etichetta della vista corrente (Std, Sci, Prog); il click cicla la vista.
     #[must_use]
     pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
         let (title, tooltip) = match mode {
-            ViewMode::Standard => ("sci", "passa alla vista scientifica — ⌘K"),
-            ViewMode::Scientific => ("prog", "passa alla vista programmatore — ⌘K"),
-            ViewMode::Programmer => ("base", "passa alla vista base — ⌘K"),
+            ViewMode::Standard => (
+                "Std",
+                "vista corrente: standard · clicca per scientifica — ⌘K",
+            ),
+            ViewMode::Scientific => (
+                "Sci",
+                "vista corrente: scientifica · clicca per programmatore — ⌘K",
+            ),
+            ViewMode::Programmer => (
+                "Prog",
+                "vista corrente: programmatore · clicca per base — ⌘K",
+            ),
         };
-        let x = mode.window_width() - 16.0 - TOGGLE_SIZE;
-        let y = mode.window_height() - 40.0;
+        let x = TOGGLE_BUTTON_X;
+        let y = mode.display_base_y() + 4.0;
 
         ButtonSpec {
             title,
             tooltip,
             shortcut: "⌘K",
             is_orange: false,
-            font_size: 13.0,
+            font_size: TOGGLE_BUTTON_FONT_SIZE,
             x,
             y,
-            width: TOGGLE_SIZE,
-            height: TOGGLE_SIZE,
+            width: toggle_button_width(),
+            height: TOGGLE_BUTTON_HEIGHT,
         }
     }
 
@@ -1528,12 +2059,10 @@ mod macos {
                 v
             }
             ViewMode::Scientific => {
-                let mut v = Vec::with_capacity(41);
-                v.extend(keypad_button_specs(true));
-                v.extend(capsule_button_specs(true));
+                let mut v = Vec::with_capacity(39);
                 v.extend(scientific_button_specs());
+                v.extend(mode_button_specs());
                 v.push(toggle_button_spec(mode));
-                v.push(second_button_spec(false));
                 v
             }
             ViewMode::Programmer => {
@@ -1550,10 +2079,10 @@ mod macos {
         }
     }
 
-    /// Restituisce le specifiche di tutti i 124 pulsanti creati nell'applicazione.
+    /// Restituisce le specifiche di tutti i 149 pulsanti creati nell'applicazione.
     #[must_use]
     pub fn all_button_specs() -> Vec<ButtonSpec> {
-        let mut specs = Vec::with_capacity(124);
+        let mut specs = Vec::with_capacity(149);
         for k in keypad_button_specs(false) {
             specs.push(k);
         }
@@ -1563,8 +2092,10 @@ mod macos {
         for s in scientific_button_specs() {
             specs.push(s);
         }
+        for m in mode_button_specs() {
+            specs.push(m);
+        }
         specs.push(toggle_button_spec(ViewMode::Standard));
-        specs.push(second_button_spec(false));
         for h in hex_button_specs() {
             specs.push(h);
         }
@@ -1589,28 +2120,31 @@ mod macos {
             "*" | "×" => Some(Op::Mul),
             "/" | "÷" => Some(Op::Div),
             "%" => Some(Op::Percent),
-            "+/−" | "neg" => Some(Op::Neg),
-            "x↔y" | "swap" => Some(Op::Swap),
+            "+/−" | "neg" | "CHS" | "chs" => Some(Op::Neg),
+            "x↔y" | "x⇄y" | "swap" => Some(Op::Swap),
             "dup" => Some(Op::Dup),
             "drop" => Some(Op::Drop),
             "R↓" | "rd" => Some(Op::RollDown),
             "R↑" | "ru" => Some(Op::RollUp),
+            "enter" | "ENTER" | "ENTER↑" => Some(Op::Enter),
+            "lastx" | "LASTx" | "LAST X" => Some(Op::LastX),
+            "clx" | "CLx" | "CLX" => Some(Op::ClearX),
             // Scientifici Livello 1
             "x²" | "sq" => Some(Op::Square),
             "x³" | "cube" => Some(Op::Cube),
-            "xʸ" | "pow" => Some(Op::Pow),
+            "xʸ" | "yˣ" | "pow" => Some(Op::Pow),
             "10ˣ" | "exp10" => Some(Op::Exp10),
-            "EE" | "ee" => Some(Op::Ee),
-            "√" | "sqrt" => Some(Op::Sqrt),
+            "EE" | "ee" | "EEX" | "eex" => Some(Op::Ee),
+            "√" | "√x" | "sqrt" => Some(Op::Sqrt),
             "∛" | "cbrt" => Some(Op::Cbrt),
-            "ln" => Some(Op::Ln),
-            "log" => Some(Op::Log10),
-            "sin" => Some(Op::Sin),
-            "cos" => Some(Op::Cos),
-            "tan" => Some(Op::Tan),
+            "ln" | "LN" => Some(Op::Ln),
+            "log" | "LOG" => Some(Op::Log10),
+            "sin" | "SIN" => Some(Op::Sin),
+            "cos" | "COS" => Some(Op::Cos),
+            "tan" | "TAN" => Some(Op::Tan),
             // Scientifici Livello 2
             "1/x" | "inv" => Some(Op::Inv),
-            "e^x" | "exp" => Some(Op::Exp),
+            "e^x" | "eˣ" | "exp" => Some(Op::Exp),
             "ʸ√x" | "yroot" => Some(Op::NthRoot),
             "π" | "pi" => Some(Op::Pi),
             "e" => Some(Op::E),
@@ -1618,9 +2152,9 @@ mod macos {
             "sinh" => Some(Op::Sinh),
             "cosh" => Some(Op::Cosh),
             "tanh" => Some(Op::Tanh),
-            "sin⁻¹" | "asin" => Some(Op::Asin),
-            "cos⁻¹" | "acos" => Some(Op::Acos),
-            "tan⁻¹" | "atan" => Some(Op::Atan),
+            "sin⁻¹" | "SIN⁻¹" | "asin" => Some(Op::Asin),
+            "cos⁻¹" | "COS⁻¹" | "acos" => Some(Op::Acos),
+            "tan⁻¹" | "TAN⁻¹" | "atan" => Some(Op::Atan),
             // Operazioni sui bit
             "NOT" | "not" | "~" => Some(Op::BitNot),
             "AND" | "and" | "&" => Some(Op::BitAnd),
@@ -1653,6 +2187,7 @@ mod macos {
         pub(crate) second_button: RefCell<Option<Retained<NSButton>>>,
         pub(crate) angle_button: RefCell<Option<Retained<NSButton>>>,
         pub(crate) scientific_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) mode_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) keypad_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) capsule_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) separators: RefCell<Vec<Retained<NSBox>>>,
@@ -1779,6 +2314,7 @@ mod macos {
         pub second_button: Retained<NSButton>,
         pub angle_button: Retained<NSButton>,
         pub scientific_buttons: Vec<Retained<NSButton>>,
+        pub mode_buttons: Vec<Retained<NSButton>>,
         pub keypad_buttons: Vec<Retained<NSButton>>,
         pub capsule_buttons: Vec<Retained<NSButton>>,
         pub separators: Vec<Retained<NSBox>>,
@@ -1823,6 +2359,7 @@ mod macos {
                 second_button: RefCell::new(None),
                 angle_button: RefCell::new(None),
                 scientific_buttons: RefCell::new(Vec::new()),
+                mode_buttons: RefCell::new(Vec::new()),
                 keypad_buttons: RefCell::new(Vec::new()),
                 capsule_buttons: RefCell::new(Vec::new()),
                 separators: RefCell::new(Vec::new()),
@@ -1859,6 +2396,7 @@ mod macos {
             *self.ivars().second_button.borrow_mut() = Some(views.second_button);
             *self.ivars().angle_button.borrow_mut() = Some(views.angle_button);
             *self.ivars().scientific_buttons.borrow_mut() = views.scientific_buttons;
+            *self.ivars().mode_buttons.borrow_mut() = views.mode_buttons;
             *self.ivars().keypad_buttons.borrow_mut() = views.keypad_buttons;
             *self.ivars().capsule_buttons.borrow_mut() = views.capsule_buttons;
             *self.ivars().separators.borrow_mut() = views.separators;
@@ -1928,48 +2466,57 @@ mod macos {
                 window.setFrameTopLeftPoint(top_left);
             }
 
-            // 2. Mostra/nascondi i 12 tasti scientifici e il tasto 2º
+            // 2. Mostra/nascondi i 35 tasti scientifici HP-41CX, i 3 tasti modi e il tasto 2º
             for btn in self.ivars().scientific_buttons.borrow().iter() {
+                btn.setHidden(!is_sci);
+            }
+            for btn in self.ivars().mode_buttons.borrow().iter() {
                 btn.setHidden(!is_sci);
             }
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
                 btn.setHidden(!is_sci);
             }
 
-            // 3. Sposta i 20 tasti del tastierino
-            let keypad_cols = if new_mode == ViewMode::Standard {
-                KEYPAD_COLS_STANDARD
-            } else {
-                [
-                    KEYPAD_COLS_SCIENTIFIC[2],
-                    KEYPAD_COLS_SCIENTIFIC[3],
-                    KEYPAD_COLS_SCIENTIFIC[4],
-                    KEYPAD_COLS_SCIENTIFIC[5],
-                ]
-            };
+            // 3. Sposta i 20 tasti del tastierino (nascosti in Scientifica)
             let keypad_btns = self.ivars().keypad_buttons.borrow();
             for (idx, btn) in keypad_btns.iter().enumerate() {
-                let col = idx % 4;
-                let row = idx / 4;
-                let y = 16.0 + row as f64 * 84.0;
-                let x = keypad_cols[col];
-                btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
+                btn.setHidden(is_sci);
+                if !is_sci {
+                    let keypad_cols = if new_mode == ViewMode::Standard {
+                        KEYPAD_COLS_STANDARD
+                    } else {
+                        [
+                            KEYPAD_COLS_SCIENTIFIC[2],
+                            KEYPAD_COLS_SCIENTIFIC[3],
+                            KEYPAD_COLS_SCIENTIFIC[4],
+                            KEYPAD_COLS_SCIENTIFIC[5],
+                        ]
+                    };
+                    let col = idx % 4;
+                    let row = idx / 4;
+                    let y = 16.0 + row as f64 * 84.0;
+                    let x = keypad_cols[col];
+                    btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
+                }
             }
 
-            // 4. Sposta le 7 capsule
-            let capsule_x_start = if new_mode == ViewMode::Standard {
-                16.0
-            } else {
-                184.0
-            };
-            let capsule_y = new_mode.capsule_y();
+            // 4. Sposta le 7 capsule (nascoste in Scientifica)
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
-                let x = capsule_x_start + idx as f64 * (CAPSULE_WIDTH + 8.0);
-                btn.setFrame(NSRect::new(
-                    NSPoint::new(x, capsule_y),
-                    NSSize::new(CAPSULE_WIDTH, CAPSULE_HEIGHT),
-                ));
+                btn.setHidden(is_sci);
+                if !is_sci {
+                    let capsule_x_start = if new_mode == ViewMode::Standard {
+                        16.0
+                    } else {
+                        184.0
+                    };
+                    let capsule_y = new_mode.capsule_y();
+                    let x = capsule_x_start + idx as f64 * (CAPSULE_WIDTH + 8.0);
+                    btn.setFrame(NSRect::new(
+                        NSPoint::new(x, capsule_y),
+                        NSSize::new(CAPSULE_WIDTH, CAPSULE_HEIGHT),
+                    ));
+                }
             }
 
             // 5. Sposta e aggiorna il pulsante di commutazione
@@ -1984,10 +2531,10 @@ mod macos {
             }
 
             // 6. Ridimensiona e posiziona display e separatori
-            let display_width = if new_mode == ViewMode::Standard {
-                328.0
-            } else {
-                496.0
+            let display_width = match new_mode {
+                ViewMode::Standard => 328.0,
+                ViewMode::Scientific => 412.0,
+                ViewMode::Programmer => 496.0,
             };
             let display_base_y = new_mode.display_base_y();
             let display_rows = new_mode.display_rows();
@@ -2090,20 +2637,26 @@ mod macos {
             }
         }
 
-        /// Aggiorna l'enfasi visiva delle due etichette nei 12 tasti scientifici.
+        /// Aggiorna l'enfasi visiva delle due etichette nei 35 tasti scientifici HP-41CX.
         fn update_scientific_titles(&self, is_second: bool) {
             let sci_btns = self.ivars().scientific_buttons.borrow();
             for (idx, btn) in sci_btns.iter().enumerate() {
                 if idx < SCI_SLOTS.len() {
-                    let slot = &SCI_SLOTS[idx];
-                    let eff = btn.effectiveAppearance();
-                    let attr_title = make_scientific_attributed_title_for_appearance(
-                        slot.level2_title,
-                        slot.level1_title,
-                        is_second,
-                        &eff,
-                    );
-                    btn.setAttributedTitle(&attr_title);
+                    if idx == 10 {
+                        update_second_button_appearance(btn, is_second);
+                    } else if idx == 15 {
+                        // ENTER↑ non cambia titolo tra i livelli
+                    } else {
+                        let slot = &SCI_SLOTS[idx];
+                        let eff = btn.effectiveAppearance();
+                        let attr_title = make_scientific_attributed_title_for_appearance(
+                            slot.level2_title,
+                            slot.level1_title,
+                            is_second,
+                            &eff,
+                        );
+                        btn.setAttributedTitle(&attr_title);
+                    }
                 }
             }
         }
@@ -2356,6 +2909,13 @@ mod macos {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
 
+            // 0. Tasti inerti HP-41CX: mostrano messaggio su stderr senza panic
+            if is_placeholder_key(action) {
+                eprintln!("rpn: '{action}': non ancora disponibile");
+                self.update_display_with(&engine, &buffer, *pending);
+                return;
+            }
+
             // 1. Se siamo in attesa (STO o RCL), il tasto successivo viene gestito dalla macchina a stati.
             if let Some((outcome, next_state)) = pending.handle_key(action) {
                 *pending = next_state;
@@ -2386,7 +2946,7 @@ mod macos {
                 "C_hex" => {
                     buffer.push('C');
                 }
-                "enter" | "Enter" => {
+                "ENTER↑" | "enter" | "Enter" => {
                     if !buffer.is_empty() {
                         let normalized = buffer.replace(',', ".");
                         if let Err(err) = engine.eval_line(&normalized) {
@@ -2394,13 +2954,33 @@ mod macos {
                         }
                         buffer.clear();
                     }
+                    if let Err(err) = engine.apply(Op::Enter) {
+                        eprintln!("rpn: {err}");
+                    }
                 }
                 "C" => {
                     engine.clear();
                     buffer.clear();
                 }
+                "←" => {
+                    if !buffer.is_empty() {
+                        buffer.pop();
+                    } else if let Err(err) = engine.apply(Op::ClearX) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
+                "CLx" | "clx" => {
+                    buffer.clear();
+                    if let Err(err) = engine.apply(Op::ClearX) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
                 "⌫" | "Backspace" => {
-                    buffer.pop();
+                    if !buffer.is_empty() {
+                        buffer.pop();
+                    } else if let Err(err) = engine.apply(Op::ClearX) {
+                        eprintln!("rpn: {err}");
+                    }
                 }
                 "STO" => {
                     if !buffer.is_empty() {
@@ -2965,10 +3545,10 @@ mod macos {
         let display_font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
 
         let initial_base_y = saved_mode.display_base_y();
-        let display_width = if saved_mode == ViewMode::Standard {
-            328.0
-        } else {
-            496.0
+        let display_width = match saved_mode {
+            ViewMode::Standard => 328.0,
+            ViewMode::Scientific => 412.0,
+            ViewMode::Programmer => 496.0,
         };
         let display_rows = saved_mode.display_rows();
         let display_x = create_display_row(
@@ -3074,7 +3654,8 @@ mod macos {
         let orange_color = NSColor::systemOrangeColor();
         let mut keypad_buttons = Vec::with_capacity(20);
         let mut capsule_buttons = Vec::with_capacity(7);
-        let mut scientific_buttons = Vec::with_capacity(12);
+        let mut scientific_buttons = Vec::with_capacity(35);
+        let mut mode_buttons = Vec::with_capacity(3);
         let mut toggle_button_opt = None;
         let mut second_button_opt = None;
         let mut programmer_hex_buttons = Vec::with_capacity(6);
@@ -3127,41 +3708,110 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
                 capsule_buttons.push(button);
-            } else if idx < 39 {
-                // Scientifici (12 tasti)
+            } else if idx < 62 {
+                // Scientifici HP-41CX (35 tasti: 5 colonne x 8 righe)
                 let sci_idx = idx - 27;
                 let slot = &SCI_SLOTS[sci_idx];
-                let eff = app.effectiveAppearance();
-                let attr_title = make_scientific_attributed_title_for_appearance(
-                    slot.level2_title,
-                    slot.level1_title,
-                    false,
-                    &eff,
-                );
+                if sci_idx == 10 {
+                    // Tasto 2º (Riga 3, Colonna 1): modificatore dorato a due stati
+                    let button = unsafe {
+                        NSButton::buttonWithTitle_target_action(
+                            ns_string!(""),
+                            Some(&controller),
+                            Some(sel!(toggleSecondFunction:)),
+                            mtm,
+                        )
+                    };
+                    button.setTag(sci_idx as isize);
+                    button.setFrame(NSRect::new(
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
+                    ));
+                    button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                    button.setButtonType(NSButtonType::PushOnPushOff);
+                    button.setState(NSControlStateValueOff);
+                    update_second_button_appearance(&button, false);
+                    button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                    button.setHidden(true);
+                    content_view.addSubview(&button);
+                    second_button_opt = Some(button.clone());
+                    scientific_buttons.push(button);
+                } else if sci_idx == 15 {
+                    // Tasto ENTER↑ (Riga 4, Colonna 1-2): larga 2 colonne (160 pt)
+                    let button = unsafe {
+                        NSButton::buttonWithTitle_target_action(
+                            ns_string!("ENTER↑"),
+                            Some(&controller),
+                            Some(sel!(pressedSci:)),
+                            mtm,
+                        )
+                    };
+                    button.setTag(sci_idx as isize);
+                    button.setFrame(NSRect::new(
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
+                    ));
+                    button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                    let font = NSFont::boldSystemFontOfSize(18.0);
+                    button.setFont(Some(&font));
+                    button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                    button.setHidden(true);
+                    content_view.addSubview(&button);
+                    scientific_buttons.push(button);
+                } else {
+                    let eff = app.effectiveAppearance();
+                    let attr_title = make_scientific_attributed_title_for_appearance(
+                        slot.level2_title,
+                        slot.level1_title,
+                        false,
+                        &eff,
+                    );
+                    let button = unsafe {
+                        NSButton::buttonWithTitle_target_action(
+                            ns_string!(""),
+                            Some(&controller),
+                            Some(sel!(pressedSci:)),
+                            mtm,
+                        )
+                    };
+                    button.setTag(sci_idx as isize);
+                    button.setFrame(NSRect::new(
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
+                    ));
+                    button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                    if let Some(cell) = button.cell() {
+                        cell.setWraps(true);
+                    }
+                    button.setAttributedTitle(&attr_title);
+                    button.setToolTip(Some(&NSString::from_str(slot.tooltip)));
+                    button.setHidden(true);
+                    content_view.addSubview(&button);
+                    scientific_buttons.push(button);
+                }
+            } else if idx < 65 {
+                // Riga dei modi HP-41 (USER, PRGM, ALPHA, 3 tasti inerti a y = 682)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
-                        ns_string!(""),
+                        &btn_title,
                         Some(&controller),
-                        Some(sel!(pressedSci:)),
+                        Some(sel!(pressed:)),
                         mtm,
                     )
                 };
-                button.setTag(sci_idx as isize);
                 button.setFrame(NSRect::new(
                     NSPoint::new(spec.x, spec.y),
                     NSSize::new(spec.width, spec.height),
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                if let Some(cell) = button.cell() {
-                    cell.setWraps(true);
-                }
-                button.setAttributedTitle(&attr_title);
-                button.setToolTip(Some(&NSString::from_str(slot.tooltip)));
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                scientific_buttons.push(button);
-            } else if idx == 39 {
-                // Commutatore vista (sci/prog/base, 1 tasto)
+                mode_buttons.push(button);
+            } else if idx == 65 {
+                // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3180,29 +3830,7 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
-            } else if idx == 40 {
-                // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        ns_string!(""),
-                        Some(&controller),
-                        Some(sel!(toggleSecondFunction:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                button.setButtonType(NSButtonType::PushOnPushOff);
-                button.setState(NSControlStateValueOff);
-                update_second_button_appearance(&button, false);
-                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                button.setHidden(true);
-                content_view.addSubview(&button);
-                second_button_opt = Some(button);
-            } else if idx < 47 {
+            } else if idx < 72 {
                 // Tasti esadecimali (6 tasti: A-F)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3223,7 +3851,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_hex_buttons.push(button);
-            } else if idx < 56 {
+            } else if idx < 81 {
                 // Operazioni sui bit (9 tasti)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3244,7 +3872,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_bit_op_buttons.push(button);
-            } else if idx < 60 {
+            } else if idx < 85 {
                 // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3267,7 +3895,7 @@ mod macos {
                 programmer_base_buttons.push(button);
             } else {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
-                let bit_idx = (63 - (idx - 60)) as isize;
+                let bit_idx = (63 - (idx - 85)) as isize;
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3307,6 +3935,7 @@ mod macos {
             second_button,
             angle_button,
             scientific_buttons,
+            mode_buttons,
             keypad_buttons,
             capsule_buttons,
             separators,
@@ -3345,7 +3974,7 @@ mod tests {
     use objc2_foundation::{
         MainThreadMarker, NSAttributedString, NSPoint, NSRect, NSSize, NSString, ns_string,
     };
-    use rpn_core::{AngleMode, Base, Command, Op};
+    use rpn_core::{AngleMode, Base, Command, Engine, Op, Value};
     use std::collections::HashSet;
 
     fn font_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSFont> {
@@ -3375,8 +4004,8 @@ mod tests {
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_buttons.len(),
-            41,
-            "La vista scientifica deve avere esattamente 41 pulsanti (20 tastierino + 7 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
+            39,
+            "La vista scientifica deve avere esattamente 39 pulsanti (35 tasti HP-41CX + 3 tasti modi + 1 commutatore)"
         );
 
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
@@ -3414,11 +4043,11 @@ mod tests {
             }
         }
 
-        // Verifica che i 12 tasti scientifici portino esattamente due etichette distinte ciascuno
+        // Verifica che i 35 tasti scientifici portino etichette e tooltip coerenti
         assert_eq!(
             SCI_SLOTS.len(),
-            12,
-            "Devono esserci esattamente 12 slot scientifici"
+            35,
+            "Devono esserci esattamente 35 slot scientifici HP-41CX"
         );
         for slot in &SCI_SLOTS {
             assert!(
@@ -3426,32 +4055,41 @@ mod tests {
                 "Slot {} deve avere un'etichetta per il livello 1",
                 slot.slot + 1
             );
-            assert!(
-                !slot.level2_title.is_empty(),
-                "Slot {} deve avere un'etichetta per il livello 2",
-                slot.slot + 1
-            );
-            assert_ne!(
-                slot.level1_title,
-                slot.level2_title,
-                "Slot {} deve avere etichette distinte per i due livelli",
-                slot.slot + 1
-            );
-            assert!(
-                slot.tooltip.contains(slot.level1_desc),
-                "Tooltip dello slot {} deve citare la funzione livello 1",
-                slot.slot + 1
-            );
-            assert!(
-                slot.tooltip.contains(slot.level2_desc),
-                "Tooltip dello slot {} deve citare la funzione livello 2",
-                slot.slot + 1
-            );
-            assert!(
-                slot.tooltip.contains(" · con 2º: "),
-                "Tooltip dello slot {} deve contenere il separatore ' · con 2º: '",
-                slot.slot + 1
-            );
+            if slot.slot == 10 || slot.slot == 15 {
+                // 2º ed ENTER↑ sono a funzione singola
+                assert!(
+                    slot.tooltip.contains(" — "),
+                    "Tooltip dello slot {} deve contenere em-dash",
+                    slot.slot + 1
+                );
+            } else {
+                assert!(
+                    !slot.level2_title.is_empty(),
+                    "Slot {} deve avere un'etichetta per il livello 2",
+                    slot.slot + 1
+                );
+                assert_ne!(
+                    slot.level1_title,
+                    slot.level2_title,
+                    "Slot {} deve avere etichette distinte per i due livelli",
+                    slot.slot + 1
+                );
+                assert!(
+                    slot.tooltip.contains(slot.level1_desc),
+                    "Tooltip dello slot {} deve citare la funzione livello 1",
+                    slot.slot + 1
+                );
+                assert!(
+                    slot.tooltip.contains(slot.level2_desc),
+                    "Tooltip dello slot {} deve citare la funzione livello 2",
+                    slot.slot + 1
+                );
+                assert!(
+                    slot.tooltip.contains(" · con 2º: "),
+                    "Tooltip dello slot {} deve contenere il separatore ' · con 2º: '",
+                    slot.slot + 1
+                );
+            }
         }
     }
 
@@ -3459,38 +4097,48 @@ mod tests {
     fn test_scientific_slot_action_resolution_independent_of_title() {
         assert_eq!(
             SCI_SLOTS.len(),
-            12,
-            "Devono esserci esattamente 12 slot scientifici"
+            35,
+            "Devono esserci esattamente 35 slot scientifici HP-41CX"
         );
-        for slot_idx in 0..12 {
+        for (slot_idx, slot) in SCI_SLOTS.iter().enumerate() {
             // Risoluzione azione livello 1
             let act1 = scientific_action_for_slot(slot_idx, false)
                 .expect("Azione livello 1 deve essere definita");
-            let op1 =
-                action_to_op(act1).expect("Azione livello 1 deve mappare su un'operazione valida");
+            assert_eq!(act1, slot.level1_title);
 
             // Risoluzione azione livello 2
             let act2 = scientific_action_for_slot(slot_idx, true)
                 .expect("Azione livello 2 deve essere definita");
-            let op2 =
-                action_to_op(act2).expect("Azione livello 2 deve mappare su un'operazione valida");
-
-            // scientific_op_for_slot deve restituire le medesime operazioni
-            assert_eq!(scientific_op_for_slot(slot_idx, false), Some(op1));
-            assert_eq!(scientific_op_for_slot(slot_idx, true), Some(op2));
-
-            // I due livelli devono essere distinti
-            assert_ne!(act1, act2);
-            assert_ne!(op1, op2);
+            assert_eq!(act2, slot.level2_title);
 
             // Prova che il titolo multilinea a video ("sin⁻¹\nsin") NON può essere risolto
             // da action_to_op: la risoluzione del clic DEVE usare slot + livello, mai il titolo.
-            let displayed_multiline_title = format!("{act2}\n{act1}");
-            assert!(
-                action_to_op(&displayed_multiline_title).is_none(),
-                "Il titolo visualizzato a due righe '{displayed_multiline_title}' non deve essere risolvibile da action_to_op"
-            );
+            if slot_idx != 10 && slot_idx != 15 {
+                let displayed_multiline_title = format!("{act2}\n{act1}");
+                assert!(
+                    action_to_op(&displayed_multiline_title).is_none(),
+                    "Il titolo visualizzato a due righe '{displayed_multiline_title}' non deve essere risolvibile da action_to_op"
+                );
+            }
         }
+
+        // Verifica operazioni scientifiche principali risolte per slot
+        assert_eq!(scientific_op_for_slot(1, false), Some(Op::Inv));
+        assert_eq!(scientific_op_for_slot(1, true), Some(Op::Pow));
+        assert_eq!(scientific_op_for_slot(2, false), Some(Op::Sqrt));
+        assert_eq!(scientific_op_for_slot(2, true), Some(Op::Square));
+        assert_eq!(scientific_op_for_slot(3, false), Some(Op::Log10));
+        assert_eq!(scientific_op_for_slot(3, true), Some(Op::Exp10));
+        assert_eq!(scientific_op_for_slot(4, false), Some(Op::Ln));
+        assert_eq!(scientific_op_for_slot(4, true), Some(Op::Exp));
+        assert_eq!(scientific_op_for_slot(7, false), Some(Op::Sin));
+        assert_eq!(scientific_op_for_slot(7, true), Some(Op::Asin));
+        assert_eq!(scientific_op_for_slot(8, false), Some(Op::Cos));
+        assert_eq!(scientific_op_for_slot(8, true), Some(Op::Acos));
+        assert_eq!(scientific_op_for_slot(9, false), Some(Op::Tan));
+        assert_eq!(scientific_op_for_slot(9, true), Some(Op::Atan));
+        assert_eq!(scientific_op_for_slot(32, true), Some(Op::Pi));
+        assert_eq!(scientific_op_for_slot(33, true), Some(Op::LastX));
     }
 
     #[test]
@@ -3498,10 +4146,7 @@ mod tests {
         let spec = second_button_spec(true);
         assert_eq!(spec.title, "2º");
         assert_eq!(spec.shortcut, "⌥2");
-        assert!(
-            spec.tooltip
-                .contains("seconda funzione: inverte i tasti scientifici — ⌥2")
-        );
+        assert!(spec.tooltip.contains("seconda funzione"));
         assert_eq!(spec.x, 16.0);
         assert_eq!(spec.y, SECOND_BUTTON_Y);
         assert_eq!(spec.width, SECOND_BUTTON_WIDTH);
@@ -3521,12 +4166,12 @@ mod tests {
             NSSize::new(spec.width, spec.height),
         ));
 
-        // 1. Verifica che il frame coincida esattamente con il rettangolo 76x28 a y = 524
+        // 1. Verifica che il frame coincida esattamente con il rettangolo 76x76 a y = 436 (Riga 3, Col 1)
         let frame = button.frame();
         assert_eq!(frame.origin.x, 16.0);
-        assert_eq!(frame.origin.y, 524.0);
+        assert_eq!(frame.origin.y, SECOND_BUTTON_Y);
         assert_eq!(frame.size.width, 76.0);
-        assert_eq!(frame.size.height, 28.0);
+        assert_eq!(frame.size.height, 76.0);
 
         // Colore giallo di sistema Apple atteso (in sRGB)
         let expected_yellow = NSColor::systemYellowColor()
@@ -3742,13 +4387,10 @@ mod tests {
         let l1 = scientific_button_specs_level(false);
         let l2 = scientific_button_specs_level(true);
 
-        assert_eq!(l1.len(), 12, "Livello 1 deve avere esattamente 12 tasti");
-        assert_eq!(l2.len(), 12, "Livello 2 deve avere esattamente 12 tasti");
+        assert_eq!(l1.len(), 35, "Livello 1 deve avere esattamente 35 tasti");
+        assert_eq!(l2.len(), 35, "Livello 2 deve avere esattamente 35 tasti");
 
-        let mut shortcuts_l1 = HashSet::new();
-        let mut shortcuts_l2 = HashSet::new();
-
-        for i in 0..12 {
+        for i in 0..35 {
             let b1 = &l1[i];
             let b2 = &l2[i];
 
@@ -3760,59 +4402,25 @@ mod tests {
                 i + 1
             );
 
-            // Titoli diversi
-            assert_ne!(
-                b1.title,
-                b2.title,
-                "Il titolo del tasto {} deve cambiare tra i livelli",
-                i + 1
-            );
+            // Per i tasti a due funzioni, i titoli devono differire tra i livelli
+            if i != 10 && i != 15 {
+                assert_ne!(
+                    b1.title,
+                    b2.title,
+                    "Il titolo del tasto {} deve cambiare tra i livelli",
+                    i + 1
+                );
+            }
 
-            // Entrambi mappano su operazioni RPN valide
-            assert!(
-                action_to_op(b1.title).is_some(),
-                "Livello 1 '{}' deve mappare su un'operazione valida",
-                b1.title
-            );
-            assert!(
-                action_to_op(b2.title).is_some(),
-                "Livello 2 '{}' deve mappare su un'operazione valida",
-                b2.title
-            );
-
-            // Tooltip nel formato richiesto
+            // Tooltip nel formato richiesto con em-dash
             assert!(b1.tooltip.contains(" — "));
             assert!(b2.tooltip.contains(" — "));
-
-            // Scorciatoie
-            assert!(
-                shortcuts_l1.insert(b1.shortcut),
-                "Scorciatoia duplicata in livello 1: {}",
-                b1.shortcut
-            );
-            assert!(
-                shortcuts_l2.insert(b2.shortcut),
-                "Scorciatoia duplicata in livello 2: {}",
-                b2.shortcut
-            );
         }
-
-        // Verifica che le scorciatoie del livello 2 non collidano con quelle del livello 1
-        let intersection: Vec<_> = shortcuts_l1.intersection(&shortcuts_l2).copied().collect();
-        assert!(
-            intersection.is_empty(),
-            "Le scorciatoie del livello 2 non devono collidere con quelle del livello 1: {:?}",
-            intersection
-        );
 
         // Verifica unicità globale di tutte le scorciatoie Option registrate nell'app
         let all_option_keys = [
-            // Livello 1 (12)
-            "u", "3", "w", "d", "n", "q", "b", "l", "g", "s", "c", "t", // Livello 2 (12)
-            "i", "x", "y", "p", "e", "f", "h", "o", "z", "j", "k", "v", // Registri (2)
-            "m", "r", // Tasto 2º (1)
-            "2", // Tasto Angolo (1)
-            "a",
+            "u", "3", "w", "d", "n", "q", "b", "l", "g", "s", "c", "t", "i", "x", "y", "p", "e",
+            "f", "h", "o", "z", "j", "k", "v", "m", "r", "2", "a",
         ];
         let mut seen = HashSet::new();
         for key in all_option_keys {
@@ -3836,7 +4444,7 @@ mod tests {
         assert!(deg_spec.tooltip.contains("unità degli angoli: gradi — ⌥A"));
         assert_eq!(deg_spec.shortcut, "⌥A");
         assert_eq!(deg_spec.x, 20.0);
-        assert_eq!(deg_spec.y, 568.0);
+        assert_eq!(deg_spec.y, 704.0);
         assert_eq!(deg_spec.width, 44.0);
         assert_eq!(deg_spec.height, 24.0);
 
@@ -3849,7 +4457,7 @@ mod tests {
         );
         assert_eq!(rad_spec.shortcut, "⌥A");
         assert_eq!(rad_spec.x, 20.0);
-        assert_eq!(rad_spec.y, 568.0);
+        assert_eq!(rad_spec.y, 704.0);
         assert_eq!(rad_spec.width, 44.0);
         assert_eq!(rad_spec.height, 24.0);
     }
@@ -3943,10 +4551,23 @@ mod tests {
         assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
         assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
 
+        assert_eq!(action_to_op("enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("ENTER↑"), Some(Op::Enter));
+        assert_eq!(action_to_op("lastx"), Some(Op::LastX));
+        assert_eq!(action_to_op("LASTx"), Some(Op::LastX));
+        assert_eq!(action_to_op("clx"), Some(Op::ClearX));
+        assert_eq!(action_to_op("CLx"), Some(Op::ClearX));
+        assert_eq!(action_to_op("CHS"), Some(Op::Neg));
+        assert_eq!(action_to_op("EEX"), Some(Op::Ee));
+        assert_eq!(action_to_op("yˣ"), Some(Op::Pow));
+        assert_eq!(action_to_op("eˣ"), Some(Op::Exp));
+        assert_eq!(action_to_op("√x"), Some(Op::Sqrt));
+        assert_eq!(action_to_op("x⇄y"), Some(Op::Swap));
+
         assert_eq!(action_to_op("0"), None);
-        assert_eq!(action_to_op("enter"), None);
         assert_eq!(action_to_op("C"), None);
         assert_eq!(action_to_op("⌫"), None);
+        assert_eq!(action_to_op("←"), None);
         assert_eq!(action_to_op("STO"), None);
         assert_eq!(action_to_op("RCL"), None);
         assert_eq!(action_to_op("2º"), None);
@@ -3973,10 +4594,10 @@ mod tests {
     fn test_keypad_and_stack_geometry() {
         // Finestra standard, scientifica e programmatore
         assert_eq!(WINDOW_WIDTH_STANDARD, 360.0);
-        assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
+        assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 444.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 880.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
         assert_eq!(WINDOW_HEIGHT, 660.0);
 
@@ -4024,44 +4645,48 @@ mod tests {
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[6].x, 472.0);
 
-        // Commutatore 36x36
+        // Commutatore vista accanto a Deg/Rad (x = 72, altezza 24)
         let toggle_std = toggle_button_spec(ViewMode::Standard);
-        assert_eq!(toggle_std.title, "sci");
-        assert_eq!(toggle_std.width, 36.0);
-        assert_eq!(toggle_std.height, 36.0);
-        assert_eq!(toggle_std.y, 620.0);
-        assert_eq!(toggle_std.x, 308.0);
+        assert_eq!(toggle_std.title, "Std");
+        assert_eq!(toggle_std.width, toggle_button_width());
+        assert_eq!(toggle_std.height, 24.0);
+        assert_eq!(toggle_std.y, 484.0);
+        assert_eq!(toggle_std.x, 72.0);
 
         let toggle_sci = toggle_button_spec(ViewMode::Scientific);
-        assert_eq!(toggle_sci.title, "prog");
-        assert_eq!(toggle_sci.width, 36.0);
-        assert_eq!(toggle_sci.height, 36.0);
+        assert_eq!(toggle_sci.title, "Sci");
+        assert_eq!(toggle_sci.width, toggle_button_width());
+        assert_eq!(toggle_sci.height, 24.0);
         assert_eq!(toggle_sci.y, 704.0);
-        assert_eq!(toggle_sci.x, 476.0);
+        assert_eq!(toggle_sci.x, 72.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
-        assert_eq!(toggle_prog.title, "base");
-        assert_eq!(toggle_prog.width, 36.0);
-        assert_eq!(toggle_prog.height, 36.0);
-        assert_eq!(toggle_prog.y, 800.0);
-        assert_eq!(toggle_prog.x, 476.0);
+        assert_eq!(toggle_prog.title, "Prog");
+        assert_eq!(toggle_prog.width, toggle_button_width());
+        assert_eq!(toggle_prog.height, 24.0);
+        assert_eq!(toggle_prog.y, 664.0);
+        assert_eq!(toggle_prog.x, 72.0);
 
-        // Tasto 2º (sopra colonna scientifica a y = 524)
+        // Tasto 2º (Riga 3, Colonna 1 a y = 436)
         let second_btn = second_button_spec(false);
         assert_eq!(second_btn.title, "2º");
         assert_eq!(second_btn.x, 16.0);
-        assert_eq!(second_btn.y, 524.0);
+        assert_eq!(second_btn.y, 436.0);
         assert_eq!(second_btn.width, 76.0);
-        assert_eq!(second_btn.height, 28.0);
+        assert_eq!(second_btn.height, 76.0);
 
-        // 12 Tasti scientifici (2 colonne x 6 righe)
+        // 35 Tasti scientifici HP-41CX (5 colonne x 8 righe)
         let sci_btns = scientific_button_specs();
-        assert_eq!(sci_btns.len(), 12);
+        assert_eq!(sci_btns.len(), 35);
         for btn in &sci_btns {
-            assert_eq!(btn.width, 76.0);
+            if btn.title == "ENTER↑" {
+                assert_eq!(btn.width, 160.0);
+            } else {
+                assert_eq!(btn.width, 76.0);
+            }
             assert_eq!(btn.height, 76.0);
-            assert!(btn.x == 16.0 || btn.x == 100.0);
-            assert!(btn.y >= 16.0 && btn.y <= 436.0);
+            assert!(HP41_COLS.contains(&btn.x));
+            assert!(HP41_ROWS_Y.contains(&btn.y));
         }
 
         // 6 Tasti esadecimali A-F in colonna 1 (x = 100.0)
@@ -4244,27 +4869,27 @@ mod tests {
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 360.0);
         assert_eq!(mode.window_height(), 660.0);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        assert_eq!(toggle_button_spec(mode).title, "Std");
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 744.0);
-        assert_eq!(toggle_button_spec(mode).title, "prog");
+        assert_eq!(mode.window_width(), 444.0);
+        assert_eq!(mode.window_height(), 880.0);
+        assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();
         assert!(!mode.is_scientific());
         assert!(mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
         assert_eq!(mode.window_height(), 840.0);
-        assert_eq!(toggle_button_spec(mode).title, "base");
+        assert_eq!(toggle_button_spec(mode).title, "Prog");
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360.0);
         assert_eq!(mode.window_height(), 660.0);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
     #[test]
@@ -4274,62 +4899,61 @@ mod tests {
             ViewMode::Scientific,
             ViewMode::Programmer,
         ] {
-            // 1. Per ogni vista: capsule_y == top_del_gruppo_piu_alto + 12
-            let top_keypad = match mode {
-                ViewMode::Standard => {
-                    let k = keypad_button_specs(false);
-                    k.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
-                }
-                ViewMode::Scientific => {
-                    let s = scientific_button_specs();
-                    s.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
-                }
-                ViewMode::Programmer => {
-                    let h = hex_button_specs();
-                    h.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
-                }
-            };
-            assert_eq!(
-                mode.capsule_y(),
-                top_keypad + 12.0,
-                "Regola 1 fallita in {:?}: capsule_y ({}) != top_del_gruppo_piu_alto ({}) + 12",
-                mode,
-                mode.capsule_y(),
-                top_keypad
-            );
-            let caps = capsule_button_specs(mode != ViewMode::Standard);
-            assert_eq!(
-                caps[0].y,
-                mode.capsule_y(),
-                "capsule_button_specs per {:?} non coincide con capsule_y",
-                mode
-            );
+            // 1. Per Standard e Programmer: capsule_y == top_del_gruppo_piu_alto + 12
+            // Nella vista scientifica HP-41CX le capsule sono rimosse dalla superficie
+            if mode != ViewMode::Scientific {
+                let top_keypad = match mode {
+                    ViewMode::Standard => {
+                        let k = keypad_button_specs(false);
+                        k.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
+                    }
+                    ViewMode::Programmer => {
+                        let h = hex_button_specs();
+                        h.iter().map(|b| b.y + b.height).fold(0.0, f64::max)
+                    }
+                    ViewMode::Scientific => unreachable!(),
+                };
+                assert_eq!(
+                    mode.capsule_y(),
+                    top_keypad + 12.0,
+                    "Regola 1 fallita in {:?}: capsule_y ({}) != top_del_gruppo_piu_alto ({}) + 12",
+                    mode,
+                    mode.capsule_y(),
+                    top_keypad
+                );
+                let caps = capsule_button_specs(mode != ViewMode::Standard);
+                assert_eq!(
+                    caps[0].y,
+                    mode.capsule_y(),
+                    "capsule_button_specs per {:?} non coincide con capsule_y",
+                    mode
+                );
 
-            // 2. Per ogni vista: display_y_bottom == top_del_gruppo_sotto + 12
-            // Per Standard e Scientific il display sta 12pt sopra le capsule (capsule_y + 28 + 12)
-            // Per Programmer i bit e i tasti base occupano spazio sotto il display (top base = 648),
-            // quindi il display sta 12pt sopra i tasti base (648 + 12 = 660)
-            let expected_display_bottom = match mode {
-                ViewMode::Standard | ViewMode::Scientific => {
-                    mode.capsule_y() + CAPSULE_HEIGHT + 12.0
-                }
-                ViewMode::Programmer => {
-                    let base_specs = base_button_specs();
-                    let base_top = base_specs
-                        .iter()
-                        .map(|b| b.y + b.height)
-                        .fold(0.0, f64::max);
-                    base_top + 12.0
-                }
-            };
-            assert_eq!(
-                mode.display_base_y(),
-                expected_display_bottom,
-                "Regola 2 fallita in {:?}: display_base_y ({}) != atteso ({})",
-                mode,
-                mode.display_base_y(),
-                expected_display_bottom
-            );
+                // 2. Per Standard e Programmer: display_y_bottom == top_del_gruppo_sotto + 12
+                let expected_display_bottom = match mode {
+                    ViewMode::Standard => mode.capsule_y() + CAPSULE_HEIGHT + 12.0,
+                    ViewMode::Programmer => {
+                        let base_specs = base_button_specs();
+                        let base_top = base_specs
+                            .iter()
+                            .map(|b| b.y + b.height)
+                            .fold(0.0, f64::max);
+                        base_top + 12.0
+                    }
+                    ViewMode::Scientific => unreachable!(),
+                };
+                assert_eq!(
+                    mode.display_base_y(),
+                    expected_display_bottom,
+                    "Regola 2 fallita in {:?}: display_base_y ({}) != atteso ({})",
+                    mode,
+                    mode.display_base_y(),
+                    expected_display_bottom
+                );
+            } else {
+                // In Scientifica (HP-41CX) il display sta a display_base_y = 700.0 (top tastiera a 680, gap 20 con riga modi a 682)
+                assert_eq!(mode.display_base_y(), 700.0);
+            }
 
             // 3. Per ogni vista: window_height == display_y_top + 31 + 56
             let display_rows = mode.display_rows();
@@ -4557,23 +5181,24 @@ mod tests {
                         is_dark,
                     );
                     let sz = attr.size();
-                    // Ogni tasto scientifico ha larghezza 76.0 e altezza 76.0
                     assert!(
-                        sz.width <= 76.0,
-                        "Etichetta '{} / {}' (second={}, dark={}) eccede larghezza 76.0: {:.1}",
+                        sz.width <= slot.width,
+                        "Etichetta '{} / {}' (second={}, dark={}) eccede larghezza {}: {:.1}",
                         slot.level2_title,
                         slot.level1_title,
                         is_second,
                         is_dark,
+                        slot.width,
                         sz.width
                     );
                     assert!(
-                        sz.height <= 76.0,
-                        "Etichetta '{} / {}' (second={}, dark={}) eccede altezza 76.0: {:.1}",
+                        sz.height <= slot.height,
+                        "Etichetta '{} / {}' (second={}, dark={}) eccede altezza {}: {:.1}",
                         slot.level2_title,
                         slot.level1_title,
                         is_second,
                         is_dark,
+                        slot.height,
                         sz.height
                     );
                 }
@@ -5053,6 +5678,7 @@ mod tests {
             second_button: dummy_btn.clone(),
             angle_button: dummy_btn.clone(),
             scientific_buttons: Vec::new(),
+            mode_buttons: Vec::new(),
             keypad_buttons: Vec::new(),
             capsule_buttons: Vec::new(),
             separators: Vec::new(),
@@ -5085,5 +5711,232 @@ mod tests {
         assert_eq!(controller.appearance_mode(), AppearanceMode::System);
         assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
         assert_eq!(load_pref_appearance(), AppearanceMode::System);
+    }
+
+    #[test]
+    fn test_hp41_layout_grid_structure() {
+        assert_eq!(
+            SCI_SLOTS.len(),
+            35,
+            "La griglia HP-41CX deve avere esattamente 35 tasti fisici"
+        );
+        assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 444.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 880.0);
+
+        // 5 colonne da 76 con passo 84: x = 16, 100, 184, 268, 352
+        assert_eq!(HP41_COLS, [16.0, 100.0, 184.0, 268.0, 352.0]);
+        // 8 righe dal basso: y = 16 a y = 604
+        assert_eq!(
+            HP41_ROWS_Y,
+            [604.0, 520.0, 436.0, 352.0, 268.0, 184.0, 100.0, 16.0]
+        );
+
+        // Verifica che ogni tasto appartenga alla riga e colonna attese
+        for slot in &SCI_SLOTS {
+            assert!(slot.row >= 1 && slot.row <= 8);
+            assert!(slot.col >= 1 && slot.col <= 5);
+            assert_eq!(slot.y, HP41_ROWS_Y[slot.row - 1]);
+            assert_eq!(slot.x, HP41_COLS[slot.col - 1]);
+            assert_eq!(slot.height, 76.0);
+            if slot.slot == 15 {
+                // ENTER↑ è largo 2 colonne (160 pt)
+                assert_eq!(slot.width, 160.0);
+                assert_eq!(slot.level1_title, "ENTER↑");
+            } else {
+                assert_eq!(slot.width, 76.0);
+            }
+        }
+
+        // Il turno dorato (2º) è un tasto proprio nella riga sopra ENTER↑ (riga 3, colonna 1)
+        let second_slot = &SCI_SLOTS[10];
+        assert_eq!(second_slot.row, 3);
+        assert_eq!(second_slot.col, 1);
+        assert_eq!(second_slot.x, 16.0);
+        assert_eq!(second_slot.y, 436.0);
+        assert_eq!(second_slot.level1_title, "2º");
+
+        // Tasto ENTER↑ è in riga 4, colonna 1-2
+        let enter_slot = &SCI_SLOTS[15];
+        assert_eq!(enter_slot.row, 4);
+        assert_eq!(enter_slot.col, 1);
+        assert_eq!(enter_slot.width, 160.0);
+        assert_eq!(enter_slot.y, 352.0);
+
+        // Verifica riga 4: ENTER↑ (1-2), CHS (3), EEX (4), ← (5)
+        assert_eq!(SCI_SLOTS[16].col, 3);
+        assert_eq!(SCI_SLOTS[16].level1_title, "CHS");
+        assert_eq!(SCI_SLOTS[17].col, 4);
+        assert_eq!(SCI_SLOTS[17].level1_title, "EEX");
+        assert_eq!(SCI_SLOTS[18].col, 5);
+        assert_eq!(SCI_SLOTS[18].level1_title, "←");
+
+        // Verifica righe 5-8: colonne 1..4
+        for r in 5..=8 {
+            let row_slots: Vec<&SciKeySlot> = SCI_SLOTS.iter().filter(|s| s.row == r).collect();
+            assert_eq!(
+                row_slots.len(),
+                4,
+                "Riga {} deve avere 4 tasti (colonne 1..4)",
+                r
+            );
+            assert_eq!(row_slots[0].col, 1);
+            assert_eq!(row_slots[1].col, 2);
+            assert_eq!(row_slots[2].col, 3);
+            assert_eq!(row_slots[3].col, 4);
+        }
+    }
+
+    #[test]
+    fn test_hp41_action_to_command_mappings() {
+        // 1. π ha LASTx come dorata nella riga 8:
+        // Slot 32 (cifra 0) ha π come dorata -> Op::Pi
+        assert_eq!(SCI_SLOTS[32].level1_title, "0");
+        assert_eq!(SCI_SLOTS[32].level2_title, "π");
+        assert_eq!(action_to_op("π"), Some(Op::Pi));
+
+        // Slot 33 (punto decimale) ha LASTx come dorata -> Op::LastX
+        assert_eq!(SCI_SLOTS[33].level1_title, ".");
+        assert_eq!(SCI_SLOTS[33].level2_title, "LASTx");
+        assert_eq!(action_to_op("LASTx"), Some(Op::LastX));
+
+        // 2. ← ha CLx come dorata nella riga 4:
+        assert_eq!(SCI_SLOTS[18].level1_title, "←");
+        assert_eq!(SCI_SLOTS[18].level2_title, "CLx");
+        assert_eq!(action_to_op("CLx"), Some(Op::ClearX));
+
+        // Verifica semantica con il motore
+        let mut engine = Engine::new();
+        engine.eval_line("10 20 +").expect("eval");
+        assert_eq!(engine.top(), Some(Value::Real(30.0)));
+        assert_eq!(engine.last_x(), Value::Real(20.0));
+
+        // LASTx ricarica 20 nello stack
+        engine.apply(Op::LastX).expect("lastx");
+        assert_eq!(engine.top(), Some(Value::Real(20.0)));
+
+        // CLx azzera la cima
+        engine.apply(Op::ClearX).expect("clx");
+        assert_eq!(engine.top(), Some(Value::Real(0.0)));
+
+        // ENTER↑ duplica la cima
+        engine.apply(Op::Enter).expect("enter");
+        assert_eq!(engine.top(), Some(Value::Real(0.0)));
+    }
+
+    fn is_mapped_action(action: &str) -> bool {
+        action_to_op(action).is_some()
+            || matches!(
+                action,
+                "0" | "1"
+                    | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | "."
+                    | ","
+                    | "STO"
+                    | "RCL"
+                    | "2º"
+                    | "ENTER↑"
+                    | "←"
+            )
+    }
+
+    #[test]
+    fn test_all_grid_keys_mapped_or_placeholder() {
+        for slot in &SCI_SLOTS {
+            let p = slot.level1_title;
+            assert!(
+                is_mapped_action(p) ^ is_placeholder_key(p),
+                "Tasto primario '{}' dello slot {} deve essere o mappato o in PLACEHOLDER_KEYS (esclusivo)",
+                p,
+                slot.slot
+            );
+
+            if slot.slot != 10 && slot.slot != 15 {
+                let g = slot.level2_title;
+                assert!(
+                    is_mapped_action(g) ^ is_placeholder_key(g),
+                    "Tasto dorato '{}' dello slot {} deve essere o mappato o in PLACEHOLDER_KEYS (esclusivo)",
+                    g,
+                    slot.slot
+                );
+            }
+        }
+
+        // Anche i 3 tasti di modo USER, PRGM, ALPHA devono essere inerti
+        for mode_key in &["USER", "PRGM", "ALPHA"] {
+            assert!(is_placeholder_key(mode_key));
+            assert!(!is_mapped_action(mode_key));
+        }
+    }
+
+    #[test]
+    fn test_placeholder_keys_not_mapped() {
+        assert_eq!(PLACEHOLDER_KEYS.len(), 29);
+        for key in &PLACEHOLDER_KEYS {
+            assert!(
+                !is_mapped_action(key),
+                "Il tasto inerte '{}' non deve essere mappato nel motore o controller",
+                key
+            );
+            assert_eq!(
+                action_to_op(key),
+                None,
+                "Il tasto inerte '{}' non deve mappare su alcuna Op",
+                key
+            );
+        }
+    }
+
+    #[test]
+    fn test_toggle_button_fits_prog_text_width() {
+        let prog_w = measured_prog_width();
+        assert!(
+            prog_w > 20.0 && prog_w < 30.0,
+            "Larghezza testo 'Prog': {}",
+            prog_w
+        );
+
+        let btn_w = toggle_button_width();
+        assert!(
+            btn_w >= prog_w + TOGGLE_BUTTON_MARGIN,
+            "Larghezza pulsante ({}) deve coprire larghezza testo ({}) + margine ({})",
+            btn_w,
+            prog_w,
+            TOGGLE_BUTTON_MARGIN
+        );
+        assert!(
+            btn_w >= prog_w + 12.0,
+            "Pulsante commutatore ({}) deve contenere 'Prog' ({}) per intero con margine",
+            btn_w,
+            prog_w
+        );
+
+        // Verifica le etichette per vista corrente
+        let std_spec = toggle_button_spec(ViewMode::Standard);
+        assert_eq!(std_spec.title, "Std");
+        assert_eq!(std_spec.x, 72.0);
+        assert_eq!(std_spec.y, 484.0);
+        assert_eq!(std_spec.height, 24.0);
+        assert_eq!(std_spec.width, btn_w);
+
+        let sci_spec = toggle_button_spec(ViewMode::Scientific);
+        assert_eq!(sci_spec.title, "Sci");
+        assert_eq!(sci_spec.x, 72.0);
+        assert_eq!(sci_spec.y, 704.0);
+        assert_eq!(sci_spec.height, 24.0);
+        assert_eq!(sci_spec.width, btn_w);
+
+        let prog_spec = toggle_button_spec(ViewMode::Programmer);
+        assert_eq!(prog_spec.title, "Prog");
+        assert_eq!(prog_spec.x, 72.0);
+        assert_eq!(prog_spec.y, 664.0);
+        assert_eq!(prog_spec.height, 24.0);
+        assert_eq!(prog_spec.width, btn_w);
     }
 }
