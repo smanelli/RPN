@@ -65,25 +65,15 @@ mod macos {
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
     pub const SECOND_BUTTON_Y: f64 = 524.0;
 
-    /// Giallo deciso `#f7d51d` per il tasto 2º (modificatore giallo, distinto dall'arancione degli operatori).
-    pub const YELLOW_SECOND_RED: f64 = 0.9686;
-    pub const YELLOW_SECOND_GREEN: f64 = 0.8353;
-    pub const YELLOW_SECOND_BLUE: f64 = 0.1137;
-
     /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º.
     pub const DARK_SECOND_RED: f64 = 0.1176;
     pub const DARK_SECOND_GREEN: f64 = 0.1176;
     pub const DARK_SECOND_BLUE: f64 = 0.1176;
 
-    /// Colore giallo di sistema personalizzato `#f7d51d` per il tasto `2º`.
+    /// Colore giallo di sistema Apple (`NSColor::systemYellowColor`) per il tasto `2º`.
     #[must_use]
     pub fn second_button_color() -> Retained<NSColor> {
-        NSColor::colorWithSRGBRed_green_blue_alpha(
-            YELLOW_SECOND_RED,
-            YELLOW_SECOND_GREEN,
-            YELLOW_SECOND_BLUE,
-            1.0,
-        )
+        NSColor::systemYellowColor()
     }
 
     /// Colore scuro di sistema personalizzato `#1e1e1e` per il tasto `2º`.
@@ -599,10 +589,10 @@ mod macos {
     }
 
     /// Crea il titolo attribuito a due righe per un tasto scientifico:
-    /// funzione livello 2 (piccolo, sopra) e funzione livello 1 (grande, sotto).
+    /// funzione livello 2 (14 pt, giallo di sistema Apple, sopra) e funzione livello 1 (21 pt, sotto).
     /// Lo scambio di enfasi (colore e peso) dipende da `is_second`:
-    /// - `is_second == false`: livello 1 a colore pieno, livello 2 attenuato (~45% opacità);
-    /// - `is_second == true`: livello 2 a colore pieno e in grassetto, livello 1 attenuato.
+    /// - `is_second == false`: livello 1 a colore pieno, livello 2 giallo di sistema attenuato (~70% opacità);
+    /// - `is_second == true`: livello 2 giallo di sistema pieno e in grassetto, livello 1 attenuato (~45% opacità).
     #[must_use]
     pub fn make_scientific_attributed_title(
         top_text: &str,
@@ -629,14 +619,14 @@ mod macos {
         let bot_range = NSRange::new(top_len + 1, bot_len);
 
         let (font_top, color_top, font_bot, color_bot) = if is_second {
-            let ft = NSFont::boldSystemFontOfSize(13.0);
-            let ct = NSColor::labelColor();
+            let ft = NSFont::boldSystemFontOfSize(14.0);
+            let ct = NSColor::systemYellowColor();
             let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor().colorWithAlphaComponent(0.45);
             (ft, ct, fb, cb)
         } else {
-            let ft = NSFont::systemFontOfSize(13.0);
-            let ct = NSColor::labelColor().colorWithAlphaComponent(0.45);
+            let ft = NSFont::systemFontOfSize(14.0);
+            let ct = NSColor::systemYellowColor().colorWithAlphaComponent(0.70);
             let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor();
             (ft, ct, fb, cb)
@@ -2990,10 +2980,36 @@ mod macos {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::macos::*;
-    use objc2_app_kit::{NSAttributedStringNSStringDrawing, NSButton};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2::rc::Retained;
+    use objc2_app_kit::{
+        NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSFont,
+        NSFontAttributeName, NSForegroundColorAttributeName,
+    };
+    use objc2_foundation::{NSAttributedString, NSPoint, NSRect, NSSize, NSString};
     use rpn_core::{AngleMode, Base, Command, Op};
     use std::collections::HashSet;
+
+    fn font_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSFont> {
+        let obj = unsafe {
+            attr.attribute_atIndex_effectiveRange(NSFontAttributeName, index, std::ptr::null_mut())
+        };
+        obj.expect("font presente")
+            .downcast::<NSFont>()
+            .expect("downcast a NSFont")
+    }
+
+    fn color_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSColor> {
+        let obj = unsafe {
+            attr.attribute_atIndex_effectiveRange(
+                NSForegroundColorAttributeName,
+                index,
+                std::ptr::null_mut(),
+            )
+        };
+        obj.expect("colore presente")
+            .downcast::<NSColor>()
+            .expect("downcast a NSColor")
+    }
 
     #[test]
     fn test_button_counts_scientific_and_programmer() {
@@ -3132,11 +3148,6 @@ mod tests {
         assert_eq!(spec.width, SECOND_BUTTON_WIDTH);
         assert_eq!(spec.height, SECOND_BUTTON_HEIGHT);
 
-        // Verifica costanti RGB del giallo deciso #f7d51d
-        assert_eq!(YELLOW_SECOND_RED, 0.9686);
-        assert_eq!(YELLOW_SECOND_GREEN, 0.8353);
-        assert_eq!(YELLOW_SECOND_BLUE, 0.1137);
-
         // Verifica costanti RGB dello scuro di contrasto #1e1e1e
         assert_eq!(DARK_SECOND_RED, 0.1176);
         assert_eq!(DARK_SECOND_GREEN, 0.1176);
@@ -3156,26 +3167,46 @@ mod tests {
         assert_eq!(frame.size.width, 76.0);
         assert_eq!(frame.size.height, 28.0);
 
-        // 2. A riposo: bezel giallo #f7d51d, testo scuro #1e1e1e
+        // Colore giallo di sistema Apple atteso (in sRGB)
+        let expected_yellow = NSColor::systemYellowColor()
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB system yellow");
+
+        // 2. A riposo: bezel giallo di sistema Apple, testo scuro #1e1e1e
         update_second_button_appearance(&button, false);
         let color_rest = button.bezelColor().expect("bezelColor a riposo");
-        let r_rest = color_rest.redComponent();
-        let g_rest = color_rest.greenComponent();
-        let b_rest = color_rest.blueComponent();
+        let srgb_rest = color_rest
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("conversione sRGB bezel a riposo");
         assert!(
-            (r_rest - YELLOW_SECOND_RED).abs() < 1e-3,
-            "Red a riposo: {r_rest} != {YELLOW_SECOND_RED}"
+            (srgb_rest.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
+            "Red a riposo: {} != {}",
+            srgb_rest.redComponent(),
+            expected_yellow.redComponent()
         );
         assert!(
-            (g_rest - YELLOW_SECOND_GREEN).abs() < 1e-3,
-            "Green a riposo: {g_rest} != {YELLOW_SECOND_GREEN}"
+            (srgb_rest.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
+            "Green a riposo: {} != {}",
+            srgb_rest.greenComponent(),
+            expected_yellow.greenComponent()
         );
         assert!(
-            (b_rest - YELLOW_SECOND_BLUE).abs() < 1e-3,
-            "Blue a riposo: {b_rest} != {YELLOW_SECOND_BLUE}"
+            (srgb_rest.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
+            "Blue a riposo: {} != {}",
+            srgb_rest.blueComponent(),
+            expected_yellow.blueComponent()
         );
 
-        // 3. Attivo: inversione completa — bezel scuro #1e1e1e, testo giallo #f7d51d
+        // Verifica colore del testo attribuito a riposo: scuro #1e1e1e
+        let title_rest = button.attributedTitle();
+        let text_color_rest = color_at_index(&title_rest, 0)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB testo a riposo");
+        assert!((text_color_rest.redComponent() - DARK_SECOND_RED).abs() < 1e-3);
+        assert!((text_color_rest.greenComponent() - DARK_SECOND_GREEN).abs() < 1e-3);
+        assert!((text_color_rest.blueComponent() - DARK_SECOND_BLUE).abs() < 1e-3);
+
+        // 3. Attivo: inversione completa — bezel scuro #1e1e1e, testo giallo di sistema Apple
         update_second_button_appearance(&button, true);
         let color_active = button.bezelColor().expect("bezelColor attivo");
         let r_active = color_active.redComponent();
@@ -3194,9 +3225,33 @@ mod tests {
             "Blue attivo: {b_active} != {DARK_SECOND_BLUE}"
         );
 
+        // Verifica colore del testo attribuito attivo: giallo di sistema Apple
+        let title_active = button.attributedTitle();
+        let text_color_active = color_at_index(&title_active, 0)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB testo attivo");
+        assert!(
+            (text_color_active.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
+            "Red testo attivo: {} != {}",
+            text_color_active.redComponent(),
+            expected_yellow.redComponent()
+        );
+        assert!(
+            (text_color_active.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
+            "Green testo attivo: {} != {}",
+            text_color_active.greenComponent(),
+            expected_yellow.greenComponent()
+        );
+        assert!(
+            (text_color_active.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
+            "Blue testo attivo: {} != {}",
+            text_color_active.blueComponent(),
+            expected_yellow.blueComponent()
+        );
+
         // 4. Verifica inversione netta tra i due stati
-        assert!((r_rest - r_active).abs() > 0.5);
-        assert!((g_rest - g_active).abs() > 0.5);
+        assert!((srgb_rest.redComponent() - r_active).abs() > 0.5);
+        assert!((srgb_rest.greenComponent() - g_active).abs() > 0.5);
     }
 
     #[test]
@@ -3925,6 +3980,154 @@ mod tests {
                 mode,
                 mode.window_height(),
                 display_y_top
+            );
+        }
+    }
+
+    #[test]
+    fn test_scientific_attributed_title_font_sizes_and_colors() {
+        let expected_yellow = NSColor::systemYellowColor()
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB system yellow");
+
+        for slot in &SCI_SLOTS {
+            let top_len = NSString::from_str(slot.level2_title).length();
+            let bot_start = top_len + 1; // dopo il carattere '\n'
+
+            // --- STATO 1: A riposo (is_second == false) ---
+            let title_rest =
+                make_scientific_attributed_title(slot.level2_title, slot.level1_title, false);
+
+            // Secondaria (top, range 0..top_len):
+            // - font dimensione 14.0 regolare
+            // - colore giallo di sistema Apple attenuato (~70% opacità)
+            let font_top_rest = font_at_index(&title_rest, 0);
+            assert_eq!(
+                font_top_rest.pointSize(),
+                14.0,
+                "Font secondaria a riposo per '{}' deve essere 14 pt",
+                slot.level2_title
+            );
+
+            let color_top_rest = color_at_index(&title_rest, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB secondaria a riposo");
+            assert!(
+                (color_top_rest.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
+                "Colore R secondaria non giallo Apple a riposo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_rest.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
+                "Colore G secondaria non giallo Apple a riposo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_rest.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
+                "Colore B secondaria non giallo Apple a riposo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_rest.alphaComponent() - 0.70).abs() < 1e-3,
+                "Opacità secondaria a riposo deve essere ~70% (trovato {}) per '{}'",
+                color_top_rest.alphaComponent(),
+                slot.level2_title
+            );
+
+            // Principale (bot, range bot_start..):
+            // - font dimensione 21.0
+            // - colore principale pieno (opacità 1.0)
+            let font_bot_rest = font_at_index(&title_rest, bot_start);
+            assert_eq!(
+                font_bot_rest.pointSize(),
+                21.0,
+                "Font principale a riposo per '{}' deve essere 21 pt",
+                slot.level1_title
+            );
+
+            let color_bot_rest = color_at_index(&title_rest, bot_start)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB principale a riposo");
+            let expected_label_rest = NSColor::labelColor()
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB labelColor a riposo");
+            assert!(
+                (color_bot_rest.alphaComponent() - expected_label_rest.alphaComponent()).abs()
+                    < 1e-3,
+                "Opacità principale a riposo deve corrispondere a labelColor ({}) per '{}'",
+                expected_label_rest.alphaComponent(),
+                slot.level1_title
+            );
+
+            // --- STATO 2: Attivo (is_second == true) ---
+            let title_active =
+                make_scientific_attributed_title(slot.level2_title, slot.level1_title, true);
+
+            // Secondaria (top):
+            // - font dimensione 14.0 in grassetto
+            // - colore giallo di sistema Apple pieno (opacità 1.0)
+            let font_top_active = font_at_index(&title_active, 0);
+            assert_eq!(
+                font_top_active.pointSize(),
+                14.0,
+                "Font secondaria attiva per '{}' deve essere 14 pt",
+                slot.level2_title
+            );
+
+            let color_top_active = color_at_index(&title_active, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB secondaria attiva");
+            assert!(
+                (color_top_active.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
+                "Colore R secondaria non giallo Apple attivo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_active.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
+                "Colore G secondaria non giallo Apple attivo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_active.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
+                "Colore B secondaria non giallo Apple attivo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                (color_top_active.alphaComponent() - 1.0).abs() < 1e-3,
+                "Opacità secondaria attiva deve essere 1.0 (piena enfasi) per '{}'",
+                slot.level2_title
+            );
+
+            // Principale (bot):
+            // - font dimensione 21.0
+            // - colore principale attenuato (~45% opacità)
+            let font_bot_active = font_at_index(&title_active, bot_start);
+            assert_eq!(
+                font_bot_active.pointSize(),
+                21.0,
+                "Font principale attiva per '{}' deve essere 21 pt",
+                slot.level1_title
+            );
+
+            let color_bot_active = color_at_index(&title_active, bot_start)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB principale attiva");
+            assert!(
+                (color_bot_active.alphaComponent() - 0.45).abs() < 1e-3,
+                "Opacità principale attiva deve essere ~45% (attenuata) per '{}'",
+                slot.level1_title
+            );
+
+            // Scambio netto di attenuazione tra i due stati
+            assert!(
+                color_top_active.alphaComponent() > color_top_rest.alphaComponent(),
+                "Secondaria attiva (piena) deve avere opacità maggiore di quella a riposo per '{}'",
+                slot.level2_title
+            );
+            assert!(
+                color_bot_rest.alphaComponent() > color_bot_active.alphaComponent(),
+                "Principale a riposo (piena) deve avere opacità maggiore di quella attiva per '{}'",
+                slot.level1_title
             );
         }
     }
