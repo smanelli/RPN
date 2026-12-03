@@ -2326,6 +2326,128 @@ mod macos {
         pub appearance_menu_item: Option<Retained<NSMenuItem>>,
     }
 
+    /// Calcola le quattro righe di testo per il display (X in basso, Y, Z, T sopra).
+    ///
+    /// Se il buffer non è vuoto, la riga X mostra il contenuto del buffer.
+    /// Se il sollevamento è disabilitato (es. dopo ENTER o CLX), il valore digitato
+    /// sostituirà la cima dello stack anziché impilarla; di conseguenza la vista
+    /// dello stack viene spostata di un livello verso l'alto (Y = stack[len-2], ecc.),
+    /// evitando di mostrare un livello duplicato prima che venga consolidato.
+    #[must_use]
+    pub fn compute_display_rows(
+        engine: &Engine,
+        buffer: &str,
+        pending: PendingState,
+    ) -> (String, String, String, String) {
+        let base = engine.base();
+        let stack = engine.stack();
+        let len = stack.len();
+
+        match pending {
+            PendingState::Store => {
+                let x = "STO _".to_string();
+                let y = if len >= 1 {
+                    format_value(&stack[len - 1], base)
+                } else {
+                    String::new()
+                };
+                let z = if len >= 2 {
+                    format_value(&stack[len - 2], base)
+                } else {
+                    String::new()
+                };
+                let t = if len >= 3 {
+                    format_value(&stack[len - 3], base)
+                } else {
+                    String::new()
+                };
+                (x, y, z, t)
+            }
+            PendingState::Recall => {
+                let x = "RCL _".to_string();
+                let y = if len >= 1 {
+                    format_value(&stack[len - 1], base)
+                } else {
+                    String::new()
+                };
+                let z = if len >= 2 {
+                    format_value(&stack[len - 2], base)
+                } else {
+                    String::new()
+                };
+                let t = if len >= 3 {
+                    format_value(&stack[len - 3], base)
+                } else {
+                    String::new()
+                };
+                (x, y, z, t)
+            }
+            PendingState::None => {
+                if !buffer.is_empty() {
+                    let x = buffer.to_string();
+                    let (y, z, t) = if engine.lift_enabled() {
+                        let y = if len >= 1 {
+                            format_value(&stack[len - 1], base)
+                        } else {
+                            String::new()
+                        };
+                        let z = if len >= 2 {
+                            format_value(&stack[len - 2], base)
+                        } else {
+                            String::new()
+                        };
+                        let t = if len >= 3 {
+                            format_value(&stack[len - 3], base)
+                        } else {
+                            String::new()
+                        };
+                        (y, z, t)
+                    } else {
+                        let y = if len >= 2 {
+                            format_value(&stack[len - 2], base)
+                        } else {
+                            String::new()
+                        };
+                        let z = if len >= 3 {
+                            format_value(&stack[len - 3], base)
+                        } else {
+                            String::new()
+                        };
+                        let t = if len >= 4 {
+                            format_value(&stack[len - 4], base)
+                        } else {
+                            String::new()
+                        };
+                        (y, z, t)
+                    };
+                    (x, y, z, t)
+                } else {
+                    let x = if len >= 1 {
+                        format_value(&stack[len - 1], base)
+                    } else {
+                        String::new()
+                    };
+                    let y = if len >= 2 {
+                        format_value(&stack[len - 2], base)
+                    } else {
+                        String::new()
+                    };
+                    let z = if len >= 3 {
+                        format_value(&stack[len - 3], base)
+                    } else {
+                        String::new()
+                    };
+                    let t = if len >= 4 {
+                        format_value(&stack[len - 4], base)
+                    } else {
+                        String::new()
+                    };
+                    (x, y, z, t)
+                }
+            }
+        }
+    }
+
     impl RpnController {
         /// Alloca e inizializza una nuova istanza di `RpnController`.
         pub fn new(
@@ -2746,92 +2868,7 @@ mod macos {
             self.update_angle_button_display(engine.angle_mode());
 
             let base = engine.base();
-            let stack = engine.stack();
-            let len = stack.len();
-
-            let (text_x, text_y, text_z, text_t) = match pending {
-                PendingState::Store => {
-                    let x = "STO _".to_string();
-                    let y = if len >= 1 {
-                        format_value(&stack[len - 1], base)
-                    } else {
-                        String::new()
-                    };
-                    let z = if len >= 2 {
-                        format_value(&stack[len - 2], base)
-                    } else {
-                        String::new()
-                    };
-                    let t = if len >= 3 {
-                        format_value(&stack[len - 3], base)
-                    } else {
-                        String::new()
-                    };
-                    (x, y, z, t)
-                }
-                PendingState::Recall => {
-                    let x = "RCL _".to_string();
-                    let y = if len >= 1 {
-                        format_value(&stack[len - 1], base)
-                    } else {
-                        String::new()
-                    };
-                    let z = if len >= 2 {
-                        format_value(&stack[len - 2], base)
-                    } else {
-                        String::new()
-                    };
-                    let t = if len >= 3 {
-                        format_value(&stack[len - 3], base)
-                    } else {
-                        String::new()
-                    };
-                    (x, y, z, t)
-                }
-                PendingState::None => {
-                    if !buffer.is_empty() {
-                        let x = buffer.to_string();
-                        let y = if len >= 1 {
-                            format_value(&stack[len - 1], base)
-                        } else {
-                            String::new()
-                        };
-                        let z = if len >= 2 {
-                            format_value(&stack[len - 2], base)
-                        } else {
-                            String::new()
-                        };
-                        let t = if len >= 3 {
-                            format_value(&stack[len - 3], base)
-                        } else {
-                            String::new()
-                        };
-                        (x, y, z, t)
-                    } else {
-                        let x = if len >= 1 {
-                            format_value(&stack[len - 1], base)
-                        } else {
-                            String::new()
-                        };
-                        let y = if len >= 2 {
-                            format_value(&stack[len - 2], base)
-                        } else {
-                            String::new()
-                        };
-                        let z = if len >= 3 {
-                            format_value(&stack[len - 3], base)
-                        } else {
-                            String::new()
-                        };
-                        let t = if len >= 4 {
-                            format_value(&stack[len - 4], base)
-                        } else {
-                            String::new()
-                        };
-                        (x, y, z, t)
-                    }
-                }
-            };
+            let (text_x, text_y, text_z, text_t) = compute_display_rows(engine, buffer, pending);
 
             self.ivars()
                 .display_x
@@ -2885,26 +2922,16 @@ mod macos {
         }
 
         /// Testo attualmente mostrato sul display nella riga X (per l'azione di copia negli appunti).
-        fn current_display_text(&self) -> String {
+        pub(crate) fn current_display_text(&self) -> String {
             let pending = *self.ivars().pending.borrow();
-            match pending {
-                PendingState::Store => "STO _".to_string(),
-                PendingState::Recall => "RCL _".to_string(),
-                PendingState::None => {
-                    let buffer = self.ivars().buffer.borrow();
-                    if !buffer.is_empty() {
-                        buffer.clone()
-                    } else if let Some(top) = self.ivars().engine.borrow().top() {
-                        format_value(&top, self.ivars().engine.borrow().base())
-                    } else {
-                        String::new()
-                    }
-                }
-            }
+            let engine = self.ivars().engine.borrow();
+            let buffer = self.ivars().buffer.borrow();
+            let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+            x
         }
 
         /// Gestione centralizzata dell'input (condivisa tra tastierino a video e tastiera fisica).
-        fn handle_action(&self, action: &str) {
+        pub(crate) fn handle_action(&self, action: &str) {
             let mut pending = self.ivars().pending.borrow_mut();
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
@@ -3965,7 +3992,7 @@ mod macos {
 mod tests {
     use super::macos::*;
     use objc2::rc::Retained;
-    use objc2::{MainThreadOnly, sel};
+    use objc2::{DefinedClass, MainThreadOnly, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSEventModifierFlags,
@@ -5938,5 +5965,122 @@ mod tests {
         assert_eq!(prog_spec.y, 664.0);
         assert_eq!(prog_spec.height, 24.0);
         assert_eq!(prog_spec.width, btn_w);
+    }
+
+    #[test]
+    fn test_compute_display_rows_biting_case_lift_disabled_vs_enabled() {
+        // Test che morde: con [5, 5], buffer "3" e sollevamento disabilitato (es. dopo ENTER),
+        // le 4 righe visibili devono essere "3", "5", "", "" — NON "3", "5", "5".
+        let mut e_dis = Engine::new();
+        e_dis.eval_line("5 enter").expect("5 enter");
+        assert_eq!(e_dis.stack(), &[Value::Real(5.0), Value::Real(5.0)]);
+        assert!(!e_dis.lift_enabled());
+        let (x, y, z, t) = compute_display_rows(&e_dis, "3", PendingState::None);
+        assert_eq!(x, "3");
+        assert_eq!(y, "5");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // Con sollevamento abilitato e stack [5] con buffer "3",
+        // le 4 righe visibili sono ugualmente "3", "5", "", "" (qui il 3 impila davvero).
+        let mut e_en = Engine::new();
+        e_en.eval_line("5").expect("5");
+        assert_eq!(e_en.stack(), &[Value::Real(5.0)]);
+        assert!(e_en.lift_enabled());
+        let (x, y, z, t) = compute_display_rows(&e_en, "3", PendingState::None);
+        assert_eq!(x, "3");
+        assert_eq!(y, "5");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // Con stack profondo [10, 20, 30, 30] (dopo 10 20 30 enter) e buffer "7" con lift disabilitato:
+        // la riga X è "7", sotto ci sono "30", "20", "10" (la vista è shiftata di 1).
+        let mut e_deep = Engine::new();
+        e_deep.eval_line("10 20 30 enter").expect("10 20 30 enter");
+        assert_eq!(e_deep.stack().len(), 4);
+        assert!(!e_deep.lift_enabled());
+        let (x, y, z, t) = compute_display_rows(&e_deep, "7", PendingState::None);
+        assert_eq!(x, "7");
+        assert_eq!(y, "30");
+        assert_eq!(z, "20");
+        assert_eq!(t, "10");
+    }
+
+    #[test]
+    fn test_display_workflow_enter_number_op() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            mode_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Inserimento '5' nel buffer
+        controller.handle_action("5");
+        assert_eq!(display_x.stringValue().to_string(), "5");
+        assert_eq!(display_y.stringValue().to_string(), "");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+
+        // 2. ENTER -> stack [5, 5], lift disabilitato, buffer vuoto
+        controller.handle_action("ENTER↑");
+        assert_eq!(display_x.stringValue().to_string(), "5");
+        assert_eq!(display_y.stringValue().to_string(), "5");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+        assert!(!controller.ivars().engine.borrow().lift_enabled());
+
+        // 3. Digitando '3' -> X="3", Y="5", Z="", T="" (NON "3, 5, 5")
+        controller.handle_action("3");
+        assert_eq!(display_x.stringValue().to_string(), "3");
+        assert_eq!(display_y.stringValue().to_string(), "5");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+
+        // 4. Operazione '+' -> 5 + 3 = 8
+        controller.handle_action("+");
+        assert_eq!(display_x.stringValue().to_string(), "8");
+        assert_eq!(display_y.stringValue().to_string(), "");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+        assert_eq!(controller.current_display_text(), "8");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(8.0)]
+        );
+        assert!(controller.ivars().engine.borrow().lift_enabled());
     }
 }

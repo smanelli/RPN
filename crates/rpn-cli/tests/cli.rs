@@ -566,3 +566,68 @@ fn test_cli_hp_undo_in_repl() {
     assert_eq!(stdout3, "[5, 7]\n[5, 5]\n[5, 8]\n");
     assert!(stderr3.is_empty());
 }
+
+#[test]
+fn test_cli_lift_and_stack_depth_after_operations() {
+    // 1. 5 enter swap 3 -> [5, 5, 3] (swap riabilita, 3 impila)
+    let (code1, stdout1, stderr1) = run_rpn_with_stdin(&["--stack"], "5 enter swap 3\n");
+    assert_eq!(code1, Some(0));
+    assert_eq!(stdout1, "[5, 5, 3]\n");
+    assert!(stderr1.is_empty());
+
+    let (c1_step, out1_step, err1_step) = run_rpn_with_stdin(&["--stack"], "5\nenter\nswap\n3\n");
+    assert_eq!(c1_step, Some(0));
+    assert_eq!(out1_step, "[5]\n[5, 5]\n[5, 5]\n[5, 5, 3]\n");
+    assert!(err1_step.is_empty());
+
+    // 2. 5 enter drop 3 -> [5, 3] (drop toglie la cima e riabilita)
+    let (code2, stdout2, stderr2) = run_rpn_with_stdin(&["--stack"], "5 enter drop 3\n");
+    assert_eq!(code2, Some(0));
+    assert_eq!(stdout2, "[5, 3]\n");
+    assert!(stderr2.is_empty());
+
+    let (c2_step, out2_step, err2_step) = run_rpn_with_stdin(&["--stack"], "5\nenter\ndrop\n3\n");
+    assert_eq!(c2_step, Some(0));
+    assert_eq!(out2_step, "[5]\n[5, 5]\n[5]\n[5, 3]\n");
+    assert!(err2_step.is_empty());
+
+    // 3a. 5 clx 3 -> [3] (clx azzera e disabilita: il 3 scrive sopra)
+    let (code3a, stdout3a, stderr3a) = run_rpn_with_stdin(&["--stack"], "5 clx 3\n");
+    assert_eq!(code3a, Some(0));
+    assert_eq!(stdout3a, "[3]\n");
+    assert!(stderr3a.is_empty());
+
+    let (c3a_step, out3a_step, err3a_step) = run_rpn_with_stdin(&["--stack"], "5\nclx\n3\n");
+    assert_eq!(c3a_step, Some(0));
+    assert_eq!(out3a_step, "[5]\n[0]\n[3]\n");
+    assert!(err3a_step.is_empty());
+
+    // 3b. 5 enter clx 3 -> [5, 3] (enter [5, 5], clx azzera cima [5, 0], 3 scrive sopra [5, 3])
+    let (code3b, stdout3b, stderr3b) = run_rpn_with_stdin(&["--stack"], "5 enter clx 3\n");
+    assert_eq!(code3b, Some(0));
+    assert_eq!(stdout3b, "[5, 3]\n");
+    assert!(stderr3b.is_empty());
+
+    // 4. 5 enter 3 -> [5, 3] (enter disabilita: il 3 scrive sopra la cima)
+    let (code4, stdout4, stderr4) = run_rpn_with_stdin(&["--stack"], "5 enter 3\n");
+    assert_eq!(code4, Some(0));
+    assert_eq!(stdout4, "[5, 3]\n");
+    assert!(stderr4.is_empty());
+
+    let (c4_step, out4_step, err4_step) = run_rpn_with_stdin(&["--stack"], "5\nenter\n3\n");
+    assert_eq!(c4_step, Some(0));
+    assert_eq!(out4_step, "[5]\n[5, 5]\n[5, 3]\n");
+    assert!(err4_step.is_empty());
+
+    // 5. 2 3 + 7 -> [5, 7] (l'operazione + riabilita, 7 impila)
+    let (code5, stdout5, stderr5) = run_rpn_with_stdin(&["--stack"], "2 3 + 7\n");
+    assert_eq!(code5, Some(0));
+    assert_eq!(stdout5, "[5, 7]\n");
+    assert!(stderr5.is_empty());
+
+    // 6. 1 2 3 4 5 6 7 8 9 10 -> dieci livelli, dopo swap cima 9 e sottocima 10 (stack infinito)
+    let (code6, stdout6, stderr6) = run_rpn_with_stdin(&["--stack"], "1 2 3 4 5 6 7 8 9 10 swap\n");
+    assert_eq!(code6, Some(0));
+    assert_eq!(stdout6, "[1, 2, 3, 4, 5, 6, 7, 8, 10, 9]\n");
+    assert!(stderr6.is_empty());
+}

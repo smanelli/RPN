@@ -364,20 +364,40 @@ impl AppController {
             PendingState::None => {
                 if !buffer.is_empty() {
                     let x = buffer.clone();
-                    let y = if len >= 1 {
-                        format_value(&stack[len - 1], base)
+                    let (y, z, t) = if engine.lift_enabled() {
+                        let y = if len >= 1 {
+                            format_value(&stack[len - 1], base)
+                        } else {
+                            String::new()
+                        };
+                        let z = if len >= 2 {
+                            format_value(&stack[len - 2], base)
+                        } else {
+                            String::new()
+                        };
+                        let t = if len >= 3 {
+                            format_value(&stack[len - 3], base)
+                        } else {
+                            String::new()
+                        };
+                        (y, z, t)
                     } else {
-                        String::new()
-                    };
-                    let z = if len >= 2 {
-                        format_value(&stack[len - 2], base)
-                    } else {
-                        String::new()
-                    };
-                    let t = if len >= 3 {
-                        format_value(&stack[len - 3], base)
-                    } else {
-                        String::new()
+                        let y = if len >= 2 {
+                            format_value(&stack[len - 2], base)
+                        } else {
+                            String::new()
+                        };
+                        let z = if len >= 3 {
+                            format_value(&stack[len - 3], base)
+                        } else {
+                            String::new()
+                        };
+                        let t = if len >= 4 {
+                            format_value(&stack[len - 4], base)
+                        } else {
+                            String::new()
+                        };
+                        (y, z, t)
                     };
                     (x, y, z, t)
                 } else {

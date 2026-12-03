@@ -352,7 +352,7 @@ impl Engine {
 
     /// Applica un comando (operazione senza parametri o comando con argomento), mutando lo stato.
     pub fn apply_command(&mut self, command: Command) -> Result<Outcome, RpnError> {
-        match command {
+        let outcome = match command {
             Command::Op(op) => {
                 let needed = match (op, self.number_mode) {
                     (Op::Percent, NumberMode::Integer) => 2,
@@ -383,7 +383,6 @@ impl Engine {
                             let val = *self.stack.last().expect("stack is not empty");
                             self.stack.push(val);
                         }
-                        self.lift_enabled = false;
                         Outcome::Applied {
                             op,
                             top: self.top(),
@@ -391,7 +390,6 @@ impl Engine {
                     }
                     Op::LastX => {
                         self.stack.push(self.last_x);
-                        self.lift_enabled = true;
                         Outcome::Applied {
                             op,
                             top: Some(self.last_x),
@@ -407,7 +405,6 @@ impl Engine {
                         } else {
                             self.stack.push(zero);
                         }
-                        self.lift_enabled = false;
                         Outcome::Applied {
                             op,
                             top: Some(zero),
@@ -621,13 +618,11 @@ impl Engine {
                     Op::Pi => {
                         let val = Value::Real(std::f64::consts::PI);
                         self.stack.push(val);
-                        self.lift_enabled = true;
                         Outcome::Applied { op, top: Some(val) }
                     }
                     Op::E => {
                         let val = Value::Real(std::f64::consts::E);
                         self.stack.push(val);
-                        self.lift_enabled = true;
                         Outcome::Applied { op, top: Some(val) }
                     }
                     Op::Square => {
@@ -907,11 +902,10 @@ impl Engine {
 
                 if let Some(x) = x_before {
                     self.last_x = x;
-                    self.lift_enabled = true;
                 }
 
                 self.push_history(prev_snapshot);
-                Ok(outcome)
+                outcome
             }
             Command::Store(register) => {
                 if register >= REGISTERS {
@@ -932,10 +926,10 @@ impl Engine {
                 let prev_snapshot = self.snapshot();
                 self.registers[register] = val;
                 self.push_history(prev_snapshot);
-                Ok(Outcome::Stored {
+                Outcome::Stored {
                     register,
                     top: Some(val),
-                })
+                }
             }
             Command::Recall(register) => {
                 if register >= REGISTERS {
@@ -947,37 +941,37 @@ impl Engine {
                 let prev_snapshot = self.snapshot();
                 self.stack.push(val);
                 self.push_history(prev_snapshot);
-                Ok(Outcome::Recalled {
+                Outcome::Recalled {
                     register,
                     value: val,
                     top: Some(val),
-                })
+                }
             }
             Command::SetDeg => {
                 self.set_angle_mode(AngleMode::Deg);
                 let top = self.top();
-                Ok(Outcome::AngleModeChanged {
+                Outcome::AngleModeChanged {
                     mode: AngleMode::Deg,
                     top,
-                })
+                }
             }
             Command::SetRad => {
                 self.set_angle_mode(AngleMode::Rad);
                 let top = self.top();
-                Ok(Outcome::AngleModeChanged {
+                Outcome::AngleModeChanged {
                     mode: AngleMode::Rad,
                     top,
-                })
+                }
             }
             Command::SetMode(mode) => {
                 self.set_number_mode(mode);
                 let top = self.top();
-                Ok(Outcome::NumberModeChanged { mode, top })
+                Outcome::NumberModeChanged { mode, top }
             }
             Command::SetBase(base) => {
                 self.set_base(base);
                 let top = self.top();
-                Ok(Outcome::BaseChanged { base, top })
+                Outcome::BaseChanged { base, top }
             }
             Command::ToggleBit(bit) => {
                 if bit >= 64 {
@@ -1002,15 +996,21 @@ impl Engine {
                         let prev_snapshot = self.snapshot();
                         self.stack[last] = res;
                         self.push_history(prev_snapshot);
-                        Ok(Outcome::BitToggled {
+                        Outcome::BitToggled {
                             bit,
                             top: Some(res),
-                        })
+                        }
                     }
-                    Value::Real(_) => Err(RpnError::NotIntegerBit),
+                    Value::Real(_) => return Err(RpnError::NotIntegerBit),
                 }
             }
-        }
+        };
+
+        // Regola unica del sollevamento (Fase 8l): dopo ogni comando il sollevamento
+        // diventa abilitato, tranne Op::Enter e Op::ClearX che lo disabilitano.
+        self.lift_enabled = !matches!(command, Command::Op(Op::Enter | Op::ClearX));
+
+        Ok(outcome)
     }
 
     /// Valuta una riga intera (token separati da spazi). Vedi D5 per la transazionalità
@@ -4164,7 +4164,7 @@ mod tests {
         assert_eq!(e5.top(), Some(r(0.0)));
         assert_eq!(e5.stack(), &[r(3.0), r(2.0), r(0.0)]);
 
-        // Operazioni di manipolazione dello stack non toccano LAST X né modificano lift
+        // Operazioni di manipolazione dello stack non toccano LAST X (mentre abilitano il sollevamento, Fase 8l)
         let mut e6 = Engine::new();
         e6.eval_line("10 2 -").expect("10 2 -");
         assert_eq!(e6.last_x(), r(2.0));
@@ -4264,5 +4264,97 @@ mod tests {
         engine.push(r(100.0));
         assert_eq!(engine.stack(), &[r(1.0), r(2.0), r(0.0), r(100.0)]);
         assert!(!engine.lift_enabled());
+    }
+
+    #[test]
+    fn test_hp_lift_rule_phase_8l() {
+        // 1. 5 enter swap 3 -> [5, 5, 3] (profondità 3: swap riabilita, 3 impila)
+        let mut e1 = Engine::new();
+        e1.eval_line("5 enter swap 3").expect("5 enter swap 3");
+        assert_eq!(e1.stack().len(), 3);
+        assert_eq!(e1.stack(), &[r(5.0), r(5.0), r(3.0)]);
+        assert!(e1.lift_enabled());
+
+        // 2. 5 enter drop 3 -> [5, 3] (profondità 2: drop toglie la cima e riabilita)
+        let mut e2 = Engine::new();
+        e2.eval_line("5 enter drop 3").expect("5 enter drop 3");
+        assert_eq!(e2.stack().len(), 2);
+        assert_eq!(e2.stack(), &[r(5.0), r(3.0)]);
+        assert!(e2.lift_enabled());
+
+        // 3a. 5 clx 3 -> [3] (profondità 1: clx disabilita e il 3 scrive sopra il livello azzerato)
+        let mut e3a = Engine::new();
+        e3a.eval_line("5 clx 3").expect("5 clx 3");
+        assert_eq!(e3a.stack().len(), 1);
+        assert_eq!(e3a.stack(), &[r(3.0)]);
+        assert!(e3a.lift_enabled());
+
+        // 3b. 5 enter clx 3 -> [5, 3] (profondità 2: enter duplica [5, 5], clx azzera X [5, 0] e disabilita, 3 scrive sopra [5, 3])
+        let mut e3b = Engine::new();
+        e3b.eval_line("5 enter clx 3").expect("5 enter clx 3");
+        assert_eq!(e3b.stack().len(), 2);
+        assert_eq!(e3b.stack(), &[r(5.0), r(3.0)]);
+        assert!(e3b.lift_enabled());
+
+        // 4. 5 enter 3 -> [5, 3] (profondità 2: enter disabilita, 3 scrive sopra la cima duplicata)
+        let mut e4 = Engine::new();
+        e4.eval_line("5 enter 3").expect("5 enter 3");
+        assert_eq!(e4.stack().len(), 2);
+        assert_eq!(e4.stack(), &[r(5.0), r(3.0)]);
+        assert!(e4.lift_enabled());
+
+        // 5. 2 3 + 7 -> [5, 7] (profondità 2: operazione riabilita, 7 impila)
+        let mut e5 = Engine::new();
+        e5.eval_line("2 3 + 7").expect("2 3 + 7");
+        assert_eq!(e5.stack().len(), 2);
+        assert_eq!(e5.stack(), &[r(5.0), r(7.0)]);
+        assert!(e5.lift_enabled());
+
+        // 6. 1 2 3 4 5 6 7 8 9 10 -> 10 livelli [1..10], swap scambia cima (9) e sottocima (10)
+        let mut e6 = Engine::new();
+        e6.eval_line("1 2 3 4 5 6 7 8 9 10").expect("1..10");
+        assert_eq!(e6.stack().len(), 10);
+        assert_eq!(
+            e6.stack(),
+            &[
+                r(1.0),
+                r(2.0),
+                r(3.0),
+                r(4.0),
+                r(5.0),
+                r(6.0),
+                r(7.0),
+                r(8.0),
+                r(9.0),
+                r(10.0)
+            ]
+        );
+        e6.apply(Op::Swap).expect("swap");
+        assert_eq!(e6.stack().len(), 10);
+        assert_eq!(e6.top(), Some(r(9.0)));
+        assert_eq!(e6.stack()[8], r(10.0));
+        assert!(e6.lift_enabled());
+
+        // 7. Altre operazioni stack prima neutre ora riabilitano: dup, rd, ru
+        let mut e7_dup = Engine::new();
+        e7_dup.eval_line("5 enter dup 3").expect("5 enter dup 3");
+        assert_eq!(e7_dup.stack().len(), 4);
+        assert_eq!(e7_dup.stack(), &[r(5.0), r(5.0), r(5.0), r(3.0)]);
+
+        let mut e7_rd = Engine::new();
+        e7_rd.eval_line("5 enter rd 3").expect("5 enter rd 3");
+        assert_eq!(e7_rd.stack().len(), 3);
+        assert_eq!(e7_rd.stack(), &[r(5.0), r(5.0), r(3.0)]);
+
+        let mut e7_ru = Engine::new();
+        e7_ru.eval_line("5 enter ru 3").expect("5 enter ru 3");
+        assert_eq!(e7_ru.stack().len(), 3);
+        assert_eq!(e7_ru.stack(), &[r(5.0), r(5.0), r(3.0)]);
+
+        // 8. Comandi con argomento (sto, rcl) riabilitano il lift
+        let mut e8 = Engine::new();
+        e8.eval_line("5 enter sto 0 3").expect("5 enter sto 0 3");
+        assert_eq!(e8.stack().len(), 3);
+        assert_eq!(e8.stack(), &[r(5.0), r(5.0), r(3.0)]);
     }
 }
