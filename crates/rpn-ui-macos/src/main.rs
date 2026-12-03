@@ -30,10 +30,10 @@ mod macos {
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-        NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
-        NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
-        NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontWeightRegular,
-        NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
+        NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBackingStoreType,
+        NSBezelStyle, NSBox, NSBoxType, NSButton, NSButtonType, NSColor, NSControlStateValueOff,
+        NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSFontAttributeName,
+        NSFontWeightRegular, NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
         NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPasteboard,
         NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView, NSWindow,
         NSWindowStyleMask,
@@ -60,7 +60,46 @@ mod macos {
     pub const CAPSULE_HEIGHT: f64 = 28.0;
     pub const CAPSULE_FONT_SIZE: f64 = 12.0;
 
-    pub const TOGGLE_SIZE: f64 = 36.0;
+    pub const TOGGLE_BUTTON_X: f64 = 72.0;
+    pub const TOGGLE_BUTTON_HEIGHT: f64 = 24.0;
+    pub const TOGGLE_BUTTON_FONT_SIZE: f64 = 11.0;
+    pub const TOGGLE_BUTTON_MARGIN: f64 = 20.0;
+
+    /// Misura la larghezza renderizzata di una stringa con NSFont di dimensione specificata.
+    #[must_use]
+    pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
+        let text_ns = NSString::from_str(text);
+        let len = text_ns.length();
+        let attr =
+            NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &text_ns);
+        let font = NSFont::systemFontOfSize(font_size);
+        unsafe {
+            attr.addAttribute_value_range(NSFontAttributeName, &font, NSRange::new(0, len));
+        }
+        attr.size().width
+    }
+
+    /// Larghezza misurata del testo più lungo del commutatore («Prog») con font 11 pt.
+    #[must_use]
+    pub fn measured_prog_width() -> f64 {
+        measure_text_width("Prog", TOGGLE_BUTTON_FONT_SIZE)
+    }
+
+    /// Larghezza del pulsante commutatore vista calcolata dinamicamente sulla larghezza di «Prog» più margine.
+    #[must_use]
+    pub fn toggle_button_width() -> f64 {
+        (measured_prog_width() + TOGGLE_BUTTON_MARGIN).ceil()
+    }
+
+    pub const BASE_SECOND_BUTTON_X: f64 = 268.0;
+    pub const BASE_SECOND_BUTTON_Y: f64 = 484.0;
+    pub const BASE_SECOND_BUTTON_WIDTH: f64 = 76.0;
+    pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 24.0;
+
+    pub const DISPLAY_WIDTH_STANDARD: f64 = 248.0;
+    pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
+
+    pub const BACKSPACE_BUTTON_INDEX: usize = 16;
 
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
@@ -947,20 +986,44 @@ mod macos {
         scientific_button_specs_level(false)
     }
 
-    /// Specifica del tasto per commutare la seconda funzione (2º, y = 524 sopra la colonna scientifica).
+    /// Specifica del tasto per commutare la seconda funzione (2º).
+    /// In vista scientifica sta sopra la colonna scientifica (x = 16, y = 524, 76x28).
+    /// In vista base sta sopra il tasto di divisione (x = 268, y = 484, 76x24).
     #[must_use]
     pub fn second_button_spec(scientific: bool) -> ButtonSpec {
-        let _ = scientific;
-        ButtonSpec {
-            title: "2º",
-            tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
-            shortcut: "⌥2",
-            is_orange: false,
-            font_size: 13.0,
-            x: 16.0,
-            y: SECOND_BUTTON_Y,
-            width: SECOND_BUTTON_WIDTH,
-            height: SECOND_BUTTON_HEIGHT,
+        second_button_spec_for_mode(if scientific {
+            ViewMode::Scientific
+        } else {
+            ViewMode::Standard
+        })
+    }
+
+    /// Specifica del tasto seconda funzione (2º) in base alla modalità di visualizzazione.
+    #[must_use]
+    pub fn second_button_spec_for_mode(mode: ViewMode) -> ButtonSpec {
+        match mode {
+            ViewMode::Standard => ButtonSpec {
+                title: "2º",
+                tooltip: "seconda funzione: attiva CLX — ⌥2",
+                shortcut: "⌥2",
+                is_orange: false,
+                font_size: 13.0,
+                x: BASE_SECOND_BUTTON_X,
+                y: BASE_SECOND_BUTTON_Y,
+                width: BASE_SECOND_BUTTON_WIDTH,
+                height: BASE_SECOND_BUTTON_HEIGHT,
+            },
+            ViewMode::Scientific | ViewMode::Programmer => ButtonSpec {
+                title: "2º",
+                tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
+                shortcut: "⌥2",
+                is_orange: false,
+                font_size: 13.0,
+                x: 16.0,
+                y: SECOND_BUTTON_Y,
+                width: SECOND_BUTTON_WIDTH,
+                height: SECOND_BUTTON_HEIGHT,
+            },
         }
     }
 
@@ -1197,7 +1260,7 @@ mod macos {
     pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 7] {
         const CAPSULE_DEFS: [(&str, &str, &str); 7] = [
             ("x↔y", "scambia X e Y — x", "x"),
-            ("dup", "duplica la cima — d", "d"),
+            ("LSTx", "richiama l'ultimo X — L", "L"),
             ("R↓", "rotola lo stack in giù — r", "r"),
             ("R↑", "rotola lo stack in su — ⇧R", "⇧R"),
             ("drop", "elimina la cima — ⇧D", "⇧D"),
@@ -1324,29 +1387,37 @@ mod macos {
         "bit 9", "bit 8", "bit 7", "bit 6", "bit 5", "bit 4", "bit 3", "bit 2", "bit 1", "bit 0",
     ];
 
-    /// Specifica del pulsante di commutazione della vista (36x36).
-    /// Il commutatore è ciclico (Base -> Scientifica -> Programmatore -> Base);
-    /// etichetta e tooltip indicano la vista di destinazione.
+    /// Specifica del pulsante di commutazione della vista (x = 72, stessa riga di Deg/Rad).
+    /// Mostra l'etichetta della vista corrente (Std, Sci, Prog); il click cicla la vista.
     #[must_use]
     pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
         let (title, tooltip) = match mode {
-            ViewMode::Standard => ("sci", "passa alla vista scientifica — ⌘K"),
-            ViewMode::Scientific => ("prog", "passa alla vista programmatore — ⌘K"),
-            ViewMode::Programmer => ("base", "passa alla vista base — ⌘K"),
+            ViewMode::Standard => (
+                "Std",
+                "vista corrente: standard — premi per scientifica — ⌘K",
+            ),
+            ViewMode::Scientific => (
+                "Sci",
+                "vista corrente: scientifica — premi per programmatore — ⌘K",
+            ),
+            ViewMode::Programmer => (
+                "Prog",
+                "vista corrente: programmatore — premi per standard — ⌘K",
+            ),
         };
-        let x = mode.window_width() - 16.0 - TOGGLE_SIZE;
-        let y = mode.window_height() - 40.0;
+        let x = TOGGLE_BUTTON_X;
+        let y = mode.display_base_y() + 4.0;
 
         ButtonSpec {
             title,
             tooltip,
             shortcut: "⌘K",
             is_orange: false,
-            font_size: 13.0,
+            font_size: TOGGLE_BUTTON_FONT_SIZE,
             x,
             y,
-            width: TOGGLE_SIZE,
-            height: TOGGLE_SIZE,
+            width: toggle_button_width(),
+            height: TOGGLE_BUTTON_HEIGHT,
         }
     }
 
@@ -1521,10 +1592,11 @@ mod macos {
     pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
         match mode {
             ViewMode::Standard => {
-                let mut v = Vec::with_capacity(28);
+                let mut v = Vec::with_capacity(29);
                 v.extend(keypad_button_specs(false));
                 v.extend(capsule_button_specs(false));
                 v.push(toggle_button_spec(mode));
+                v.push(second_button_spec_for_mode(mode));
                 v
             }
             ViewMode::Scientific => {
@@ -1533,7 +1605,7 @@ mod macos {
                 v.extend(capsule_button_specs(true));
                 v.extend(scientific_button_specs());
                 v.push(toggle_button_spec(mode));
-                v.push(second_button_spec(false));
+                v.push(second_button_spec_for_mode(mode));
                 v
             }
             ViewMode::Programmer => {
@@ -1595,6 +1667,8 @@ mod macos {
             "drop" => Some(Op::Drop),
             "R↓" | "rd" => Some(Op::RollDown),
             "R↑" | "ru" => Some(Op::RollUp),
+            "lastx" | "LASTx" | "last_x" | "LSTx" | "lstx" => Some(Op::LastX),
+            "clx" | "CLx" | "CLX" | "clear_x" => Some(Op::ClearX),
             // Scientifici Livello 1
             "x²" | "sq" => Some(Op::Square),
             "x³" | "cube" => Some(Op::Cube),
@@ -1702,6 +1776,10 @@ mod macos {
                     }
                 }
                 let title = sender.title().to_string();
+                if tag == BACKSPACE_BUTTON_INDEX || title == "⌫" || title.contains('⌫') {
+                    self.handle_action("⌫");
+                    return;
+                }
                 self.handle_action(&title);
             }
 
@@ -2050,13 +2128,36 @@ mod macos {
                 window.setFrameTopLeftPoint(top_left);
             }
 
-            // 2. Mostra/nascondi i 12 tasti scientifici e il tasto 2º
+            // 2. Mostra/nascondi i 12 tasti scientifici e posiziona il tasto 2º
             for btn in self.ivars().scientific_buttons.borrow().iter() {
                 btn.setHidden(!is_sci);
             }
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
-                btn.setHidden(!is_sci);
+                match new_mode {
+                    ViewMode::Standard => {
+                        btn.setHidden(false);
+                        let spec = second_button_spec_for_mode(ViewMode::Standard);
+                        btn.setFrame(NSRect::new(
+                            NSPoint::new(spec.x, spec.y),
+                            NSSize::new(spec.width, spec.height),
+                        ));
+                        btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                    }
+                    ViewMode::Scientific => {
+                        btn.setHidden(false);
+                        let spec = second_button_spec_for_mode(ViewMode::Scientific);
+                        btn.setFrame(NSRect::new(
+                            NSPoint::new(spec.x, spec.y),
+                            NSSize::new(spec.width, spec.height),
+                        ));
+                        btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                    }
+                    ViewMode::Programmer => {
+                        btn.setHidden(true);
+                    }
+                }
             }
+            self.update_backspace_title(*self.ivars().second_function.borrow());
 
             // 3. Sposta i 20 tasti del tastierino
             let keypad_cols = if new_mode == ViewMode::Standard {
@@ -2107,9 +2208,9 @@ mod macos {
 
             // 6. Ridimensiona e posiziona display e separatori
             let display_width = if new_mode == ViewMode::Standard {
-                328.0
+                DISPLAY_WIDTH_STANDARD
             } else {
-                496.0
+                DISPLAY_WIDTH_SCIENTIFIC
             };
             let display_base_y = new_mode.display_base_y();
             let display_rows = new_mode.display_rows();
@@ -2230,6 +2331,18 @@ mod macos {
             }
         }
 
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto ⌫ / CLX.
+        fn update_backspace_title(&self, is_second: bool) {
+            let keypad = self.ivars().keypad_buttons.borrow();
+            if keypad.len() > BACKSPACE_BUTTON_INDEX {
+                let btn = &keypad[BACKSPACE_BUTTON_INDEX];
+                let eff = btn.effectiveAppearance();
+                let attr_title =
+                    make_scientific_attributed_title_for_appearance("CLX", "⌫", is_second, &eff);
+                btn.setAttributedTitle(&attr_title);
+            }
+        }
+
         /// Commuta ciclicamente tra le tre modalità di aspetto: Sistema -> Chiaro -> Scuro -> Sistema,
         /// applica l'aspetto all'applicazione, aggiorna la voce di menu e salva la preferenza.
         pub fn toggle_appearance(&self) {
@@ -2252,6 +2365,7 @@ mod macos {
             }
 
             self.update_scientific_titles(is_second);
+            self.update_backspace_title(is_second);
 
             if let Some(cv) = self
                 .ivars()
@@ -2282,6 +2396,7 @@ mod macos {
 
             // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici
             self.update_scientific_titles(new_state);
+            self.update_backspace_title(new_state);
         }
 
         /// Commuta tra gradi (Deg) e radianti (Rad) nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
@@ -2377,6 +2492,17 @@ mod macos {
             x
         }
 
+        /// Se il buffer contiene cifre, lo valuta e lo impila nell'engine azzerando il buffer.
+        fn push_number(engine: &mut Engine, buffer: &mut String) {
+            if !buffer.is_empty() {
+                let normalized = buffer.replace(',', ".");
+                if let Err(err) = engine.eval_line(&normalized) {
+                    eprintln!("rpn: {err}");
+                }
+                buffer.clear();
+            }
+        }
+
         /// Gestione centralizzata dell'input (condivisa tra tastierino a video e tastiera fisica).
         pub(crate) fn handle_action(&self, action: &str) {
             let mut pending = self.ivars().pending.borrow_mut();
@@ -2413,13 +2539,10 @@ mod macos {
                 "C_hex" => {
                     buffer.push('C');
                 }
-                "enter" | "Enter" => {
-                    if !buffer.is_empty() {
-                        let normalized = buffer.replace(',', ".");
-                        if let Err(err) = engine.eval_line(&normalized) {
-                            eprintln!("rpn: {err}");
-                        }
-                        buffer.clear();
+                "enter" | "Enter" | "ENTER↑" => {
+                    Self::push_number(&mut engine, &mut buffer);
+                    if let Err(err) = engine.apply(Op::Enter) {
+                        eprintln!("rpn: {err}");
                     }
                 }
                 "C" => {
@@ -2427,26 +2550,30 @@ mod macos {
                     buffer.clear();
                 }
                 "⌫" | "Backspace" => {
-                    buffer.pop();
-                }
-                "STO" => {
-                    if !buffer.is_empty() {
-                        let normalized = buffer.replace(',', ".");
-                        if let Err(err) = engine.eval_line(&normalized) {
+                    let is_second = *self.ivars().second_function.borrow();
+                    if is_second {
+                        buffer.clear();
+                        if let Err(err) = engine.apply(Op::ClearX) {
                             eprintln!("rpn: {err}");
                         }
-                        buffer.clear();
+                    } else if !buffer.is_empty() {
+                        buffer.pop();
+                    } else if let Err(err) = engine.apply(Op::ClearX) {
+                        eprintln!("rpn: {err}");
                     }
+                }
+                "CLX" | "clx" | "CLx" => {
+                    buffer.clear();
+                    if let Err(err) = engine.apply(Op::ClearX) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
+                "STO" => {
+                    Self::push_number(&mut engine, &mut buffer);
                     *pending = PendingState::Store;
                 }
                 "RCL" => {
-                    if !buffer.is_empty() {
-                        let normalized = buffer.replace(',', ".");
-                        if let Err(err) = engine.eval_line(&normalized) {
-                            eprintln!("rpn: {err}");
-                        }
-                        buffer.clear();
-                    }
+                    Self::push_number(&mut engine, &mut buffer);
                     *pending = PendingState::Recall;
                 }
                 "2º" => {
@@ -2457,16 +2584,8 @@ mod macos {
                 }
                 _ => {
                     if let Some(op) = action_to_op(action) {
-                        let mut can_apply_op = true;
-                        if !buffer.is_empty() {
-                            let normalized = buffer.replace(',', ".");
-                            if let Err(err) = engine.eval_line(&normalized) {
-                                eprintln!("rpn: {err}");
-                                can_apply_op = false;
-                            }
-                            buffer.clear();
-                        }
-                        if can_apply_op && let Err(err) = engine.apply(op) {
+                        Self::push_number(&mut engine, &mut buffer);
+                        if let Err(err) = engine.apply(op) {
                             eprintln!("rpn: {err}");
                         }
                     } else {
@@ -2590,7 +2709,7 @@ mod macos {
             "\u{8}" | "\u{7f}" => Some("⌫"),
             "n" => Some("+/−"),
             "x" => Some("x↔y"),
-            "d" => Some("dup"),
+            "l" | "L" => Some("LSTx"),
             "D" => Some("drop"),
             "r" => Some("R↓"),
             "R" => Some("R↑"),
@@ -2993,9 +3112,9 @@ mod macos {
 
         let initial_base_y = saved_mode.display_base_y();
         let display_width = if saved_mode == ViewMode::Standard {
-            328.0
+            DISPLAY_WIDTH_STANDARD
         } else {
-            496.0
+            DISPLAY_WIDTH_SCIENTIFIC
         };
         let display_rows = saved_mode.display_rows();
         let display_x = create_display_row(
@@ -3132,6 +3251,16 @@ mod macos {
                 if spec.is_orange {
                     button.setContentTintColor(Some(&orange_color));
                 }
+                if idx == BACKSPACE_BUTTON_INDEX {
+                    button.setTag(BACKSPACE_BUTTON_INDEX as isize);
+                    let eff = app.effectiveAppearance();
+                    let attr_title =
+                        make_scientific_attributed_title_for_appearance("CLX", "⌫", false, &eff);
+                    if let Some(cell) = button.cell() {
+                        cell.setWraps(true);
+                    }
+                    button.setAttributedTitle(&attr_title);
+                }
                 content_view.addSubview(&button);
                 keypad_buttons.push(button);
             } else if idx < 27 {
@@ -3188,27 +3317,32 @@ mod macos {
                 content_view.addSubview(&button);
                 scientific_buttons.push(button);
             } else if idx == 39 {
-                // Commutatore vista (sci/prog/base, 1 tasto)
+                // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
+                let toggle_spec = toggle_button_spec(saved_mode);
+                let toggle_title = NSString::from_str(toggle_spec.title);
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
-                        &btn_title,
+                        &toggle_title,
                         Some(&controller),
                         Some(sel!(toggleScientific:)),
                         mtm,
                     )
                 };
                 button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
+                    NSPoint::new(toggle_spec.x, toggle_spec.y),
+                    NSSize::new(toggle_spec.width, toggle_spec.height),
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                let btn_font = NSFont::systemFontOfSize(toggle_spec.font_size);
                 button.setFont(Some(&btn_font));
-                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                button.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
             } else if idx == 40 {
                 // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
+                let is_base = saved_mode == ViewMode::Standard;
+                let is_sci = saved_mode == ViewMode::Scientific;
+                let sec_spec = second_button_spec_for_mode(saved_mode);
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         ns_string!(""),
@@ -3218,15 +3352,15 @@ mod macos {
                     )
                 };
                 button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
+                    NSPoint::new(sec_spec.x, sec_spec.y),
+                    NSSize::new(sec_spec.width, sec_spec.height),
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
                 button.setButtonType(NSButtonType::PushOnPushOff);
                 button.setState(NSControlStateValueOff);
                 update_second_button_appearance(&button, false);
-                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                button.setHidden(true);
+                button.setToolTip(Some(&NSString::from_str(sec_spec.tooltip)));
+                button.setHidden(!is_base && !is_sci);
                 content_view.addSubview(&button);
                 second_button_opt = Some(button);
             } else if idx < 47 {
@@ -3362,9 +3496,8 @@ mod macos {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::macos::*;
-    use objc2::MainThreadOnly;
     use objc2::rc::Retained;
-    use objc2::sel;
+    use objc2::{DefinedClass, MainThreadOnly, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSEventModifierFlags,
@@ -3417,8 +3550,8 @@ mod tests {
         let std_buttons = buttons_for_view(ViewMode::Standard);
         assert_eq!(
             std_buttons.len(),
-            28,
-            "La vista standard deve avere esattamente 28 pulsanti (20 tastierino + 7 capsule + 1 commutatore)"
+            29,
+            "La vista standard deve avere esattamente 29 pulsanti (20 tastierino + 7 capsule + 1 commutatore + 1 tasto 2º)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
@@ -3534,6 +3667,20 @@ mod tests {
         assert_eq!(spec.y, SECOND_BUTTON_Y);
         assert_eq!(spec.width, SECOND_BUTTON_WIDTH);
         assert_eq!(spec.height, SECOND_BUTTON_HEIGHT);
+
+        // Specifica per vista standard (sopra il tasto di divisione)
+        let spec_std = second_button_spec(false);
+        assert_eq!(spec_std.title, "2º");
+        assert_eq!(spec_std.shortcut, "⌥2");
+        assert!(
+            spec_std
+                .tooltip
+                .contains("seconda funzione: attiva CLX — ⌥2")
+        );
+        assert_eq!(spec_std.x, BASE_SECOND_BUTTON_X);
+        assert_eq!(spec_std.y, BASE_SECOND_BUTTON_Y);
+        assert_eq!(spec_std.width, BASE_SECOND_BUTTON_WIDTH);
+        assert_eq!(spec_std.height, BASE_SECOND_BUTTON_HEIGHT);
 
         // Verifica costanti RGB dello scuro di contrasto #1e1e1e
         assert_eq!(DARK_SECOND_RED, 0.1176);
@@ -3971,6 +4118,11 @@ mod tests {
         assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
         assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
 
+        assert_eq!(action_to_op("LSTx"), Some(Op::LastX));
+        assert_eq!(action_to_op("lastx"), Some(Op::LastX));
+        assert_eq!(action_to_op("CLX"), Some(Op::ClearX));
+        assert_eq!(action_to_op("clx"), Some(Op::ClearX));
+
         assert_eq!(action_to_op("0"), None);
         assert_eq!(action_to_op("enter"), None);
         assert_eq!(action_to_op("C"), None);
@@ -4052,35 +4204,43 @@ mod tests {
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[6].x, 472.0);
 
-        // Commutatore 36x36
+        // Commutatore dinamico accanto a Deg/Rad (x = 72)
+        let prog_btn_w = toggle_button_width();
         let toggle_std = toggle_button_spec(ViewMode::Standard);
-        assert_eq!(toggle_std.title, "sci");
-        assert_eq!(toggle_std.width, 36.0);
-        assert_eq!(toggle_std.height, 36.0);
-        assert_eq!(toggle_std.y, 620.0);
-        assert_eq!(toggle_std.x, 308.0);
+        assert_eq!(toggle_std.title, "Std");
+        assert_eq!(toggle_std.width, prog_btn_w);
+        assert_eq!(toggle_std.height, 24.0);
+        assert_eq!(toggle_std.y, 484.0);
+        assert_eq!(toggle_std.x, 72.0);
 
         let toggle_sci = toggle_button_spec(ViewMode::Scientific);
-        assert_eq!(toggle_sci.title, "prog");
-        assert_eq!(toggle_sci.width, 36.0);
-        assert_eq!(toggle_sci.height, 36.0);
-        assert_eq!(toggle_sci.y, 704.0);
-        assert_eq!(toggle_sci.x, 476.0);
+        assert_eq!(toggle_sci.title, "Sci");
+        assert_eq!(toggle_sci.width, prog_btn_w);
+        assert_eq!(toggle_sci.height, 24.0);
+        assert_eq!(toggle_sci.y, 568.0);
+        assert_eq!(toggle_sci.x, 72.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
-        assert_eq!(toggle_prog.title, "base");
-        assert_eq!(toggle_prog.width, 36.0);
-        assert_eq!(toggle_prog.height, 36.0);
-        assert_eq!(toggle_prog.y, 800.0);
-        assert_eq!(toggle_prog.x, 476.0);
+        assert_eq!(toggle_prog.title, "Prog");
+        assert_eq!(toggle_prog.width, prog_btn_w);
+        assert_eq!(toggle_prog.height, 24.0);
+        assert_eq!(toggle_prog.y, 664.0);
+        assert_eq!(toggle_prog.x, 72.0);
 
-        // Tasto 2º (sopra colonna scientifica a y = 524)
-        let second_btn = second_button_spec(false);
-        assert_eq!(second_btn.title, "2º");
-        assert_eq!(second_btn.x, 16.0);
-        assert_eq!(second_btn.y, 524.0);
-        assert_eq!(second_btn.width, 76.0);
-        assert_eq!(second_btn.height, 28.0);
+        // Tasto 2º (in scientifica sopra colonna scientifica a y = 524; in standard sopra la divisione a x = 268, y = 484)
+        let second_sci = second_button_spec(true);
+        assert_eq!(second_sci.title, "2º");
+        assert_eq!(second_sci.x, 16.0);
+        assert_eq!(second_sci.y, 524.0);
+        assert_eq!(second_sci.width, 76.0);
+        assert_eq!(second_sci.height, 28.0);
+
+        let second_std = second_button_spec(false);
+        assert_eq!(second_std.title, "2º");
+        assert_eq!(second_std.x, 268.0);
+        assert_eq!(second_std.y, 484.0);
+        assert_eq!(second_std.width, 76.0);
+        assert_eq!(second_std.height, 24.0);
 
         // 12 Tasti scientifici (2 colonne x 6 righe)
         let sci_btns = scientific_button_specs();
@@ -4138,7 +4298,9 @@ mod tests {
         assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
         assert_eq!(key_to_action("n"), Some("+/−"));
         assert_eq!(key_to_action("x"), Some("x↔y"));
-        assert_eq!(key_to_action("d"), Some("dup"));
+        assert_eq!(key_to_action("l"), Some("LSTx"));
+        assert_eq!(key_to_action("L"), Some("LSTx"));
+        assert_eq!(key_to_action("d"), None);
         assert_eq!(key_to_action("D"), Some("drop"));
         assert_eq!(key_to_action("r"), Some("R↓"));
         assert_eq!(key_to_action("R"), Some("R↑"));
@@ -4272,27 +4434,39 @@ mod tests {
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 360.0);
         assert_eq!(mode.window_height(), 660.0);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        let spec_std = toggle_button_spec(mode);
+        assert_eq!(spec_std.title, "Std");
+        assert_eq!(spec_std.x, 72.0);
+        assert_eq!(spec_std.y, 484.0);
+        assert_eq!(spec_std.height, 24.0);
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
         assert_eq!(mode.window_height(), 744.0);
-        assert_eq!(toggle_button_spec(mode).title, "prog");
+        let spec_sci = toggle_button_spec(mode);
+        assert_eq!(spec_sci.title, "Sci");
+        assert_eq!(spec_sci.x, 72.0);
+        assert_eq!(spec_sci.y, 568.0);
+        assert_eq!(spec_sci.height, 24.0);
 
         mode = mode.cycle();
         assert!(!mode.is_scientific());
         assert!(mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
         assert_eq!(mode.window_height(), 840.0);
-        assert_eq!(toggle_button_spec(mode).title, "base");
+        let spec_prog = toggle_button_spec(mode);
+        assert_eq!(spec_prog.title, "Prog");
+        assert_eq!(spec_prog.x, 72.0);
+        assert_eq!(spec_prog.y, 664.0);
+        assert_eq!(spec_prog.height, 24.0);
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360.0);
         assert_eq!(mode.window_height(), 660.0);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
     #[test]
@@ -5152,5 +5326,312 @@ mod tests {
         assert_eq!(y, "30");
         assert_eq!(z, "20");
         assert_eq!(t, "10");
+    }
+
+    #[test]
+    fn test_toggle_button_fits_prog_text_width() {
+        let prog_w = measured_prog_width();
+        assert!(
+            prog_w > 20.0 && prog_w < 30.0,
+            "Larghezza testo 'Prog': {}",
+            prog_w
+        );
+
+        let btn_w = toggle_button_width();
+        assert!(
+            btn_w >= prog_w + TOGGLE_BUTTON_MARGIN,
+            "Larghezza pulsante ({}) deve coprire larghezza testo ({}) + margine ({})",
+            btn_w,
+            prog_w,
+            TOGGLE_BUTTON_MARGIN
+        );
+        assert!(
+            btn_w >= prog_w + 12.0,
+            "Pulsante commutatore ({}) deve contenere 'Prog' ({}) per intero con margine",
+            btn_w,
+            prog_w
+        );
+
+        // Verifica le etichette per vista corrente
+        let std_spec = toggle_button_spec(ViewMode::Standard);
+        assert_eq!(std_spec.title, "Std");
+        assert_eq!(std_spec.x, 72.0);
+        assert_eq!(std_spec.y, 484.0);
+        assert_eq!(std_spec.height, 24.0);
+        assert_eq!(std_spec.width, btn_w);
+
+        let sci_spec = toggle_button_spec(ViewMode::Scientific);
+        assert_eq!(sci_spec.title, "Sci");
+        assert_eq!(sci_spec.x, 72.0);
+        assert_eq!(sci_spec.y, 568.0);
+        assert_eq!(sci_spec.height, 24.0);
+        assert_eq!(sci_spec.width, btn_w);
+
+        let prog_spec = toggle_button_spec(ViewMode::Programmer);
+        assert_eq!(prog_spec.title, "Prog");
+        assert_eq!(prog_spec.x, 72.0);
+        assert_eq!(prog_spec.y, 664.0);
+        assert_eq!(prog_spec.height, 24.0);
+        assert_eq!(prog_spec.width, btn_w);
+    }
+
+    #[test]
+    fn test_capsule_row_has_lstx_not_dup() {
+        for scientific in [false, true] {
+            let specs = capsule_button_specs(scientific);
+            assert_eq!(specs.len(), 7);
+            assert!(
+                specs.iter().any(|b| b.title == "LSTx"),
+                "La riga delle capsule deve contenere 'LSTx' (scientific: {scientific})"
+            );
+            assert!(
+                !specs.iter().any(|b| b.title == "dup"),
+                "La riga delle capsule non deve contenere 'dup' (scientific: {scientific})"
+            );
+            let lstx = specs.iter().find(|b| b.title == "LSTx").unwrap();
+            assert_eq!(lstx.width, 40.0);
+            assert_eq!(lstx.height, 28.0);
+            assert_eq!(lstx.shortcut, "L");
+            assert!(
+                lstx.tooltip.contains("richiama l'ultimo X — L"),
+                "Tooltip LSTx: {}",
+                lstx.tooltip
+            );
+        }
+
+        assert_eq!(action_to_op("LSTx"), Some(Op::LastX));
+        assert_eq!(action_to_op("lastx"), Some(Op::LastX));
+        assert_eq!(key_to_action("l"), Some("LSTx"));
+        assert_eq!(key_to_action("L"), Some("LSTx"));
+        assert_eq!(key_to_action("d"), None);
+    }
+
+    #[test]
+    fn test_backspace_and_clx_four_behavior_rows() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // Riga 1: numero in corso con cifre ("12")
+        // Caso A: ⌫ normale -> toglie l'ultima cifra ("1")
+        controller.handle_action("1");
+        controller.handle_action("2");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "12");
+        controller.handle_action("⌫");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "1");
+        assert_eq!(display_x.stringValue().to_string(), "1");
+
+        // Caso B: con 2º armato (CLX) -> X = 0 e cancella il numero
+        controller.handle_action("2º");
+        assert!(*controller.ivars().second_function.borrow());
+        controller.handle_action("⌫");
+        assert!(controller.ivars().buffer.borrow().is_empty());
+        assert_eq!(display_x.stringValue().to_string(), "0");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(0.0))
+        );
+        // Disarma 2º
+        controller.handle_action("2º");
+        assert!(!*controller.ivars().second_function.borrow());
+
+        // Riga 2 e 3: nessun numero in corso / senza cifre (buffer vuoto)
+        // Caso C: stack con valore [42.0], ⌫ normale -> X = 0
+        controller.handle_action("4");
+        controller.handle_action("2");
+        controller.handle_action("enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(42.0))
+        );
+        controller.handle_action("⌫");
+        assert_eq!(display_x.stringValue().to_string(), "0");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(0.0))
+        );
+
+        // Caso D: stack con valore [99.0], 2º armato (CLX) -> X = 0
+        controller.handle_action("9");
+        controller.handle_action("9");
+        controller.handle_action("enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(99.0))
+        );
+        controller.handle_action("2º");
+        controller.handle_action("⌫");
+        assert_eq!(display_x.stringValue().to_string(), "0");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(0.0))
+        );
+
+        // Caso E: azione diretta CLX con buffer -> azzera e X = 0
+        controller.handle_action("7");
+        controller.handle_action("CLX");
+        assert!(controller.ivars().buffer.borrow().is_empty());
+        assert_eq!(display_x.stringValue().to_string(), "0");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(0.0))
+        );
+    }
+
+    #[test]
+    fn test_enter_produces_op_enter() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        controller.handle_action("5");
+        controller.handle_action("enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(5.0), Value::Real(5.0)]
+        );
+        assert!(!controller.ivars().engine.borrow().lift_enabled());
+    }
+
+    #[test]
+    fn test_display_workflow_enter_number_op() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Inserimento '5' nel buffer
+        controller.handle_action("5");
+        assert_eq!(display_x.stringValue().to_string(), "5");
+        assert_eq!(display_y.stringValue().to_string(), "");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+
+        // 2. ENTER -> stack [5, 5], lift disabilitato, buffer vuoto
+        controller.handle_action("enter");
+        assert_eq!(display_x.stringValue().to_string(), "5");
+        assert_eq!(display_y.stringValue().to_string(), "5");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+        assert!(!controller.ivars().engine.borrow().lift_enabled());
+
+        // 3. Digitando '3' -> X="3", Y="5", Z="", T="" (NON "3, 5, 5")
+        controller.handle_action("3");
+        assert_eq!(display_x.stringValue().to_string(), "3");
+        assert_eq!(display_y.stringValue().to_string(), "5");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+
+        // 4. Operazione '+' -> 5 + 3 = 8
+        controller.handle_action("+");
+        assert_eq!(display_x.stringValue().to_string(), "8");
+        assert_eq!(display_y.stringValue().to_string(), "");
+        assert_eq!(display_z.stringValue().to_string(), "");
+        assert_eq!(display_t.stringValue().to_string(), "");
+        assert_eq!(controller.current_display_text(), "8");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(8.0)]
+        );
+        assert!(controller.ivars().engine.borrow().lift_enabled());
     }
 }
