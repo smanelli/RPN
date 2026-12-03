@@ -26,16 +26,20 @@ mod macos {
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, ProtocolObject};
-    use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+    use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
         NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
-        NSColor, NSEvent, NSEventModifierFlags, NSFont, NSFontWeightRegular, NSMenu, NSMenuItem,
-        NSPasteboard, NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView,
-        NSWindow, NSWindowStyleMask,
+        NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+        NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontWeightRegular,
+        NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
+        NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPasteboard,
+        NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView, NSWindow,
+        NSWindowStyleMask,
     };
     use objc2_foundation::{
-        MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
+        MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
+        NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, ns_string,
     };
     use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
 
@@ -59,6 +63,22 @@ mod macos {
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
     pub const SECOND_BUTTON_Y: f64 = 524.0;
+
+    /// Giallo deciso `#f7d51d` per il tasto 2º (modificatore giallo, distinto dall'arancione degli operatori).
+    pub const YELLOW_SECOND_RED: f64 = 0.9686;
+    pub const YELLOW_SECOND_GREEN: f64 = 0.8353;
+    pub const YELLOW_SECOND_BLUE: f64 = 0.1137;
+
+    /// Colore giallo di sistema personalizzato `#f7d51d` per il tasto `2º`.
+    #[must_use]
+    pub fn second_button_color() -> Retained<NSColor> {
+        NSColor::colorWithSRGBRed_green_blue_alpha(
+            YELLOW_SECOND_RED,
+            YELLOW_SECOND_GREEN,
+            YELLOW_SECOND_BLUE,
+            1.0,
+        )
+    }
 
     pub const ANGLE_BUTTON_WIDTH: f64 = 44.0;
     pub const ANGLE_BUTTON_HEIGHT: f64 = 24.0;
@@ -207,217 +227,266 @@ mod macos {
         font_size: f64,
     }
 
-    struct SciKeyDef {
-        title: &'static str,
-        tooltip: &'static str,
-        shortcut: &'static str,
-        font_size: f64,
+    /// Specifica di uno dei 12 slot scientifici (2 colonne x 6 righe), contenente entrambe le funzioni (livello 1 e 2).
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct SciKeySlot {
+        pub slot: usize,
+        pub x: f64,
+        pub y: f64,
+        pub level1_title: &'static str,
+        pub level1_desc: &'static str,
+        pub level1_shortcut: &'static str,
+        pub level2_title: &'static str,
+        pub level2_desc: &'static str,
+        pub level2_shortcut: &'static str,
+        pub tooltip: &'static str,
     }
 
-    const SCI_LEVEL1_DEFS: [SciKeyDef; 12] = [
+    /// Tabella delle 12 posizioni scientifiche stabili con le funzioni del livello 1 (sotto) e del livello 2 (sopra).
+    pub const SCI_SLOTS: [SciKeySlot; 12] = [
         // Pos 1 (Col 0, Row 5, y = 436)
-        SciKeyDef {
-            title: "x²",
-            tooltip: "quadrato — ⌥U",
-            shortcut: "⌥U",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 0,
+            x: 16.0,
+            y: 436.0,
+            level1_title: "x²",
+            level1_desc: "quadrato",
+            level1_shortcut: "⌥U",
+            level2_title: "1/x",
+            level2_desc: "uno su X",
+            level2_shortcut: "⌥I",
+            tooltip: "quadrato — ⌥U · con 2º: uno su X (⌥I)",
         },
         // Pos 2 (Col 0, Row 4, y = 352)
-        SciKeyDef {
-            title: "x³",
-            tooltip: "cubo — ⌥3",
-            shortcut: "⌥3",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 1,
+            x: 16.0,
+            y: 352.0,
+            level1_title: "x³",
+            level1_desc: "cubo",
+            level1_shortcut: "⌥3",
+            level2_title: "e^x",
+            level2_desc: "e elevato a X",
+            level2_shortcut: "⌥X",
+            tooltip: "cubo — ⌥3 · con 2º: e elevato a X (⌥X)",
         },
         // Pos 3 (Col 0, Row 3, y = 268)
-        SciKeyDef {
-            title: "xʸ",
-            tooltip: "x elevato a y — ⌥W",
-            shortcut: "⌥W",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 2,
+            x: 16.0,
+            y: 268.0,
+            level1_title: "xʸ",
+            level1_desc: "x elevato a y",
+            level1_shortcut: "⌥W",
+            level2_title: "ʸ√x",
+            level2_desc: "radice y-esima di x",
+            level2_shortcut: "⌥Y",
+            tooltip: "x elevato a y — ⌥W · con 2º: radice y-esima di x (⌥Y)",
         },
         // Pos 4 (Col 0, Row 2, y = 184)
-        SciKeyDef {
-            title: "10ˣ",
-            tooltip: "10 elevato a x — ⌥D",
-            shortcut: "⌥D",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 3,
+            x: 16.0,
+            y: 184.0,
+            level1_title: "10ˣ",
+            level1_desc: "10 elevato a x",
+            level1_shortcut: "⌥D",
+            level2_title: "π",
+            level2_desc: "pi greco",
+            level2_shortcut: "⌥P",
+            tooltip: "10 elevato a x — ⌥D · con 2º: pi greco (⌥P)",
         },
         // Pos 5 (Col 0, Row 1, y = 100)
-        SciKeyDef {
-            title: "EE",
-            tooltip: "notazione scientifica — ⌥N",
-            shortcut: "⌥N",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 4,
+            x: 16.0,
+            y: 100.0,
+            level1_title: "EE",
+            level1_desc: "notazione scientifica",
+            level1_shortcut: "⌥N",
+            level2_title: "e",
+            level2_desc: "costante e",
+            level2_shortcut: "⌥E",
+            tooltip: "notazione scientifica — ⌥N · con 2º: costante e (⌥E)",
         },
         // Pos 6 (Col 0, Row 0, y = 16)
-        SciKeyDef {
-            title: "√",
-            tooltip: "radice quadrata — ⌥Q",
-            shortcut: "⌥Q",
-            font_size: 20.0,
+        SciKeySlot {
+            slot: 5,
+            x: 16.0,
+            y: 16.0,
+            level1_title: "√",
+            level1_desc: "radice quadrata",
+            level1_shortcut: "⌥Q",
+            level2_title: "x!",
+            level2_desc: "fattoriale",
+            level2_shortcut: "⌥F",
+            tooltip: "radice quadrata — ⌥Q · con 2º: fattoriale (⌥F)",
         },
         // Pos 7 (Col 1, Row 5, y = 436)
-        SciKeyDef {
-            title: "∛",
-            tooltip: "radice cubica — ⌥B",
-            shortcut: "⌥B",
-            font_size: 20.0,
+        SciKeySlot {
+            slot: 6,
+            x: 100.0,
+            y: 436.0,
+            level1_title: "∛",
+            level1_desc: "radice cubica",
+            level1_shortcut: "⌥B",
+            level2_title: "sinh",
+            level2_desc: "seno iperbolico",
+            level2_shortcut: "⌥H",
+            tooltip: "radice cubica — ⌥B · con 2º: seno iperbolico (⌥H)",
         },
         // Pos 8 (Col 1, Row 4, y = 352)
-        SciKeyDef {
-            title: "ln",
-            tooltip: "logaritmo naturale — ⌥L",
-            shortcut: "⌥L",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 7,
+            x: 100.0,
+            y: 352.0,
+            level1_title: "ln",
+            level1_desc: "logaritmo naturale",
+            level1_shortcut: "⌥L",
+            level2_title: "cosh",
+            level2_desc: "coseno iperbolico",
+            level2_shortcut: "⌥O",
+            tooltip: "logaritmo naturale — ⌥L · con 2º: coseno iperbolico (⌥O)",
         },
         // Pos 9 (Col 1, Row 3, y = 268)
-        SciKeyDef {
-            title: "log",
-            tooltip: "logaritmo in base 10 — ⌥G",
-            shortcut: "⌥G",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 8,
+            x: 100.0,
+            y: 268.0,
+            level1_title: "log",
+            level1_desc: "logaritmo in base 10",
+            level1_shortcut: "⌥G",
+            level2_title: "tanh",
+            level2_desc: "tangente iperbolica",
+            level2_shortcut: "⌥Z",
+            tooltip: "logaritmo in base 10 — ⌥G · con 2º: tangente iperbolica (⌥Z)",
         },
         // Pos 10 (Col 1, Row 2, y = 184)
-        SciKeyDef {
-            title: "sin",
-            tooltip: "seno — ⌥S",
-            shortcut: "⌥S",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 9,
+            x: 100.0,
+            y: 184.0,
+            level1_title: "sin",
+            level1_desc: "seno",
+            level1_shortcut: "⌥S",
+            level2_title: "sin⁻¹",
+            level2_desc: "arcoseno",
+            level2_shortcut: "⌥J",
+            tooltip: "seno — ⌥S · con 2º: arcoseno (⌥J)",
         },
         // Pos 11 (Col 1, Row 1, y = 100)
-        SciKeyDef {
-            title: "cos",
-            tooltip: "coseno — ⌥C",
-            shortcut: "⌥C",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 10,
+            x: 100.0,
+            y: 100.0,
+            level1_title: "cos",
+            level1_desc: "coseno",
+            level1_shortcut: "⌥C",
+            level2_title: "cos⁻¹",
+            level2_desc: "arcocoseno",
+            level2_shortcut: "⌥K",
+            tooltip: "coseno — ⌥C · con 2º: arcocoseno (⌥K)",
         },
         // Pos 12 (Col 1, Row 0, y = 16)
-        SciKeyDef {
-            title: "tan",
-            tooltip: "tangente — ⌥T",
-            shortcut: "⌥T",
-            font_size: 18.0,
+        SciKeySlot {
+            slot: 11,
+            x: 100.0,
+            y: 16.0,
+            level1_title: "tan",
+            level1_desc: "tangente",
+            level1_shortcut: "⌥T",
+            level2_title: "tan⁻¹",
+            level2_desc: "arcotangente",
+            level2_shortcut: "⌥V",
+            tooltip: "tangente — ⌥T · con 2º: arcotangente (⌥V)",
         },
     ];
 
-    const SCI_LEVEL2_DEFS: [SciKeyDef; 12] = [
-        // Pos 1 (Col 0, Row 5, y = 436)
-        SciKeyDef {
-            title: "1/x",
-            tooltip: "uno su X — ⌥I",
-            shortcut: "⌥I",
-            font_size: 18.0,
-        },
-        // Pos 2 (Col 0, Row 4, y = 352)
-        SciKeyDef {
-            title: "e^x",
-            tooltip: "e elevato a X — ⌥X",
-            shortcut: "⌥X",
-            font_size: 18.0,
-        },
-        // Pos 3 (Col 0, Row 3, y = 268)
-        SciKeyDef {
-            title: "ʸ√x",
-            tooltip: "radice y-esima di x — ⌥Y",
-            shortcut: "⌥Y",
-            font_size: 18.0,
-        },
-        // Pos 4 (Col 0, Row 2, y = 184)
-        SciKeyDef {
-            title: "π",
-            tooltip: "pi greco — ⌥P",
-            shortcut: "⌥P",
-            font_size: 20.0,
-        },
-        // Pos 5 (Col 0, Row 1, y = 100)
-        SciKeyDef {
-            title: "e",
-            tooltip: "costante e — ⌥E",
-            shortcut: "⌥E",
-            font_size: 20.0,
-        },
-        // Pos 6 (Col 0, Row 0, y = 16)
-        SciKeyDef {
-            title: "x!",
-            tooltip: "fattoriale — ⌥F",
-            shortcut: "⌥F",
-            font_size: 18.0,
-        },
-        // Pos 7 (Col 1, Row 5, y = 436)
-        SciKeyDef {
-            title: "sinh",
-            tooltip: "seno iperbolico — ⌥H",
-            shortcut: "⌥H",
-            font_size: 16.0,
-        },
-        // Pos 8 (Col 1, Row 4, y = 352)
-        SciKeyDef {
-            title: "cosh",
-            tooltip: "coseno iperbolico — ⌥O",
-            shortcut: "⌥O",
-            font_size: 16.0,
-        },
-        // Pos 9 (Col 1, Row 3, y = 268)
-        SciKeyDef {
-            title: "tanh",
-            tooltip: "tangente iperbolica — ⌥Z",
-            shortcut: "⌥Z",
-            font_size: 16.0,
-        },
-        // Pos 10 (Col 1, Row 2, y = 184)
-        SciKeyDef {
-            title: "sin⁻¹",
-            tooltip: "arcoseno — ⌥J",
-            shortcut: "⌥J",
-            font_size: 16.0,
-        },
-        // Pos 11 (Col 1, Row 1, y = 100)
-        SciKeyDef {
-            title: "cos⁻¹",
-            tooltip: "arcocoseno — ⌥K",
-            shortcut: "⌥K",
-            font_size: 16.0,
-        },
-        // Pos 12 (Col 1, Row 0, y = 16)
-        SciKeyDef {
-            title: "tan⁻¹",
-            tooltip: "arcotangente — ⌥V",
-            shortcut: "⌥V",
-            font_size: 16.0,
-        },
-    ];
+    /// Risolve l'azione testuale per uno slot scientifico (0..12) e un livello (1 se false, 2 se true),
+    /// in modo completamente indipendente dal testo visualizzato sul pulsante.
+    #[must_use]
+    pub fn scientific_action_for_slot(slot: usize, is_second: bool) -> Option<&'static str> {
+        if slot >= SCI_SLOTS.len() {
+            return None;
+        }
+        if is_second {
+            Some(SCI_SLOTS[slot].level2_title)
+        } else {
+            Some(SCI_SLOTS[slot].level1_title)
+        }
+    }
 
-    const SCI_POSITIONS: [(f64, f64); 12] = [
-        (16.0, 436.0),  // Pos 1: Col 0, Row 5
-        (16.0, 352.0),  // Pos 2: Col 0, Row 4
-        (16.0, 268.0),  // Pos 3: Col 0, Row 3
-        (16.0, 184.0),  // Pos 4: Col 0, Row 2
-        (16.0, 100.0),  // Pos 5: Col 0, Row 1
-        (16.0, 16.0),   // Pos 6: Col 0, Row 0
-        (100.0, 436.0), // Pos 7: Col 1, Row 5
-        (100.0, 352.0), // Pos 8: Col 1, Row 4
-        (100.0, 268.0), // Pos 9: Col 1, Row 3
-        (100.0, 184.0), // Pos 10: Col 1, Row 2
-        (100.0, 100.0), // Pos 11: Col 1, Row 1
-        (100.0, 16.0),  // Pos 12: Col 1, Row 0
-    ];
+    /// Risolve l'operazione (`Op`) per uno slot scientifico e un livello.
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn scientific_op_for_slot(slot: usize, is_second: bool) -> Option<Op> {
+        scientific_action_for_slot(slot, is_second).and_then(action_to_op)
+    }
+
+    /// Crea il titolo attribuito a due righe per un tasto scientifico:
+    /// funzione livello 2 (piccolo, sopra) e funzione livello 1 (grande, sotto).
+    /// Lo scambio di enfasi (colore e peso) dipende da `is_second`:
+    /// - `is_second == false`: livello 1 a colore pieno, livello 2 attenuato (~45% opacità);
+    /// - `is_second == true`: livello 2 a colore pieno e in grassetto, livello 1 attenuato.
+    #[must_use]
+    pub fn make_scientific_attributed_title(
+        top_text: &str,
+        bot_text: &str,
+        is_second: bool,
+    ) -> Retained<NSAttributedString> {
+        let top_ns = NSString::from_str(top_text);
+        let bot_ns = NSString::from_str(bot_text);
+        let top_len = top_ns.length();
+        let bot_len = bot_ns.length();
+
+        let full_text = format!("{top_text}\n{bot_text}");
+        let full_ns = NSString::from_str(&full_text);
+
+        let attr =
+            NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &full_ns);
+
+        let para = NSMutableParagraphStyle::new();
+        para.setAlignment(NSTextAlignment::Center);
+        para.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+
+        let full_range = NSRange::new(0, top_len + 1 + bot_len);
+        let top_range = NSRange::new(0, top_len);
+        let bot_range = NSRange::new(top_len + 1, bot_len);
+
+        let (font_top, color_top, font_bot, color_bot) = if is_second {
+            let ft = NSFont::boldSystemFontOfSize(11.0);
+            let ct = NSColor::labelColor();
+            let fb = NSFont::systemFontOfSize(18.0);
+            let cb = NSColor::labelColor().colorWithAlphaComponent(0.45);
+            (ft, ct, fb, cb)
+        } else {
+            let ft = NSFont::systemFontOfSize(11.0);
+            let ct = NSColor::labelColor().colorWithAlphaComponent(0.45);
+            let fb = NSFont::systemFontOfSize(18.0);
+            let cb = NSColor::labelColor();
+            (ft, ct, fb, cb)
+        };
+
+        unsafe {
+            attr.addAttribute_value_range(NSParagraphStyleAttributeName, &para, full_range);
+            attr.addAttribute_value_range(NSFontAttributeName, &font_top, top_range);
+            attr.addAttribute_value_range(NSForegroundColorAttributeName, &color_top, top_range);
+            attr.addAttribute_value_range(NSFontAttributeName, &font_bot, bot_range);
+            attr.addAttribute_value_range(NSForegroundColorAttributeName, &color_bot, bot_range);
+        }
+
+        Retained::into_super(attr)
+    }
 
     /// Specifiche dei 12 tasti scientifici (2 colonne x 6 righe) in base al livello attivo (1 o 2).
     #[must_use]
     pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
-        let defs = if is_second {
-            &SCI_LEVEL2_DEFS
-        } else {
-            &SCI_LEVEL1_DEFS
-        };
-
         let mut specs = [ButtonSpec {
             title: "",
             tooltip: "",
             shortcut: "",
             is_orange: false,
-            font_size: 0.0,
+            font_size: 18.0,
             x: 0.0,
             y: 0.0,
             width: 76.0,
@@ -425,15 +494,20 @@ mod macos {
         }; 12];
 
         for i in 0..12 {
-            let (x, y) = SCI_POSITIONS[i];
+            let slot = &SCI_SLOTS[i];
+            let (title, shortcut) = if is_second {
+                (slot.level2_title, slot.level2_shortcut)
+            } else {
+                (slot.level1_title, slot.level1_shortcut)
+            };
             specs[i] = ButtonSpec {
-                title: defs[i].title,
-                tooltip: defs[i].tooltip,
-                shortcut: defs[i].shortcut,
+                title,
+                tooltip: slot.tooltip,
+                shortcut,
                 is_orange: false,
-                font_size: defs[i].font_size,
-                x,
-                y,
+                font_size: 18.0,
+                x: slot.x,
+                y: slot.y,
                 width: 76.0,
                 height: 76.0,
             };
@@ -1189,11 +1263,29 @@ mod macos {
         }
 
         impl RpnController {
-            /// Action per tutti i pulsanti operativi standard (tastierino, capsule, scientifici, bit op).
+            /// Action per tutti i pulsanti operativi standard (tastierino, capsule, bit op).
             #[unsafe(method(pressed:))]
             fn pressed(&self, sender: &NSButton) {
+                let tag = sender.tag() as usize;
+                if tag < SCI_SLOTS.len() && sender.action() == Some(sel!(pressedSci:)) {
+                    let is_second = *self.ivars().second_function.borrow();
+                    if let Some(action) = scientific_action_for_slot(tag, is_second) {
+                        self.handle_action(action);
+                        return;
+                    }
+                }
                 let title = sender.title().to_string();
                 self.handle_action(&title);
+            }
+
+            /// Action per i 12 tasti scientifici: risolve l'azione dallo slot e dal livello corrente, mai dal titolo.
+            #[unsafe(method(pressedSci:))]
+            fn pressed_sci_action(&self, sender: &NSButton) {
+                let tag = sender.tag() as usize;
+                let is_second = *self.ivars().second_function.borrow();
+                if let Some(action) = scientific_action_for_slot(tag, is_second) {
+                    self.handle_action(action);
+                }
             }
 
             /// Action per i tasti esadecimali A-F.
@@ -1525,28 +1617,32 @@ mod macos {
             }
         }
 
-        /// Commuta lo stato del tasto 2º e inverte titoli e tooltip dei 12 tasti scientifici.
+        /// Commuta lo stato del tasto 2º e scambia l'enfasi delle due etichette dei 12 tasti scientifici.
         fn toggle_second_function(&self) {
             let new_state = !*self.ivars().second_function.borrow();
             *self.ivars().second_function.borrow_mut() = new_state;
 
-            // Evidenzia il tasto 2º quando attivo
+            // Aggiorna lo stato di pressione del tasto 2º (interruttore a due stati di sistema)
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
-                let orange = NSColor::systemOrangeColor();
-                let tint = if new_state { Some(&*orange) } else { None };
-                btn.setContentTintColor(tint);
+                let state_val = if new_state {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                };
+                btn.setState(state_val);
             }
 
-            // Aggiorna titolo, tooltip e font dei 12 tasti scientifici
-            let specs = scientific_button_specs_level(new_state);
+            // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici
             let sci_btns = self.ivars().scientific_buttons.borrow();
             for (idx, btn) in sci_btns.iter().enumerate() {
-                if idx < specs.len() {
-                    let spec = &specs[idx];
-                    btn.setTitle(&NSString::from_str(spec.title));
-                    btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                    let font = NSFont::systemFontOfSize(spec.font_size);
-                    btn.setFont(Some(&font));
+                if idx < SCI_SLOTS.len() {
+                    let slot = &SCI_SLOTS[idx];
+                    let attr_title = make_scientific_attributed_title(
+                        slot.level2_title,
+                        slot.level1_title,
+                        new_state,
+                    );
+                    btn.setAttributedTitle(&attr_title);
                 }
             }
         }
@@ -2461,22 +2557,29 @@ mod macos {
                 capsule_buttons.push(button);
             } else if idx < 39 {
                 // Scientifici (12 tasti)
+                let sci_idx = idx - 27;
+                let slot = &SCI_SLOTS[sci_idx];
+                let attr_title =
+                    make_scientific_attributed_title(slot.level2_title, slot.level1_title, false);
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
-                        &btn_title,
+                        ns_string!(""),
                         Some(&controller),
-                        Some(sel!(pressed:)),
+                        Some(sel!(pressedSci:)),
                         mtm,
                     )
                 };
+                button.setTag(sci_idx as isize);
                 button.setFrame(NSRect::new(
                     NSPoint::new(spec.x, spec.y),
                     NSSize::new(spec.width, spec.height),
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                let btn_font = NSFont::systemFontOfSize(spec.font_size);
-                button.setFont(Some(&btn_font));
-                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                if let Some(cell) = button.cell() {
+                    cell.setWraps(true);
+                }
+                button.setAttributedTitle(&attr_title);
+                button.setToolTip(Some(&NSString::from_str(slot.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 scientific_buttons.push(button);
@@ -2501,7 +2604,8 @@ mod macos {
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
             } else if idx == 40 {
-                // Tasto seconda funzione (2º, 1 tasto)
+                // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
+                let yellow_color = second_button_color();
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -2515,6 +2619,9 @@ mod macos {
                     NSSize::new(spec.width, spec.height),
                 ));
                 button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                button.setButtonType(NSButtonType::PushOnPushOff);
+                button.setContentTintColor(Some(&yellow_color));
+                button.setState(NSControlStateValueOff);
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
@@ -2696,6 +2803,104 @@ mod tests {
                 );
             }
         }
+
+        // Verifica che i 12 tasti scientifici portino esattamente due etichette distinte ciascuno
+        assert_eq!(
+            SCI_SLOTS.len(),
+            12,
+            "Devono esserci esattamente 12 slot scientifici"
+        );
+        for slot in &SCI_SLOTS {
+            assert!(
+                !slot.level1_title.is_empty(),
+                "Slot {} deve avere un'etichetta per il livello 1",
+                slot.slot + 1
+            );
+            assert!(
+                !slot.level2_title.is_empty(),
+                "Slot {} deve avere un'etichetta per il livello 2",
+                slot.slot + 1
+            );
+            assert_ne!(
+                slot.level1_title,
+                slot.level2_title,
+                "Slot {} deve avere etichette distinte per i due livelli",
+                slot.slot + 1
+            );
+            assert!(
+                slot.tooltip.contains(slot.level1_desc),
+                "Tooltip dello slot {} deve citare la funzione livello 1",
+                slot.slot + 1
+            );
+            assert!(
+                slot.tooltip.contains(slot.level2_desc),
+                "Tooltip dello slot {} deve citare la funzione livello 2",
+                slot.slot + 1
+            );
+            assert!(
+                slot.tooltip.contains(" · con 2º: "),
+                "Tooltip dello slot {} deve contenere il separatore ' · con 2º: '",
+                slot.slot + 1
+            );
+        }
+    }
+
+    #[test]
+    fn test_scientific_slot_action_resolution_independent_of_title() {
+        assert_eq!(
+            SCI_SLOTS.len(),
+            12,
+            "Devono esserci esattamente 12 slot scientifici"
+        );
+        for slot_idx in 0..12 {
+            // Risoluzione azione livello 1
+            let act1 = scientific_action_for_slot(slot_idx, false)
+                .expect("Azione livello 1 deve essere definita");
+            let op1 =
+                action_to_op(act1).expect("Azione livello 1 deve mappare su un'operazione valida");
+
+            // Risoluzione azione livello 2
+            let act2 = scientific_action_for_slot(slot_idx, true)
+                .expect("Azione livello 2 deve essere definita");
+            let op2 =
+                action_to_op(act2).expect("Azione livello 2 deve mappare su un'operazione valida");
+
+            // scientific_op_for_slot deve restituire le medesime operazioni
+            assert_eq!(scientific_op_for_slot(slot_idx, false), Some(op1));
+            assert_eq!(scientific_op_for_slot(slot_idx, true), Some(op2));
+
+            // I due livelli devono essere distinti
+            assert_ne!(act1, act2);
+            assert_ne!(op1, op2);
+
+            // Prova che il titolo multilinea a video ("sin⁻¹\nsin") NON può essere risolto
+            // da action_to_op: la risoluzione del clic DEVE usare slot + livello, mai il titolo.
+            let displayed_multiline_title = format!("{act2}\n{act1}");
+            assert!(
+                action_to_op(&displayed_multiline_title).is_none(),
+                "Il titolo visualizzato a due righe '{displayed_multiline_title}' non deve essere risolvibile da action_to_op"
+            );
+        }
+    }
+
+    #[test]
+    fn test_second_button_yellow_and_spec() {
+        let spec = second_button_spec(true);
+        assert_eq!(spec.title, "2º");
+        assert_eq!(spec.shortcut, "⌥2");
+        assert!(
+            spec.tooltip
+                .contains("seconda funzione: inverte i tasti scientifici — ⌥2")
+        );
+        assert_eq!(spec.x, 16.0);
+        assert_eq!(spec.y, SECOND_BUTTON_Y);
+        assert_eq!(spec.width, SECOND_BUTTON_WIDTH);
+        assert_eq!(spec.height, SECOND_BUTTON_HEIGHT);
+
+        // Verifica costanti RGB del giallo deciso #f7d51d
+        assert_eq!(YELLOW_SECOND_RED, 0.9686);
+        assert_eq!(YELLOW_SECOND_GREEN, 0.8353);
+        assert_eq!(YELLOW_SECOND_BLUE, 0.1137);
     }
 
     #[test]
