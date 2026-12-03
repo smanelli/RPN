@@ -52,6 +52,10 @@ pub enum Op {
     RotateLeft,
     RotateRight,
     ByteFlip,
+    // Nuove operazioni stack HP (Fase 8j1)
+    Enter,
+    LastX,
+    ClearX,
 }
 
 impl Op {
@@ -101,7 +105,7 @@ impl Op {
             | Op::Factorial
             | Op::BitNot
             | Op::ByteFlip => 1,
-            Op::Clear | Op::Pi | Op::E => 0,
+            Op::Clear | Op::Pi | Op::E | Op::Enter | Op::LastX | Op::ClearX => 0,
         }
     }
 
@@ -118,6 +122,9 @@ impl Op {
             "^" => Some(Op::Pow),
             "<<" => Some(Op::Shl),
             ">>" => Some(Op::Shr),
+            t if t.eq_ignore_ascii_case("enter") => Some(Op::Enter),
+            t if t.eq_ignore_ascii_case("lastx") => Some(Op::LastX),
+            t if t.eq_ignore_ascii_case("clx") => Some(Op::ClearX),
             t if t.eq_ignore_ascii_case("dup") => Some(Op::Dup),
             t if t.eq_ignore_ascii_case("swap") => Some(Op::Swap),
             t if t.eq_ignore_ascii_case("drop") => Some(Op::Drop),
@@ -211,6 +218,9 @@ impl Op {
             Op::RotateLeft => "ROL",
             Op::RotateRight => "ROR",
             Op::ByteFlip => "BSWAP",
+            Op::Enter => "enter",
+            Op::LastX => "lastx",
+            Op::ClearX => "clx",
         }
     }
 }
@@ -275,6 +285,10 @@ mod tests {
         assert_eq!(Op::RotateLeft.arity(), 2);
         assert_eq!(Op::RotateRight.arity(), 2);
         assert_eq!(Op::ByteFlip.arity(), 1);
+        // Nuove operazioni stack HP (Fase 8j1)
+        assert_eq!(Op::Enter.arity(), 0);
+        assert_eq!(Op::LastX.arity(), 0);
+        assert_eq!(Op::ClearX.arity(), 0);
     }
 
     #[test]
@@ -288,6 +302,9 @@ mod tests {
         assert_eq!(Op::from_token("^"), Some(Op::Pow));
         assert_eq!(Op::from_token("<<"), Some(Op::Shl));
         assert_eq!(Op::from_token(">>"), Some(Op::Shr));
+        assert_eq!(Op::from_token("enter"), Some(Op::Enter));
+        assert_eq!(Op::from_token("lastx"), Some(Op::LastX));
+        assert_eq!(Op::from_token("clx"), Some(Op::ClearX));
         assert_eq!(Op::from_token("sqrt"), Some(Op::Sqrt));
         assert_eq!(Op::from_token("ln"), Some(Op::Ln));
         assert_eq!(Op::from_token("log"), Some(Op::Log10));
@@ -328,6 +345,18 @@ mod tests {
         assert_eq!(Op::from_token("dup"), Some(Op::Dup));
         assert_eq!(Op::from_token("DUP"), Some(Op::Dup));
         assert_eq!(Op::from_token("Dup"), Some(Op::Dup));
+
+        assert_eq!(Op::from_token("enter"), Some(Op::Enter));
+        assert_eq!(Op::from_token("ENTER"), Some(Op::Enter));
+        assert_eq!(Op::from_token("Enter"), Some(Op::Enter));
+
+        assert_eq!(Op::from_token("lastx"), Some(Op::LastX));
+        assert_eq!(Op::from_token("LASTX"), Some(Op::LastX));
+        assert_eq!(Op::from_token("LastX"), Some(Op::LastX));
+
+        assert_eq!(Op::from_token("clx"), Some(Op::ClearX));
+        assert_eq!(Op::from_token("CLX"), Some(Op::ClearX));
+        assert_eq!(Op::from_token("Clx"), Some(Op::ClearX));
 
         assert_eq!(Op::from_token("swap"), Some(Op::Swap));
         assert_eq!(Op::from_token("SWAP"), Some(Op::Swap));
@@ -515,12 +544,18 @@ mod tests {
         assert_eq!(Op::RotateLeft.symbol(), "ROL");
         assert_eq!(Op::RotateRight.symbol(), "ROR");
         assert_eq!(Op::ByteFlip.symbol(), "BSWAP");
+        assert_eq!(Op::Enter.symbol(), "enter");
+        assert_eq!(Op::LastX.symbol(), "lastx");
+        assert_eq!(Op::ClearX.symbol(), "clx");
     }
 
     #[test]
     fn test_display() {
         assert_eq!(format!("{}", Op::Add), "+");
         assert_eq!(format!("{}", Op::Dup), "dup");
+        assert_eq!(format!("{}", Op::Enter), "enter");
+        assert_eq!(format!("{}", Op::LastX), "lastx");
+        assert_eq!(format!("{}", Op::ClearX), "clx");
         assert_eq!(format!("{}", Op::Neg), "neg");
         assert_eq!(format!("{}", Op::Percent), "%");
         assert_eq!(format!("{}", Op::RollDown), "rd");

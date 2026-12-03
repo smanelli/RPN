@@ -464,3 +464,105 @@ fn test_cli_bitwise_operations() {
     assert!(stdout_p2.is_empty());
     assert!(stderr_p2.contains("stack insufficiente per 'NOT': richiesti 1, presenti 0"));
 }
+
+#[test]
+fn test_cli_hp_stack_semantics() {
+    let cases: &[(&str, &str)] = &[
+        ("5 enter +", "10\n"),
+        ("5 enter enter", "5\n"),
+        ("2 enter 3 +", "5\n"),
+        ("5 enter 7", "7\n"),
+        ("5 clx 7", "7\n"),
+        ("2 sqrt lastx", "2\n"),
+        ("2 3 + lastx", "3\n"),
+        ("2 enter 3 + lastx", "3\n"),
+        ("2 sqrt clx lastx", "2\n"),
+        ("2 3 swap lastx", "0\n"),
+        ("enter", "0\n"),
+        ("5 dup", "5\n"),
+        ("5 dup *", "25\n"),
+    ];
+
+    for (expr, expected_stdout) in cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito con -e per '{}'", expr);
+        assert_eq!(&stdout, expected_stdout, "Stdout errato per '{}'", expr);
+        assert!(
+            stderr.is_empty(),
+            "Stderr atteso vuoto per '{}', trovato: {}",
+            expr,
+            stderr
+        );
+
+        // Anche come argomenti posizionali
+        let tokens: Vec<&str> = expr.split_whitespace().collect();
+        let (code_pos, stdout_pos, stderr_pos) = run_rpn(&tokens);
+        assert_eq!(code_pos, Some(0), "Fallito posizionale per '{:?}'", tokens);
+        assert_eq!(
+            &stdout_pos, expected_stdout,
+            "Stdout posizionale errato per '{:?}'",
+            tokens
+        );
+        assert!(stderr_pos.is_empty());
+    }
+}
+
+#[test]
+fn test_cli_hp_stack_with_stack_flag() {
+    // 5 enter enter -> tre livelli uguali a 5
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "5 enter enter\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[5, 5, 5]\n");
+    assert!(stderr.is_empty());
+
+    // 5 enter 7 -> Y = 5, X = 7 (7 sostituisce la cima duplicata da enter)
+    let (code2, stdout2, stderr2) = run_rpn_with_stdin(&["--stack"], "5 enter 7\n");
+    assert_eq!(code2, Some(0));
+    assert_eq!(stdout2, "[5, 7]\n");
+    assert!(stderr2.is_empty());
+
+    // 5 clx 7 -> un solo livello: 7 (CLX non lascia il suo 0 sotto)
+    let (code3, stdout3, stderr3) = run_rpn_with_stdin(&["--stack"], "5 clx 7\n");
+    assert_eq!(code3, Some(0));
+    assert_eq!(stdout3, "[7]\n");
+    assert!(stderr3.is_empty());
+
+    // enter su stack vuoto -> due livelli a 0
+    let (code4, stdout4, stderr4) = run_rpn_with_stdin(&["--stack"], "enter\n");
+    assert_eq!(code4, Some(0));
+    assert_eq!(stdout4, "[0, 0]\n");
+    assert!(stderr4.is_empty());
+
+    // 5 dup resta disponibile e produce due livelli a 5
+    let (code5, stdout5, stderr5) = run_rpn_with_stdin(&["--stack"], "5 dup\n");
+    assert_eq!(code5, Some(0));
+    assert_eq!(stdout5, "[5, 5]\n");
+    assert!(stderr5.is_empty());
+}
+
+#[test]
+fn test_cli_hp_undo_in_repl() {
+    // Dopo 5 enter, undo ripristina lo stato precedente e lift_enabled = true;
+    // quindi 7 successivo viene impilato ([5, 7]) anziché sovrascrivere [7].
+    let input_enter = "5\nenter\nu\n7\n";
+    let (code1, stdout1, stderr1) = run_rpn_with_stdin(&["--stack"], input_enter);
+    assert_eq!(code1, Some(0));
+    assert_eq!(stdout1, "[5]\n[5, 5]\n[5]\n[5, 7]\n");
+    assert!(stderr1.is_empty());
+
+    // Dopo 5 clx, undo ripristina lo stack [5] e lift_enabled = true;
+    // quindi 7 successivo viene impilato ([5, 7]).
+    let input_clx = "5\nclx\nu\n7\n";
+    let (code2, stdout2, stderr2) = run_rpn_with_stdin(&["--stack"], input_clx);
+    assert_eq!(code2, Some(0));
+    assert_eq!(stdout2, "[5]\n[0]\n[5]\n[5, 7]\n");
+    assert!(stderr2.is_empty());
+
+    // Dopo 5 enter 7, undo ripristina [5, 5] con lift_enabled = false;
+    // il successivo 8 sovrascrive la cima duplicata -> [5, 8].
+    let input_replace = "5 enter 7\nu\n8\n";
+    let (code3, stdout3, stderr3) = run_rpn_with_stdin(&["--stack"], input_replace);
+    assert_eq!(code3, Some(0));
+    assert_eq!(stdout3, "[5, 7]\n[5, 5]\n[5, 8]\n");
+    assert!(stderr3.is_empty());
+}

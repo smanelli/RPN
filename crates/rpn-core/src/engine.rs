@@ -122,6 +122,8 @@ impl Outcome {
 struct Snapshot {
     stack: Vec<Value>,
     registers: [Value; REGISTERS],
+    last_x: Value,
+    lift_enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +134,8 @@ pub struct Engine {
     angle_mode: AngleMode,
     number_mode: NumberMode,
     base: Base,
+    last_x: Value,
+    lift_enabled: bool,
 }
 
 impl Default for Engine {
@@ -150,6 +154,8 @@ impl Engine {
             angle_mode: AngleMode::Rad,
             number_mode: NumberMode::Real,
             base: Base::Dec,
+            last_x: Value::Real(0.0),
+            lift_enabled: true,
         }
     }
 
@@ -192,6 +198,9 @@ impl Engine {
                         *val = Value::Int(v as i64);
                     }
                 }
+                if let Value::Real(v) = self.last_x {
+                    self.last_x = Value::Int(v as i64);
+                }
             }
             NumberMode::Real => {
                 for val in &mut self.stack {
@@ -203,6 +212,9 @@ impl Engine {
                     if let Value::Int(i) = *val {
                         *val = Value::Real(i as f64);
                     }
+                }
+                if let Value::Int(i) = self.last_x {
+                    self.last_x = Value::Real(i as f64);
                 }
             }
         }
@@ -253,14 +265,32 @@ impl Engine {
         self.registers.get(index).copied()
     }
 
-    fn push_history(&mut self, prev_stack: Vec<Value>, prev_registers: [Value; REGISTERS]) {
+    /// Ultimo valore di X prima dell'ultima funzione numerica (LAST X).
+    #[must_use]
+    pub fn last_x(&self) -> Value {
+        self.last_x
+    }
+
+    /// Stato del sollevamento dello stack.
+    #[must_use]
+    pub fn lift_enabled(&self) -> bool {
+        self.lift_enabled
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            stack: self.stack.clone(),
+            registers: self.registers,
+            last_x: self.last_x,
+            lift_enabled: self.lift_enabled,
+        }
+    }
+
+    fn push_history(&mut self, snapshot: Snapshot) {
         if self.history.len() >= MAX_UNDO_DEPTH {
             self.history.pop_front();
         }
-        self.history.push_back(Snapshot {
-            stack: prev_stack,
-            registers: prev_registers,
-        });
+        self.history.push_back(snapshot);
     }
 
     /// Un passo annullabile. Granularità: una azione, cioè un `Outcome` (un token applicato).
@@ -269,6 +299,8 @@ impl Engine {
         if let Some(prev) = self.history.pop_back() {
             self.stack = prev.stack;
             self.registers = prev.registers;
+            self.last_x = prev.last_x;
+            self.lift_enabled = prev.lift_enabled;
             true
         } else {
             false
@@ -288,16 +320,27 @@ impl Engine {
     }
 
     pub fn push(&mut self, value: Value) {
-        let prev_stack = self.stack.clone();
-        let prev_registers = self.registers;
-        self.push_history(prev_stack, prev_registers);
+        let prev = self.snapshot();
+        self.push_history(prev);
         self.stack.push(value);
     }
 
+    /// Impila se `lift_enabled`, altrimenti sostituisce la cima. Dopo, `lift_enabled = true`.
+    pub fn push_number(&mut self, value: Value) {
+        let prev = self.snapshot();
+        if self.lift_enabled || self.stack.is_empty() {
+            self.stack.push(value);
+        } else {
+            let last = self.stack.len() - 1;
+            self.stack[last] = value;
+        }
+        self.lift_enabled = true;
+        self.push_history(prev);
+    }
+
     pub fn clear(&mut self) {
-        let prev_stack = self.stack.clone();
-        let prev_registers = self.registers;
-        self.push_history(prev_stack, prev_registers);
+        let prev = self.snapshot();
+        self.push_history(prev);
         self.stack.clear();
     }
 
@@ -320,10 +363,56 @@ impl Engine {
                     return Err(RpnError::StackUnderflow { op, needed, found });
                 }
 
-                let prev_stack = self.stack.clone();
-                let prev_registers = self.registers;
+                let prev_snapshot = self.snapshot();
+                let x_before = if is_numeric_op(op) {
+                    Some(self.stack[found - 1])
+                } else {
+                    None
+                };
 
                 let outcome = match op {
+                    Op::Enter => {
+                        let zero = match self.number_mode {
+                            NumberMode::Real => Value::Real(0.0),
+                            NumberMode::Integer => Value::Int(0),
+                        };
+                        if self.stack.is_empty() {
+                            self.stack.push(zero);
+                            self.stack.push(zero);
+                        } else {
+                            let val = *self.stack.last().expect("stack is not empty");
+                            self.stack.push(val);
+                        }
+                        self.lift_enabled = false;
+                        Outcome::Applied {
+                            op,
+                            top: self.top(),
+                        }
+                    }
+                    Op::LastX => {
+                        self.stack.push(self.last_x);
+                        self.lift_enabled = true;
+                        Outcome::Applied {
+                            op,
+                            top: Some(self.last_x),
+                        }
+                    }
+                    Op::ClearX => {
+                        let zero = match self.number_mode {
+                            NumberMode::Real => Value::Real(0.0),
+                            NumberMode::Integer => Value::Int(0),
+                        };
+                        if let Some(top) = self.stack.last_mut() {
+                            *top = zero;
+                        } else {
+                            self.stack.push(zero);
+                        }
+                        self.lift_enabled = false;
+                        Outcome::Applied {
+                            op,
+                            top: Some(zero),
+                        }
+                    }
                     Op::Add => {
                         let b = self.stack.pop().expect("stack has enough elements");
                         let a = self.stack.pop().expect("stack has enough elements");
@@ -532,11 +621,13 @@ impl Engine {
                     Op::Pi => {
                         let val = Value::Real(std::f64::consts::PI);
                         self.stack.push(val);
+                        self.lift_enabled = true;
                         Outcome::Applied { op, top: Some(val) }
                     }
                     Op::E => {
                         let val = Value::Real(std::f64::consts::E);
                         self.stack.push(val);
+                        self.lift_enabled = true;
                         Outcome::Applied { op, top: Some(val) }
                     }
                     Op::Square => {
@@ -814,7 +905,12 @@ impl Engine {
                     }
                 };
 
-                self.push_history(prev_stack, prev_registers);
+                if let Some(x) = x_before {
+                    self.last_x = x;
+                    self.lift_enabled = true;
+                }
+
+                self.push_history(prev_snapshot);
                 Ok(outcome)
             }
             Command::Store(register) => {
@@ -833,10 +929,9 @@ impl Engine {
                     });
                 }
                 let val = *self.stack.last().expect("stack has at least 1 element");
-                let prev_stack = self.stack.clone();
-                let prev_registers = self.registers;
+                let prev_snapshot = self.snapshot();
                 self.registers[register] = val;
-                self.push_history(prev_stack, prev_registers);
+                self.push_history(prev_snapshot);
                 Ok(Outcome::Stored {
                     register,
                     top: Some(val),
@@ -849,10 +944,9 @@ impl Engine {
                     });
                 }
                 let val = self.registers[register];
-                let prev_stack = self.stack.clone();
-                let prev_registers = self.registers;
+                let prev_snapshot = self.snapshot();
                 self.stack.push(val);
-                self.push_history(prev_stack, prev_registers);
+                self.push_history(prev_snapshot);
                 Ok(Outcome::Recalled {
                     register,
                     value: val,
@@ -905,10 +999,9 @@ impl Engine {
                 match val {
                     Value::Int(i) => {
                         let res = Value::Int(i ^ (1i64.wrapping_shl(bit as u32)));
-                        let prev_stack = self.stack.clone();
-                        let prev_registers = self.registers;
+                        let prev_snapshot = self.snapshot();
                         self.stack[last] = res;
-                        self.push_history(prev_stack, prev_registers);
+                        self.push_history(prev_snapshot);
                         Ok(Outcome::BitToggled {
                             bit,
                             top: Some(res),
@@ -950,7 +1043,7 @@ impl Engine {
                                 });
                             }
                             let val = Value::Real(num);
-                            working.push(val);
+                            working.push_number(val);
                             outcomes.push(Outcome::Pushed(val));
                             idx += 1;
                         } else if looks_like_number(token) {
@@ -966,7 +1059,7 @@ impl Engine {
                     NumberMode::Integer => {
                         let i = parse_integer_token(token, working.base)?;
                         let val = Value::Int(i);
-                        working.push(val);
+                        working.push_number(val);
                         outcomes.push(Outcome::Pushed(val));
                         idx += 1;
                     }
@@ -977,6 +1070,49 @@ impl Engine {
         *self = working;
         Ok(outcomes)
     }
+}
+
+const fn is_numeric_op(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Add
+            | Op::Sub
+            | Op::Mul
+            | Op::Div
+            | Op::Neg
+            | Op::Percent
+            | Op::Sqrt
+            | Op::Ln
+            | Op::Log10
+            | Op::Exp
+            | Op::Inv
+            | Op::Sin
+            | Op::Cos
+            | Op::Tan
+            | Op::Square
+            | Op::Cube
+            | Op::Cbrt
+            | Op::Exp10
+            | Op::Sinh
+            | Op::Cosh
+            | Op::Tanh
+            | Op::Asin
+            | Op::Acos
+            | Op::Atan
+            | Op::Factorial
+            | Op::Pow
+            | Op::NthRoot
+            | Op::Ee
+            | Op::BitNot
+            | Op::BitAnd
+            | Op::BitOr
+            | Op::BitXor
+            | Op::Shl
+            | Op::Shr
+            | Op::RotateLeft
+            | Op::RotateRight
+            | Op::ByteFlip
+    )
 }
 
 fn parse_integer_token(token: &str, base: Base) -> Result<i64, RpnError> {
@@ -3904,5 +4040,229 @@ mod tests {
                 token: "bit 64".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn test_hp_enter_and_lift_semantics() {
+        // 5 enter + -> 10
+        let mut e1 = Engine::new();
+        e1.eval_line("5 enter +").expect("5 enter +");
+        assert_eq!(e1.stack(), &[r(10.0)]);
+        assert_eq!(e1.top(), Some(r(10.0)));
+        assert!(e1.lift_enabled());
+
+        // 5 enter enter -> tre livelli uguali a 5, cima 5
+        let mut e2 = Engine::new();
+        e2.eval_line("5 enter enter").expect("5 enter enter");
+        assert_eq!(e2.stack(), &[r(5.0), r(5.0), r(5.0)]);
+        assert_eq!(e2.top(), Some(r(5.0)));
+        assert!(!e2.lift_enabled());
+
+        // 2 enter 3 + -> 5
+        let mut e3 = Engine::new();
+        e3.eval_line("2 enter 3 +").expect("2 enter 3 +");
+        assert_eq!(e3.stack(), &[r(5.0)]);
+
+        // 5 enter 7 -> Y = 5, X = 7 (il 7 sostituisce, non impila)
+        let mut e4 = Engine::new();
+        e4.eval_line("5 enter 7").expect("5 enter 7");
+        assert_eq!(e4.stack(), &[r(5.0), r(7.0)]);
+        assert_eq!(e4.top(), Some(r(7.0)));
+        assert!(e4.lift_enabled());
+
+        // enter su stack vuoto -> due livelli a 0
+        let mut e5 = Engine::new();
+        e5.eval_line("enter").expect("enter su stack vuoto");
+        assert_eq!(e5.stack(), &[r(0.0), r(0.0)]);
+        assert_eq!(e5.top(), Some(r(0.0)));
+        assert!(!e5.lift_enabled());
+
+        // enter su stack vuoto in modalità intera -> due livelli a 0 intero
+        let mut e6 = Engine::new();
+        e6.set_number_mode(NumberMode::Integer);
+        e6.eval_line("enter").expect("enter vuoto int");
+        assert_eq!(e6.stack(), &[Value::Int(0), Value::Int(0)]);
+        assert!(!e6.lift_enabled());
+
+        // In modalità intera: 5 enter 7 -> Y = 5, X = 7
+        let mut e7 = Engine::new();
+        e7.eval_line("int 5 enter 7").expect("int 5 enter 7");
+        assert_eq!(e7.stack(), &[Value::Int(5), Value::Int(7)]);
+        assert_eq!(e7.top(), Some(Value::Int(7)));
+    }
+
+    #[test]
+    fn test_hp_clx_semantics() {
+        // 5 clx 7 -> un solo livello: 7 (CLX non lascia il suo 0 sotto)
+        let mut e1 = Engine::new();
+        e1.eval_line("5 clx 7").expect("5 clx 7");
+        assert_eq!(e1.stack(), &[r(7.0)]);
+        assert_eq!(e1.top(), Some(r(7.0)));
+        assert!(e1.lift_enabled());
+
+        // 5 clx -> cima = 0
+        let mut e2 = Engine::new();
+        e2.eval_line("5 clx").expect("5 clx");
+        assert_eq!(e2.stack(), &[r(0.0)]);
+        assert_eq!(e2.top(), Some(r(0.0)));
+        assert!(!e2.lift_enabled());
+
+        // clx su stack vuoto -> impila 0 e disabilita il lift
+        let mut e3 = Engine::new();
+        e3.eval_line("clx").expect("clx vuoto");
+        assert_eq!(e3.stack(), &[r(0.0)]);
+        assert!(!e3.lift_enabled());
+
+        // clx su stack vuoto in modalità intera -> impila 0 intero
+        let mut e4 = Engine::new();
+        e4.set_number_mode(NumberMode::Integer);
+        e4.eval_line("clx").expect("clx vuoto int");
+        assert_eq!(e4.stack(), &[Value::Int(0)]);
+        assert!(!e4.lift_enabled());
+
+        // 5 clx 7 in modalità intera -> un solo livello: 7 intero
+        let mut e5 = Engine::new();
+        e5.eval_line("int 5 clx 7").expect("int 5 clx 7");
+        assert_eq!(e5.stack(), &[Value::Int(7)]);
+    }
+
+    #[test]
+    fn test_hp_lastx_semantics() {
+        // Valore iniziale di last_x è 0.0
+        let e0 = Engine::new();
+        assert_eq!(e0.last_x(), r(0.0));
+        assert!(e0.lift_enabled());
+
+        // 2 sqrt lastx -> 2
+        let mut e1 = Engine::new();
+        e1.eval_line("2 sqrt lastx").expect("2 sqrt lastx");
+        assert_eq!(e1.top(), Some(r(2.0)));
+        assert_eq!(e1.stack(), &[r(2.0_f64.sqrt()), r(2.0)]);
+
+        // 2 3 + lastx -> 3
+        let mut e2 = Engine::new();
+        e2.eval_line("2 3 + lastx").expect("2 3 + lastx");
+        assert_eq!(e2.top(), Some(r(3.0)));
+        assert_eq!(e2.stack(), &[r(5.0), r(3.0)]);
+
+        // 2 enter 3 + lastx -> 3
+        let mut e3 = Engine::new();
+        e3.eval_line("2 enter 3 + lastx")
+            .expect("2 enter 3 + lastx");
+        assert_eq!(e3.top(), Some(r(3.0)));
+        assert_eq!(e3.stack(), &[r(5.0), r(3.0)]);
+
+        // 2 sqrt clx lastx -> 2 (CLX non tocca LAST X)
+        let mut e4 = Engine::new();
+        e4.eval_line("2 sqrt clx lastx").expect("2 sqrt clx lastx");
+        assert_eq!(e4.top(), Some(r(2.0)));
+        assert_eq!(e4.stack(), &[r(0.0), r(2.0)]);
+
+        // 2 3 swap lastx -> 0: nessuna funzione numerica è ancora stata eseguita
+        let mut e5 = Engine::new();
+        e5.eval_line("2 3 swap lastx").expect("2 3 swap lastx");
+        assert_eq!(e5.top(), Some(r(0.0)));
+        assert_eq!(e5.stack(), &[r(3.0), r(2.0), r(0.0)]);
+
+        // Operazioni di manipolazione dello stack non toccano LAST X né modificano lift
+        let mut e6 = Engine::new();
+        e6.eval_line("10 2 -").expect("10 2 -");
+        assert_eq!(e6.last_x(), r(2.0));
+        e6.eval_line("dup drop").expect("dup drop");
+        assert_eq!(e6.last_x(), r(2.0));
+        e6.eval_line("dup rd ru drop").expect("rotazioni stack");
+        assert_eq!(e6.last_x(), r(2.0));
+
+        // Registri sto/rcl non toccano LAST X
+        e6.eval_line("sto 0 rcl 0").expect("sto rcl");
+        assert_eq!(e6.last_x(), r(2.0));
+
+        // Conversioni di modalità preservano last_x
+        e6.set_number_mode(NumberMode::Integer);
+        assert_eq!(e6.last_x(), Value::Int(2));
+        e6.set_number_mode(NumberMode::Real);
+        assert_eq!(e6.last_x(), r(2.0));
+    }
+
+    #[test]
+    fn test_hp_dup_remains_available() {
+        let mut engine = Engine::new();
+        engine.eval_line("5 dup").expect("5 dup");
+        assert_eq!(engine.stack(), &[r(5.0), r(5.0)]);
+
+        // dup di un intero resta intero
+        let mut engine_int = Engine::new();
+        engine_int.eval_line("int 5 dup").expect("int 5 dup");
+        assert_eq!(engine_int.stack(), &[Value::Int(5), Value::Int(5)]);
+    }
+
+    #[test]
+    fn test_hp_undo_covers_lift_and_lastx() {
+        let mut engine = Engine::new();
+
+        // 1. Undo dopo enter ripristina lift_enabled = true
+        engine.push_number(r(5.0));
+        assert!(engine.lift_enabled());
+        engine.apply(Op::Enter).expect("enter");
+        assert_eq!(engine.stack(), &[r(5.0), r(5.0)]);
+        assert!(!engine.lift_enabled());
+
+        assert!(engine.undo());
+        assert_eq!(engine.stack(), &[r(5.0)]);
+        assert!(engine.lift_enabled());
+        // Se ora impiliamo un numero, deve impilare e non sovrascrivere
+        engine.push_number(r(7.0));
+        assert_eq!(engine.stack(), &[r(5.0), r(7.0)]);
+
+        // 2. Undo dopo clx ripristina lift_enabled e il valore originale di X
+        let mut engine_clx = Engine::new();
+        engine_clx.push_number(r(42.0));
+        engine_clx.apply(Op::ClearX).expect("clx");
+        assert_eq!(engine_clx.stack(), &[r(0.0)]);
+        assert!(!engine_clx.lift_enabled());
+
+        assert!(engine_clx.undo());
+        assert_eq!(engine_clx.stack(), &[r(42.0)]);
+        assert!(engine_clx.lift_enabled());
+        engine_clx.push_number(r(99.0));
+        assert_eq!(engine_clx.stack(), &[r(42.0), r(99.0)]);
+
+        // 3. Undo dopo operazione numerica ripristina last_x
+        let mut engine_num = Engine::new();
+        assert_eq!(engine_num.last_x(), r(0.0));
+        engine_num.eval_line("10 4 +").expect("10 4 +");
+        assert_eq!(engine_num.last_x(), r(4.0));
+
+        assert!(engine_num.undo());
+        assert_eq!(engine_num.last_x(), r(0.0));
+        assert_eq!(engine_num.stack(), &[r(10.0), r(4.0)]);
+    }
+
+    #[test]
+    fn test_hp_push_number_method() {
+        let mut engine = Engine::new();
+        assert!(engine.lift_enabled());
+
+        // push_number con lift abilitato impila
+        engine.push_number(r(1.0));
+        engine.push_number(r(2.0));
+        assert_eq!(engine.stack(), &[r(1.0), r(2.0)]);
+
+        // Simuliamo lift disabilitato (come dopo enter)
+        engine.apply(Op::Enter).expect("enter");
+        assert_eq!(engine.stack(), &[r(1.0), r(2.0), r(2.0)]);
+        assert!(!engine.lift_enabled());
+
+        // push_number ora sostituisce la cima e riabilita lift
+        engine.push_number(r(3.0));
+        assert_eq!(engine.stack(), &[r(1.0), r(2.0), r(3.0)]);
+        assert!(engine.lift_enabled());
+
+        // push() grezzo invece impila sempre e non tocca lift_enabled
+        engine.apply(Op::ClearX).expect("clx");
+        assert!(!engine.lift_enabled());
+        engine.push(r(100.0));
+        assert_eq!(engine.stack(), &[r(1.0), r(2.0), r(0.0), r(100.0)]);
+        assert!(!engine.lift_enabled());
     }
 }
