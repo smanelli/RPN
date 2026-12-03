@@ -3508,6 +3508,7 @@ mod tests {
     };
     use rpn_core::{AngleMode, Base, Command, Engine, Op, Value};
     use std::collections::HashSet;
+    use std::sync::{Mutex, MutexGuard};
 
     fn font_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSFont> {
         let obj = unsafe {
@@ -4967,61 +4968,94 @@ mod tests {
         assert_eq!(base_from_str_lossy("   "), Base::Dec);
     }
 
+    static PREF_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Guardia RAII che cattura il valore originario di tutte e quattro le preferenze
+    /// (`view_mode`, `angle_mode`, `programmer_base`, `appearance`) al momento dell'acquisizione
+    /// del lock globale `PREF_TEST_LOCK`, e le ripristina nel `Drop` (anche in caso di panic).
+    struct PrefsGuard<'a> {
+        _lock: MutexGuard<'a, ()>,
+        view_mode: ViewMode,
+        angle_mode: AngleMode,
+        programmer_base: Base,
+        appearance: AppearanceMode,
+    }
+
+    impl Drop for PrefsGuard<'_> {
+        fn drop(&mut self) {
+            save_pref_view_mode(self.view_mode);
+            save_pref_angle_mode(self.angle_mode);
+            save_pref_programmer_base(self.programmer_base);
+            save_pref_appearance(self.appearance);
+        }
+    }
+
+    /// Helper unico per l'esecuzione di test che interagiscono con `NSUserDefaults`:
+    /// serializza l'accesso tramite `PREF_TEST_LOCK` e garantisce che nessun residuo
+    /// venga lasciato nelle preferenze dell'ambiente dopo l'esecuzione del test.
+    fn with_prefs<T>(f: impl FnOnce() -> T) -> T {
+        let lock = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = PrefsGuard {
+            _lock: lock,
+            view_mode: load_pref_view_mode(),
+            angle_mode: load_pref_angle_mode(),
+            programmer_base: load_pref_programmer_base(),
+            appearance: load_pref_appearance(),
+        };
+        f()
+    }
+
     #[test]
     fn test_nsuserdefaults_persistence_roundtrip() {
-        // Salva e rilegge ViewMode
-        for mode in [
-            ViewMode::Standard,
-            ViewMode::Scientific,
-            ViewMode::Programmer,
-        ] {
-            save_pref_view_mode(mode);
-            let loaded = load_pref_view_mode();
-            assert_eq!(
-                loaded, mode,
-                "Salvataggio e lettura ViewMode fallito per {mode:?}"
-            );
-        }
+        with_prefs(|| {
+            // Salva e rilegge ViewMode
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                save_pref_view_mode(mode);
+                let loaded = load_pref_view_mode();
+                assert_eq!(
+                    loaded, mode,
+                    "Salvataggio e lettura ViewMode fallito per {mode:?}"
+                );
+            }
 
-        // Salva e rilegge AngleMode
-        for angle in [AngleMode::Deg, AngleMode::Rad] {
-            save_pref_angle_mode(angle);
-            let loaded = load_pref_angle_mode();
-            assert_eq!(
-                loaded, angle,
-                "Salvataggio e lettura AngleMode fallito per {angle:?}"
-            );
-        }
+            // Salva e rilegge AngleMode
+            for angle in [AngleMode::Deg, AngleMode::Rad] {
+                save_pref_angle_mode(angle);
+                let loaded = load_pref_angle_mode();
+                assert_eq!(
+                    loaded, angle,
+                    "Salvataggio e lettura AngleMode fallito per {angle:?}"
+                );
+            }
 
-        // Salva e rilegge Base
-        for base in [Base::Hex, Base::Dec, Base::Oct, Base::Bin] {
-            save_pref_programmer_base(base);
-            let loaded = load_pref_programmer_base();
-            assert_eq!(
-                loaded, base,
-                "Salvataggio e lettura Base fallito per {base:?}"
-            );
-        }
+            // Salva e rilegge Base
+            for base in [Base::Hex, Base::Dec, Base::Oct, Base::Bin] {
+                save_pref_programmer_base(base);
+                let loaded = load_pref_programmer_base();
+                assert_eq!(
+                    loaded, base,
+                    "Salvataggio e lettura Base fallito per {base:?}"
+                );
+            }
 
-        // Salva e rilegge AppearanceMode
-        for app_mode in [
-            AppearanceMode::System,
-            AppearanceMode::Light,
-            AppearanceMode::Dark,
-        ] {
-            save_pref_appearance(app_mode);
-            let loaded = load_pref_appearance();
-            assert_eq!(
-                loaded, app_mode,
-                "Salvataggio e lettura AppearanceMode fallito per {app_mode:?}"
-            );
-        }
-
-        // Ripristina stato pulito di default
-        save_pref_view_mode(ViewMode::Standard);
-        save_pref_angle_mode(AngleMode::Deg);
-        save_pref_programmer_base(Base::Hex);
-        save_pref_appearance(AppearanceMode::System);
+            // Salva e rilegge AppearanceMode
+            for app_mode in [
+                AppearanceMode::System,
+                AppearanceMode::Light,
+                AppearanceMode::Dark,
+            ] {
+                save_pref_appearance(app_mode);
+                let loaded = load_pref_appearance();
+                assert_eq!(
+                    loaded, app_mode,
+                    "Salvataggio e lettura AppearanceMode fallito per {app_mode:?}"
+                );
+            }
+        });
     }
 
     #[test]
@@ -5213,80 +5247,86 @@ mod tests {
 
     #[test]
     fn test_controller_appearance_toggle_cycle() {
-        let mtm = unsafe { MainThreadMarker::new_unchecked() };
-        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
-        let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
-        let display_x = create_display_row(
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0)),
-            &font,
-            mtm,
-        );
-        let display_y = create_display_row(
-            NSRect::new(NSPoint::new(0.0, 31.0), NSSize::new(100.0, 31.0)),
-            &font,
-            mtm,
-        );
-        let display_z = create_display_row(
-            NSRect::new(NSPoint::new(0.0, 62.0), NSSize::new(100.0, 31.0)),
-            &font,
-            mtm,
-        );
-        let display_t = create_display_row(
-            NSRect::new(NSPoint::new(0.0, 93.0), NSSize::new(100.0, 31.0)),
-            &font,
-            mtm,
-        );
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let display_x = create_display_row(
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0)),
+                &font,
+                mtm,
+            );
+            let display_y = create_display_row(
+                NSRect::new(NSPoint::new(0.0, 31.0), NSSize::new(100.0, 31.0)),
+                &font,
+                mtm,
+            );
+            let display_z = create_display_row(
+                NSRect::new(NSPoint::new(0.0, 62.0), NSSize::new(100.0, 31.0)),
+                &font,
+                mtm,
+            );
+            let display_t = create_display_row(
+                NSRect::new(NSPoint::new(0.0, 93.0), NSSize::new(100.0, 31.0)),
+                &font,
+                mtm,
+            );
 
-        let controller = RpnController::new(
-            [display_x, display_y, display_z, display_t],
-            ViewMode::Standard,
-            AngleMode::Deg,
-            Base::Dec,
-            AppearanceMode::System,
-            mtm,
-        );
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                mtm,
+            );
 
-        let menu_item = NSMenuItem::new(mtm);
-        menu_item.setTitle(&NSString::from_str(AppearanceMode::System.menu_title()));
-        let dummy_btn = NSButton::new(mtm);
-        controller.attach_views(AttachedViews {
-            window: None,
-            toggle_button: dummy_btn.clone(),
-            second_button: dummy_btn.clone(),
-            angle_button: dummy_btn.clone(),
-            scientific_buttons: Vec::new(),
-            keypad_buttons: Vec::new(),
-            capsule_buttons: Vec::new(),
-            separators: Vec::new(),
-            programmer_hex_buttons: Vec::new(),
-            programmer_bit_op_buttons: Vec::new(),
-            programmer_base_buttons: Vec::new(),
-            programmer_bit_buttons: Vec::new(),
-            view_mode_menu_item: None,
-            appearance_menu_item: Some(menu_item.clone()),
+            let menu_item = NSMenuItem::new(mtm);
+            menu_item.setTitle(&NSString::from_str(AppearanceMode::System.menu_title()));
+            let dummy_btn = NSButton::new(mtm);
+            controller.attach_views(AttachedViews {
+                window: None,
+                toggle_button: dummy_btn.clone(),
+                second_button: dummy_btn.clone(),
+                angle_button: dummy_btn.clone(),
+                scientific_buttons: Vec::new(),
+                keypad_buttons: Vec::new(),
+                capsule_buttons: Vec::new(),
+                separators: Vec::new(),
+                programmer_hex_buttons: Vec::new(),
+                programmer_bit_op_buttons: Vec::new(),
+                programmer_base_buttons: Vec::new(),
+                programmer_bit_buttons: Vec::new(),
+                view_mode_menu_item: None,
+                appearance_menu_item: Some(menu_item.clone()),
+            });
+
+            // Assicura lo stato iniziale per il test (ripristinato poi da with_prefs)
+            save_pref_appearance(AppearanceMode::System);
+
+            // 1. Iniziale: Sistema
+            assert_eq!(controller.appearance_mode(), AppearanceMode::System);
+            assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
+            assert_eq!(load_pref_appearance(), AppearanceMode::System);
+
+            // 2. Primo toggle: Chiaro
+            controller.toggle_appearance();
+            assert_eq!(controller.appearance_mode(), AppearanceMode::Light);
+            assert_eq!(menu_item.title().to_string(), "Aspetto: Chiaro");
+            assert_eq!(load_pref_appearance(), AppearanceMode::Light);
+
+            // 3. Secondo toggle: Scuro
+            controller.toggle_appearance();
+            assert_eq!(controller.appearance_mode(), AppearanceMode::Dark);
+            assert_eq!(menu_item.title().to_string(), "Aspetto: Scuro");
+            assert_eq!(load_pref_appearance(), AppearanceMode::Dark);
+
+            // 4. Terzo toggle: torna a Sistema
+            controller.toggle_appearance();
+            assert_eq!(controller.appearance_mode(), AppearanceMode::System);
+            assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
+            assert_eq!(load_pref_appearance(), AppearanceMode::System);
         });
-
-        // 1. Iniziale: Sistema
-        assert_eq!(controller.appearance_mode(), AppearanceMode::System);
-        assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
-
-        // 2. Primo toggle: Chiaro
-        controller.toggle_appearance();
-        assert_eq!(controller.appearance_mode(), AppearanceMode::Light);
-        assert_eq!(menu_item.title().to_string(), "Aspetto: Chiaro");
-        assert_eq!(load_pref_appearance(), AppearanceMode::Light);
-
-        // 3. Secondo toggle: Scuro
-        controller.toggle_appearance();
-        assert_eq!(controller.appearance_mode(), AppearanceMode::Dark);
-        assert_eq!(menu_item.title().to_string(), "Aspetto: Scuro");
-        assert_eq!(load_pref_appearance(), AppearanceMode::Dark);
-
-        // 4. Terzo toggle: torna a Sistema
-        controller.toggle_appearance();
-        assert_eq!(controller.appearance_mode(), AppearanceMode::System);
-        assert_eq!(menu_item.title().to_string(), "Aspetto: Sistema");
-        assert_eq!(load_pref_appearance(), AppearanceMode::System);
     }
 
     #[test]
