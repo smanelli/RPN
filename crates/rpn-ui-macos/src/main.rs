@@ -126,6 +126,112 @@ mod macos {
         }
     }
 
+    /// Colore ocra scuro `#856900` per il testo della funzione secondaria sotto apparenza chiara.
+    /// Valore sRGB (0.5216, 0.4118, 0.0) che mantiene la tonalità del giallo Apple (47.4°)
+    /// e supera la soglia di contrasto WCAG AA (>= 4.5:1) sullo sfondo del tasto `#F2F2F2`.
+    pub const LIGHT_SECOND_LABEL_RED: f64 = 0.5216;
+    pub const LIGHT_SECOND_LABEL_GREEN: f64 = 0.4118;
+    pub const LIGHT_SECOND_LABEL_BLUE: f64 = 0.0;
+
+    /// Opacità a riposo per l'etichetta secondaria in apparenza scura (~70%).
+    pub const DARK_SECOND_REST_ALPHA: f64 = 0.70;
+
+    /// Opacità a riposo per l'etichetta secondaria in apparenza chiara (1.0 per contrasto >= 4.5:1).
+    pub const LIGHT_SECOND_REST_ALPHA: f64 = 1.0;
+
+    /// Colore per il testo della funzione secondaria sotto apparenza chiara (`#856900`).
+    #[must_use]
+    pub fn second_label_light_color() -> Retained<NSColor> {
+        NSColor::colorWithSRGBRed_green_blue_alpha(
+            LIGHT_SECOND_LABEL_RED,
+            LIGHT_SECOND_LABEL_GREEN,
+            LIGHT_SECOND_LABEL_BLUE,
+            1.0,
+        )
+    }
+
+    /// Colore per il testo della funzione secondaria sotto apparenza scura (`systemYellowColor`).
+    #[must_use]
+    pub fn second_label_dark_color() -> Retained<NSColor> {
+        NSColor::systemYellowColor()
+    }
+
+    /// Risolve il colore di base per il testo della funzione secondaria data un'apparenza:
+    /// - se l'apparenza è scura, restituisce `systemYellowColor`;
+    /// - se l'apparenza è chiara, restituisce la variante ocra scura `#856900`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn second_label_color_for_appearance(appearance: &NSAppearance) -> Retained<NSColor> {
+        if is_dark_appearance(appearance) {
+            second_label_dark_color()
+        } else {
+            second_label_light_color()
+        }
+    }
+
+    /// Colore di sfondo sRGB del tasto in apparenza chiara (`#F2F2F2`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const LIGHT_BUTTON_BG_RED: f64 = 242.0 / 255.0;
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const LIGHT_BUTTON_BG_GREEN: f64 = 242.0 / 255.0;
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const LIGHT_BUTTON_BG_BLUE: f64 = 242.0 / 255.0;
+
+    /// Colore di sfondo sRGB del tasto in apparenza scura (`#3A3A3C`).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const DARK_BUTTON_BG_RED: f64 = 58.0 / 255.0;
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const DARK_BUTTON_BG_GREEN: f64 = 58.0 / 255.0;
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const DARK_BUTTON_BG_BLUE: f64 = 60.0 / 255.0;
+
+    /// Converte una componente sRGB normalizzata [0.0, 1.0] in luminanza lineare (formula WCAG 2.1).
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn srgb_to_linear(c: f64) -> f64 {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    /// Calcola la luminanza relativa di un colore sRGB (formula WCAG 2.1).
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn relative_luminance(r: f64, g: f64, b: f64) -> f64 {
+        0.2126 * srgb_to_linear(r) + 0.7152 * srgb_to_linear(g) + 0.0722 * srgb_to_linear(b)
+    }
+
+    /// Calcola il rapporto di contrasto WCAG 2.1 tra due luminanze relative: (L1 + 0.05) / (L2 + 0.05).
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn wcag_contrast_ratio(l1: f64, l2: f64) -> f64 {
+        let lighter = l1.max(l2);
+        let darker = l1.min(l2);
+        (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// Calcola il colore risultante dalla composizione alfa di un colore di primo piano
+    /// con un colore di sfondo opaco: `c_comp = alpha * c_fg + (1 - alpha) * c_bg`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn composite_over(
+        fg_r: f64,
+        fg_g: f64,
+        fg_b: f64,
+        alpha: f64,
+        bg_r: f64,
+        bg_g: f64,
+        bg_b: f64,
+    ) -> (f64, f64, f64) {
+        (
+            alpha * fg_r + (1.0 - alpha) * bg_r,
+            alpha * fg_g + (1.0 - alpha) * bg_g,
+            alpha * fg_b + (1.0 - alpha) * bg_b,
+        )
+    }
+
     /// Crea il titolo attribuito per il tasto `2º`:
     /// - a riposo (`is_active == false`): testo scuro `#1e1e1e` su sfondo giallo;
     /// - attivo (`is_active == true`): testo giallo `#f7d51d` su sfondo bezel attivo.
@@ -717,15 +823,17 @@ mod macos {
     }
 
     /// Crea il titolo attribuito a due righe per un tasto scientifico:
-    /// funzione livello 2 (14 pt, giallo di sistema Apple, sopra) e funzione livello 1 (21 pt, sotto).
+    /// Crea il titolo attribuito a due righe per un tasto scientifico:
+    /// funzione livello 2 (14 pt, giallo a contrasto garantito WCAG AA, sopra) e funzione livello 1 (21 pt, sotto).
     /// Lo scambio di enfasi (colore e peso) dipende da `is_second`:
-    /// - `is_second == false`: livello 1 a colore pieno, livello 2 giallo di sistema attenuato (~70% opacità);
-    /// - `is_second == true`: livello 2 giallo di sistema pieno e in grassetto, livello 1 attenuato (~45% opacità).
+    /// - `is_second == false`: livello 1 a colore pieno, livello 2 giallo di sistema attenuato (~70% opacità in scuro, 100% in chiaro per contrasto >= 4.5);
+    /// - `is_second == true`: livello 2 giallo di sistema/ocra scuro pieno e in grassetto, livello 1 attenuato (~45% opacità).
     #[must_use]
     pub fn make_scientific_attributed_title(
         top_text: &str,
         bot_text: &str,
         is_second: bool,
+        is_dark: bool,
     ) -> Retained<NSAttributedString> {
         let top_ns = NSString::from_str(top_text);
         let bot_ns = NSString::from_str(bot_text);
@@ -748,13 +856,21 @@ mod macos {
 
         let (font_top, color_top, font_bot, color_bot) = if is_second {
             let ft = NSFont::boldSystemFontOfSize(14.0);
-            let ct = NSColor::systemYellowColor();
+            let ct = if is_dark {
+                second_label_dark_color()
+            } else {
+                second_label_light_color()
+            };
             let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor().colorWithAlphaComponent(0.45);
             (ft, ct, fb, cb)
         } else {
             let ft = NSFont::systemFontOfSize(14.0);
-            let ct = NSColor::systemYellowColor().colorWithAlphaComponent(0.70);
+            let ct = if is_dark {
+                second_label_dark_color().colorWithAlphaComponent(DARK_SECOND_REST_ALPHA)
+            } else {
+                second_label_light_color().colorWithAlphaComponent(LIGHT_SECOND_REST_ALPHA)
+            };
             let fb = NSFont::systemFontOfSize(21.0);
             let cb = NSColor::labelColor();
             (ft, ct, fb, cb)
@@ -769,6 +885,22 @@ mod macos {
         }
 
         Retained::into_super(attr)
+    }
+
+    /// Crea il titolo attribuito a due righe per un tasto scientifico risolvendo l'apparenza specificata.
+    #[must_use]
+    pub fn make_scientific_attributed_title_for_appearance(
+        top_text: &str,
+        bot_text: &str,
+        is_second: bool,
+        appearance: &NSAppearance,
+    ) -> Retained<NSAttributedString> {
+        make_scientific_attributed_title(
+            top_text,
+            bot_text,
+            is_second,
+            is_dark_appearance(appearance),
+        )
     }
 
     /// Specifiche dei 12 tasti scientifici (2 colonne x 6 righe) in base al livello attivo (1 o 2).
@@ -1757,17 +1889,9 @@ mod macos {
                     btn.setState(NSControlStateValueOff);
                     update_second_button_appearance(btn, false);
                 }
-                for (idx, btn) in self.ivars().scientific_buttons.borrow().iter().enumerate() {
-                    if idx < SCI_SLOTS.len() {
-                        let slot = &SCI_SLOTS[idx];
-                        let attr_title = make_scientific_attributed_title(
-                            slot.level2_title,
-                            slot.level1_title,
-                            false,
-                        );
-                        btn.setAttributedTitle(&attr_title);
-                    }
-                }
+            }
+            if new_mode == ViewMode::Scientific {
+                self.update_scientific_titles(*self.ivars().second_function.borrow());
             }
 
             // Commuta anche il motore: entrando in programmatore engine.set_number_mode(Integer)
@@ -1972,10 +2096,12 @@ mod macos {
             for (idx, btn) in sci_btns.iter().enumerate() {
                 if idx < SCI_SLOTS.len() {
                     let slot = &SCI_SLOTS[idx];
-                    let attr_title = make_scientific_attributed_title(
+                    let eff = btn.effectiveAppearance();
+                    let attr_title = make_scientific_attributed_title_for_appearance(
                         slot.level2_title,
                         slot.level1_title,
                         is_second,
+                        &eff,
                     );
                     btn.setAttributedTitle(&attr_title);
                 }
@@ -3005,8 +3131,13 @@ mod macos {
                 // Scientifici (12 tasti)
                 let sci_idx = idx - 27;
                 let slot = &SCI_SLOTS[sci_idx];
-                let attr_title =
-                    make_scientific_attributed_title(slot.level2_title, slot.level1_title, false);
+                let eff = app.effectiveAppearance();
+                let attr_title = make_scientific_attributed_title_for_appearance(
+                    slot.level2_title,
+                    slot.level1_title,
+                    false,
+                    &eff,
+                );
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         ns_string!(""),
@@ -4220,145 +4351,197 @@ mod tests {
             .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
             .expect("sRGB system yellow");
 
-        for slot in &SCI_SLOTS {
-            let top_len = NSString::from_str(slot.level2_title).length();
-            let bot_start = top_len + 1; // dopo il carattere '\n'
+        let expected_light_ochre = second_label_light_color()
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB light second label");
 
-            // --- STATO 1: A riposo (is_second == false) ---
-            let title_rest =
-                make_scientific_attributed_title(slot.level2_title, slot.level1_title, false);
+        for is_dark in [false, true] {
+            let (expected_r, expected_g, expected_b, expected_rest_alpha) = if is_dark {
+                (
+                    expected_yellow.redComponent(),
+                    expected_yellow.greenComponent(),
+                    expected_yellow.blueComponent(),
+                    DARK_SECOND_REST_ALPHA,
+                )
+            } else {
+                (
+                    expected_light_ochre.redComponent(),
+                    expected_light_ochre.greenComponent(),
+                    expected_light_ochre.blueComponent(),
+                    LIGHT_SECOND_REST_ALPHA,
+                )
+            };
 
-            // Secondaria (top, range 0..top_len):
-            // - font dimensione 14.0 regolare
-            // - colore giallo di sistema Apple attenuato (~70% opacità)
-            let font_top_rest = font_at_index(&title_rest, 0);
-            assert_eq!(
-                font_top_rest.pointSize(),
-                14.0,
-                "Font secondaria a riposo per '{}' deve essere 14 pt",
-                slot.level2_title
-            );
+            for slot in &SCI_SLOTS {
+                let top_len = NSString::from_str(slot.level2_title).length();
+                let bot_start = top_len + 1; // dopo il carattere '\n'
 
-            let color_top_rest = color_at_index(&title_rest, 0)
-                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
-                .expect("sRGB secondaria a riposo");
-            assert!(
-                (color_top_rest.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
-                "Colore R secondaria non giallo Apple a riposo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_rest.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
-                "Colore G secondaria non giallo Apple a riposo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_rest.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
-                "Colore B secondaria non giallo Apple a riposo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_rest.alphaComponent() - 0.70).abs() < 1e-3,
-                "Opacità secondaria a riposo deve essere ~70% (trovato {}) per '{}'",
-                color_top_rest.alphaComponent(),
-                slot.level2_title
-            );
+                // --- STATO 1: A riposo (is_second == false) ---
+                let title_rest = make_scientific_attributed_title(
+                    slot.level2_title,
+                    slot.level1_title,
+                    false,
+                    is_dark,
+                );
 
-            // Principale (bot, range bot_start..):
-            // - font dimensione 21.0
-            // - colore principale pieno (opacità 1.0)
-            let font_bot_rest = font_at_index(&title_rest, bot_start);
-            assert_eq!(
-                font_bot_rest.pointSize(),
-                21.0,
-                "Font principale a riposo per '{}' deve essere 21 pt",
-                slot.level1_title
-            );
+                // Secondaria (top, range 0..top_len):
+                // - font dimensione 14.0 regolare
+                // - colore conforme all'apparenza (attenuato in scuro, pieno in chiaro)
+                let font_top_rest = font_at_index(&title_rest, 0);
+                assert_eq!(
+                    font_top_rest.pointSize(),
+                    14.0,
+                    "Font secondaria a riposo per '{}' deve essere 14 pt",
+                    slot.level2_title
+                );
 
-            let color_bot_rest = color_at_index(&title_rest, bot_start)
-                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
-                .expect("sRGB principale a riposo");
-            let expected_label_rest = NSColor::labelColor()
-                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
-                .expect("sRGB labelColor a riposo");
-            assert!(
-                (color_bot_rest.alphaComponent() - expected_label_rest.alphaComponent()).abs()
-                    < 1e-3,
-                "Opacità principale a riposo deve corrispondere a labelColor ({}) per '{}'",
-                expected_label_rest.alphaComponent(),
-                slot.level1_title
-            );
+                let color_top_rest = color_at_index(&title_rest, 0)
+                    .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                    .expect("sRGB secondaria a riposo");
+                assert!(
+                    (color_top_rest.redComponent() - expected_r).abs() < 1e-4,
+                    "Colore R secondaria errato a riposo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_rest.redComponent(),
+                    expected_r
+                );
+                assert!(
+                    (color_top_rest.greenComponent() - expected_g).abs() < 1e-4,
+                    "Colore G secondaria errato a riposo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_rest.greenComponent(),
+                    expected_g
+                );
+                assert!(
+                    (color_top_rest.blueComponent() - expected_b).abs() < 1e-4,
+                    "Colore B secondaria errato a riposo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_rest.blueComponent(),
+                    expected_b
+                );
+                assert!(
+                    (color_top_rest.alphaComponent() - expected_rest_alpha).abs() < 1e-3,
+                    "Opacità secondaria a riposo deve essere {} (trovato {}) per '{}' (dark={})",
+                    expected_rest_alpha,
+                    color_top_rest.alphaComponent(),
+                    slot.level2_title,
+                    is_dark
+                );
 
-            // --- STATO 2: Attivo (is_second == true) ---
-            let title_active =
-                make_scientific_attributed_title(slot.level2_title, slot.level1_title, true);
+                // Principale (bot, range bot_start..):
+                // - font dimensione 21.0
+                // - colore principale pieno (opacità 1.0)
+                let font_bot_rest = font_at_index(&title_rest, bot_start);
+                assert_eq!(
+                    font_bot_rest.pointSize(),
+                    21.0,
+                    "Font principale a riposo per '{}' deve essere 21 pt",
+                    slot.level1_title
+                );
 
-            // Secondaria (top):
-            // - font dimensione 14.0 in grassetto
-            // - colore giallo di sistema Apple pieno (opacità 1.0)
-            let font_top_active = font_at_index(&title_active, 0);
-            assert_eq!(
-                font_top_active.pointSize(),
-                14.0,
-                "Font secondaria attiva per '{}' deve essere 14 pt",
-                slot.level2_title
-            );
+                let color_bot_rest = color_at_index(&title_rest, bot_start)
+                    .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                    .expect("sRGB principale a riposo");
+                let expected_label_rest = NSColor::labelColor()
+                    .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                    .expect("sRGB labelColor a riposo");
+                assert!(
+                    (color_bot_rest.alphaComponent() - expected_label_rest.alphaComponent()).abs()
+                        < 1e-3,
+                    "Opacità principale a riposo deve corrispondere a labelColor ({}) per '{}'",
+                    expected_label_rest.alphaComponent(),
+                    slot.level1_title
+                );
 
-            let color_top_active = color_at_index(&title_active, 0)
-                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
-                .expect("sRGB secondaria attiva");
-            assert!(
-                (color_top_active.redComponent() - expected_yellow.redComponent()).abs() < 1e-4,
-                "Colore R secondaria non giallo Apple attivo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_active.greenComponent() - expected_yellow.greenComponent()).abs() < 1e-4,
-                "Colore G secondaria non giallo Apple attivo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_active.blueComponent() - expected_yellow.blueComponent()).abs() < 1e-4,
-                "Colore B secondaria non giallo Apple attivo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                (color_top_active.alphaComponent() - 1.0).abs() < 1e-3,
-                "Opacità secondaria attiva deve essere 1.0 (piena enfasi) per '{}'",
-                slot.level2_title
-            );
+                // --- STATO 2: Attivo (is_second == true) ---
+                let title_active = make_scientific_attributed_title(
+                    slot.level2_title,
+                    slot.level1_title,
+                    true,
+                    is_dark,
+                );
 
-            // Principale (bot):
-            // - font dimensione 21.0
-            // - colore principale attenuato (~45% opacità)
-            let font_bot_active = font_at_index(&title_active, bot_start);
-            assert_eq!(
-                font_bot_active.pointSize(),
-                21.0,
-                "Font principale attiva per '{}' deve essere 21 pt",
-                slot.level1_title
-            );
+                // Secondaria (top):
+                // - font dimensione 14.0 in grassetto
+                // - colore conforme all'apparenza pieno (opacità 1.0)
+                let font_top_active = font_at_index(&title_active, 0);
+                assert_eq!(
+                    font_top_active.pointSize(),
+                    14.0,
+                    "Font secondaria attiva per '{}' deve essere 14 pt",
+                    slot.level2_title
+                );
 
-            let color_bot_active = color_at_index(&title_active, bot_start)
-                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
-                .expect("sRGB principale attiva");
-            assert!(
-                (color_bot_active.alphaComponent() - 0.45).abs() < 1e-3,
-                "Opacità principale attiva deve essere ~45% (attenuata) per '{}'",
-                slot.level1_title
-            );
+                let color_top_active = color_at_index(&title_active, 0)
+                    .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                    .expect("sRGB secondaria attiva");
+                assert!(
+                    (color_top_active.redComponent() - expected_r).abs() < 1e-4,
+                    "Colore R secondaria errato attivo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_active.redComponent(),
+                    expected_r
+                );
+                assert!(
+                    (color_top_active.greenComponent() - expected_g).abs() < 1e-4,
+                    "Colore G secondaria errato attivo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_active.greenComponent(),
+                    expected_g
+                );
+                assert!(
+                    (color_top_active.blueComponent() - expected_b).abs() < 1e-4,
+                    "Colore B secondaria errato attivo per '{}' (dark={}): {} != {}",
+                    slot.level2_title,
+                    is_dark,
+                    color_top_active.blueComponent(),
+                    expected_b
+                );
+                assert!(
+                    (color_top_active.alphaComponent() - 1.0).abs() < 1e-3,
+                    "Opacità secondaria attiva deve essere 1.0 (piena enfasi) per '{}'",
+                    slot.level2_title
+                );
 
-            // Scambio netto di attenuazione tra i due stati
-            assert!(
-                color_top_active.alphaComponent() > color_top_rest.alphaComponent(),
-                "Secondaria attiva (piena) deve avere opacità maggiore di quella a riposo per '{}'",
-                slot.level2_title
-            );
-            assert!(
-                color_bot_rest.alphaComponent() > color_bot_active.alphaComponent(),
-                "Principale a riposo (piena) deve avere opacità maggiore di quella attiva per '{}'",
-                slot.level1_title
-            );
+                // Principale (bot):
+                // - font dimensione 21.0
+                // - colore principale attenuato (~45% opacità)
+                let font_bot_active = font_at_index(&title_active, bot_start);
+                assert_eq!(
+                    font_bot_active.pointSize(),
+                    21.0,
+                    "Font principale attiva per '{}' deve essere 21 pt",
+                    slot.level1_title
+                );
+
+                let color_bot_active = color_at_index(&title_active, bot_start)
+                    .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                    .expect("sRGB principale attiva");
+                assert!(
+                    (color_bot_active.alphaComponent() - 0.45).abs() < 1e-3,
+                    "Opacità principale attiva deve essere ~45% (attenuata) per '{}'",
+                    slot.level1_title
+                );
+
+                // Scambio netto di attenuazione tra i due stati in scuro
+                if is_dark {
+                    assert!(
+                        color_top_active.alphaComponent() > color_top_rest.alphaComponent(),
+                        "Secondaria attiva (piena) deve avere opacità maggiore di quella a riposo per '{}'",
+                        slot.level2_title
+                    );
+                }
+                assert!(
+                    color_bot_rest.alphaComponent() > color_bot_active.alphaComponent(),
+                    "Principale a riposo (piena) deve avere opacità maggiore di quella attiva per '{}'",
+                    slot.level1_title
+                );
+            }
         }
     }
 
@@ -4366,30 +4549,162 @@ mod tests {
     fn test_scientific_attributed_title_dimensions_and_fit() {
         for slot in &SCI_SLOTS {
             for is_second in [false, true] {
-                let attr = make_scientific_attributed_title(
-                    slot.level2_title,
-                    slot.level1_title,
-                    is_second,
-                );
-                let sz = attr.size();
-                // Ogni tasto scientifico ha larghezza 76.0 e altezza 76.0
-                assert!(
-                    sz.width <= 76.0,
-                    "Etichetta '{} / {}' (second={}) eccede larghezza 76.0: {:.1}",
-                    slot.level2_title,
-                    slot.level1_title,
-                    is_second,
-                    sz.width
-                );
-                assert!(
-                    sz.height <= 76.0,
-                    "Etichetta '{} / {}' (second={}) eccede altezza 76.0: {:.1}",
-                    slot.level2_title,
-                    slot.level1_title,
-                    is_second,
-                    sz.height
-                );
+                for is_dark in [false, true] {
+                    let attr = make_scientific_attributed_title(
+                        slot.level2_title,
+                        slot.level1_title,
+                        is_second,
+                        is_dark,
+                    );
+                    let sz = attr.size();
+                    // Ogni tasto scientifico ha larghezza 76.0 e altezza 76.0
+                    assert!(
+                        sz.width <= 76.0,
+                        "Etichetta '{} / {}' (second={}, dark={}) eccede larghezza 76.0: {:.1}",
+                        slot.level2_title,
+                        slot.level1_title,
+                        is_second,
+                        is_dark,
+                        sz.width
+                    );
+                    assert!(
+                        sz.height <= 76.0,
+                        "Etichetta '{} / {}' (second={}, dark={}) eccede altezza 76.0: {:.1}",
+                        slot.level2_title,
+                        slot.level1_title,
+                        is_second,
+                        is_dark,
+                        sz.height
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn test_scientific_secondary_label_contrast_wcag_aa() {
+        for slot in &SCI_SLOTS {
+            // 1. Apparenza chiara, a riposo: colore attenuato contro #F2F2F2 -> >= 4.5
+            let title_light_rest = make_scientific_attributed_title(
+                slot.level2_title,
+                slot.level1_title,
+                false,
+                false,
+            );
+            let color_light_rest = color_at_index(&title_light_rest, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB per colore secondaria in tema chiaro a riposo");
+            let (comp_r_lr, comp_g_lr, comp_b_lr) = composite_over(
+                color_light_rest.redComponent(),
+                color_light_rest.greenComponent(),
+                color_light_rest.blueComponent(),
+                color_light_rest.alphaComponent(),
+                LIGHT_BUTTON_BG_RED,
+                LIGHT_BUTTON_BG_GREEN,
+                LIGHT_BUTTON_BG_BLUE,
+            );
+            let lum_comp_lr = relative_luminance(comp_r_lr, comp_g_lr, comp_b_lr);
+            let lum_bg_l = relative_luminance(
+                LIGHT_BUTTON_BG_RED,
+                LIGHT_BUTTON_BG_GREEN,
+                LIGHT_BUTTON_BG_BLUE,
+            );
+            let cr_light_rest = wcag_contrast_ratio(lum_comp_lr, lum_bg_l);
+
+            // 2. Apparenza scura, a riposo: colore attenuato contro #3A3A3C -> >= 4.5
+            let title_dark_rest =
+                make_scientific_attributed_title(slot.level2_title, slot.level1_title, false, true);
+            let color_dark_rest = color_at_index(&title_dark_rest, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB per colore secondaria in tema scuro a riposo");
+            let (comp_r_dr, comp_g_dr, comp_b_dr) = composite_over(
+                color_dark_rest.redComponent(),
+                color_dark_rest.greenComponent(),
+                color_dark_rest.blueComponent(),
+                color_dark_rest.alphaComponent(),
+                DARK_BUTTON_BG_RED,
+                DARK_BUTTON_BG_GREEN,
+                DARK_BUTTON_BG_BLUE,
+            );
+            let lum_comp_dr = relative_luminance(comp_r_dr, comp_g_dr, comp_b_dr);
+            let lum_bg_d = relative_luminance(
+                DARK_BUTTON_BG_RED,
+                DARK_BUTTON_BG_GREEN,
+                DARK_BUTTON_BG_BLUE,
+            );
+            let cr_dark_rest = wcag_contrast_ratio(lum_comp_dr, lum_bg_d);
+
+            // 3. Apparenza chiara, attivo (non attenuato) contro #F2F2F2 -> >= 4.5
+            let title_light_active =
+                make_scientific_attributed_title(slot.level2_title, slot.level1_title, true, false);
+            let color_light_active = color_at_index(&title_light_active, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB per colore secondaria in tema chiaro attivo");
+            let (comp_r_la, comp_g_la, comp_b_la) = composite_over(
+                color_light_active.redComponent(),
+                color_light_active.greenComponent(),
+                color_light_active.blueComponent(),
+                color_light_active.alphaComponent(),
+                LIGHT_BUTTON_BG_RED,
+                LIGHT_BUTTON_BG_GREEN,
+                LIGHT_BUTTON_BG_BLUE,
+            );
+            let lum_comp_la = relative_luminance(comp_r_la, comp_g_la, comp_b_la);
+            let cr_light_active = wcag_contrast_ratio(lum_comp_la, lum_bg_l);
+
+            // 4. Apparenza scura, attivo (non attenuato) contro #3A3A3C -> >= 4.5
+            let title_dark_active =
+                make_scientific_attributed_title(slot.level2_title, slot.level1_title, true, true);
+            let color_dark_active = color_at_index(&title_dark_active, 0)
+                .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+                .expect("sRGB per colore secondaria in tema scuro attivo");
+            let (comp_r_da, comp_g_da, comp_b_da) = composite_over(
+                color_dark_active.redComponent(),
+                color_dark_active.greenComponent(),
+                color_dark_active.blueComponent(),
+                color_dark_active.alphaComponent(),
+                DARK_BUTTON_BG_RED,
+                DARK_BUTTON_BG_GREEN,
+                DARK_BUTTON_BG_BLUE,
+            );
+            let lum_comp_da = relative_luminance(comp_r_da, comp_g_da, comp_b_da);
+            let cr_dark_active = wcag_contrast_ratio(lum_comp_da, lum_bg_d);
+
+            if slot.level2_title == SCI_SLOTS[0].level2_title {
+                println!(
+                    "Contrasto misurato (WCAG 2.1) per '{}' [L2: {}, L1: {}]:",
+                    slot.level2_title, slot.level2_title, slot.level1_title
+                );
+                println!("  1. Chiaro a riposo: {:.2}:1", cr_light_rest);
+                println!("  2. Scuro a riposo:  {:.2}:1", cr_dark_rest);
+                println!("  3. Chiaro attivo:   {:.2}:1", cr_light_active);
+                println!("  4. Scuro attivo:    {:.2}:1", cr_dark_active);
+            }
+
+            assert!(
+                cr_light_rest >= 4.5,
+                "Contrasto tema chiaro a riposo per '{}' ({:.2}:1) deve essere >= 4.5",
+                slot.level2_title,
+                cr_light_rest
+            );
+            assert!(
+                cr_dark_rest >= 4.5,
+                "Contrasto tema scuro a riposo per '{}' ({:.2}:1) deve essere >= 4.5",
+                slot.level2_title,
+                cr_dark_rest
+            );
+            assert!(
+                cr_light_active >= 4.5,
+                "Contrasto tema chiaro attivo per '{}' ({:.2}:1) deve essere >= 4.5",
+                slot.level2_title,
+                cr_light_active
+            );
+            assert!(
+                cr_dark_active >= 4.5,
+                "Contrasto tema scuro attivo per '{}' ({:.2}:1) deve essere >= 4.5",
+                slot.level2_title,
+                cr_dark_active
+            );
         }
     }
 
@@ -4657,6 +4972,41 @@ mod tests {
         assert!((r_light - LIGHT_SECOND_ACTIVE_RED).abs() < 1e-3);
         assert!((g_light - LIGHT_SECOND_ACTIVE_GREEN).abs() < 1e-3);
         assert!((b_light - LIGHT_SECOND_ACTIVE_BLUE).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_second_label_color_differs_by_appearance() {
+        let aqua =
+            unsafe { NSAppearance::appearanceNamed(NSAppearanceNameAqua) }.expect("apparenza Aqua");
+        let dark_aqua = unsafe { NSAppearance::appearanceNamed(NSAppearanceNameDarkAqua) }
+            .expect("apparenza DarkAqua");
+
+        let color_light = second_label_color_for_appearance(&aqua)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB etichetta secondaria per apparenza chiara");
+        let color_dark = second_label_color_for_appearance(&dark_aqua)
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("sRGB etichetta secondaria per apparenza scura");
+
+        let r_light = color_light.redComponent();
+        let r_dark = color_dark.redComponent();
+        let g_light = color_light.greenComponent();
+        let g_dark = color_dark.greenComponent();
+        let b_light = color_light.blueComponent();
+        let b_dark = color_dark.blueComponent();
+
+        // Verifica che il colore calcolato sotto le due apparenze differisca
+        assert!(
+            (r_light - r_dark).abs() > 0.05
+                || (g_light - g_dark).abs() > 0.05
+                || (b_light - b_dark).abs() > 0.05,
+            "Il colore scelto per l'etichetta 2º deve differire fra apparenza chiara ({r_light}) e scura ({r_dark})"
+        );
+
+        // Verifica corrispondenza componenti della variante chiara (#856900)
+        assert!((r_light - LIGHT_SECOND_LABEL_RED).abs() < 1e-3);
+        assert!((g_light - LIGHT_SECOND_LABEL_GREEN).abs() < 1e-3);
+        assert!((b_light - LIGHT_SECOND_LABEL_BLUE).abs() < 1e-3);
     }
 
     #[test]
