@@ -468,9 +468,51 @@ mod macos {
         }
     }
 
+    /// Restituisce il nome della suite `NSUserDefaults` isolata per il thread corrente.
+    /// Il formato è `it.smanelli.rpn.tests.<id del thread>`, garantendo che due test
+    /// in parallelo non possano mai condividere lo stesso archivio.
+    #[cfg(test)]
+    #[must_use]
+    pub fn test_suite_name() -> String {
+        let thread_id = std::thread::current().id();
+        let id_str = format!("{thread_id:?}");
+        let digits: String = id_str.chars().filter(|c| c.is_ascii_digit()).collect();
+        let id = if digits.is_empty() {
+            let clean: String = id_str.chars().filter(|c| c.is_alphanumeric()).collect();
+            if clean.is_empty() {
+                "default".to_string()
+            } else {
+                clean
+            }
+        } else {
+            digits
+        };
+        format!("it.smanelli.rpn.tests.{id}")
+    }
+
+    /// Restituisce l'archivio `NSUserDefaults` da utilizzare:
+    /// - In produzione (`#[cfg(not(test))]`): `NSUserDefaults::standardUserDefaults()`,
+    ///   mantenendo esattamente l'accesso globale dell'applicazione;
+    /// - Nei test (`#[cfg(test)]`): una suite dedicata e isolata per ciascun thread
+    ///   (`it.smanelli.rpn.tests.<id del thread>`), garantendo che test concorrenti
+    ///   non possano interferire reciprocamente né alterare le preferenze reali dell'utente.
+    #[must_use]
+    pub fn prefs_store() -> Retained<NSUserDefaults> {
+        #[cfg(not(test))]
+        {
+            NSUserDefaults::standardUserDefaults()
+        }
+        #[cfg(test)]
+        {
+            let suite_ns = NSString::from_str(&test_suite_name());
+            NSUserDefaults::initWithSuiteName(NSUserDefaults::alloc(), Some(&suite_ns))
+                .expect("impossibile inizializzare suite NSUserDefaults di test")
+        }
+    }
+
     /// Salva la modalità della vista in `NSUserDefaults`.
     pub fn save_pref_view_mode(mode: ViewMode) {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_VIEW_MODE);
         let val = NSString::from_str(mode.as_str());
         unsafe { defaults.setObject_forKey(Some(&val), &key) };
@@ -479,7 +521,7 @@ mod macos {
     /// Rilegge la modalità della vista da `NSUserDefaults` con fallback sicuro a `Standard`.
     #[must_use]
     pub fn load_pref_view_mode() -> ViewMode {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_VIEW_MODE);
         defaults.stringForKey(&key).map_or(ViewMode::Standard, |s| {
             ViewMode::from_str_lossy(&s.to_string())
@@ -488,7 +530,7 @@ mod macos {
 
     /// Salva l'unità di misura degli angoli in `NSUserDefaults`.
     pub fn save_pref_angle_mode(mode: AngleMode) {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_ANGLE_MODE);
         let val = NSString::from_str(angle_mode_as_str(mode));
         unsafe { defaults.setObject_forKey(Some(&val), &key) };
@@ -497,7 +539,7 @@ mod macos {
     /// Rilegge l'unità di misura degli angoli da `NSUserDefaults` con fallback sicuro a `Deg`.
     #[must_use]
     pub fn load_pref_angle_mode() -> AngleMode {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_ANGLE_MODE);
         defaults.stringForKey(&key).map_or(AngleMode::Deg, |s| {
             angle_mode_from_str_lossy(&s.to_string())
@@ -506,7 +548,7 @@ mod macos {
 
     /// Salva la base di calcolo della vista programmatore in `NSUserDefaults`.
     pub fn save_pref_programmer_base(base: Base) {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_PROGRAMMER_BASE);
         let val = NSString::from_str(base_as_str(base));
         unsafe { defaults.setObject_forKey(Some(&val), &key) };
@@ -515,7 +557,7 @@ mod macos {
     /// Rilegge la base della vista programmatore da `NSUserDefaults` con fallback sicuro a `Hex`.
     #[must_use]
     pub fn load_pref_programmer_base() -> Base {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_PROGRAMMER_BASE);
         defaults
             .stringForKey(&key)
@@ -573,7 +615,7 @@ mod macos {
 
     /// Salva la modalità dell'aspetto in `NSUserDefaults`.
     pub fn save_pref_appearance(mode: AppearanceMode) {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_APPEARANCE);
         let val = NSString::from_str(mode.as_str());
         unsafe { defaults.setObject_forKey(Some(&val), &key) };
@@ -582,7 +624,7 @@ mod macos {
     /// Rilegge la modalità dell'aspetto da `NSUserDefaults` con fallback sicuro a `System`.
     #[must_use]
     pub fn load_pref_appearance() -> AppearanceMode {
-        let defaults = NSUserDefaults::standardUserDefaults();
+        let defaults = prefs_store();
         let key = NSString::from_str(PREF_KEY_APPEARANCE);
         defaults
             .stringForKey(&key)
@@ -3884,10 +3926,8 @@ mod tests {
     };
     use rpn_core::{AngleMode, Base, Command, Engine, Op, Value};
     use std::collections::HashSet;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::sync::{Arc, Barrier};
     use std::thread;
-    use std::time::Duration;
 
     fn font_at_index(attr: &NSAttributedString, index: usize) -> Retained<NSFont> {
         let obj = unsafe {
@@ -5450,92 +5490,129 @@ mod tests {
         assert_eq!(base_from_str_lossy("   "), Base::Dec);
     }
 
-    static PREF_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Guardia RAII che cattura il valore originario di tutte e quattro le preferenze
-    /// (`view_mode`, `angle_mode`, `programmer_base`, `appearance`) al momento dell'acquisizione
-    /// del lock globale `PREF_TEST_LOCK`, e le ripristina nel `Drop` (anche in caso di panic).
-    struct PrefsGuard<'a> {
-        _lock: MutexGuard<'a, ()>,
-        view_mode: ViewMode,
-        angle_mode: AngleMode,
-        programmer_base: Base,
-        appearance: AppearanceMode,
+    /// Guardia RAII che rimuove la suite isolata del thread corrente
+    /// (`removePersistentDomainForName`) quando esce dallo scope, anche in caso di panic,
+    /// garantendo che non resti alcuna traccia nelle preferenze persistenti.
+    struct SuiteCleanupGuard {
+        suite_ns: Retained<NSString>,
+        suite_name: String,
     }
 
-    impl Drop for PrefsGuard<'_> {
+    impl Drop for SuiteCleanupGuard {
         fn drop(&mut self) {
-            save_pref_view_mode(self.view_mode);
-            save_pref_angle_mode(self.angle_mode);
-            save_pref_programmer_base(self.programmer_base);
-            save_pref_appearance(self.appearance);
+            let defaults = prefs_store();
+            defaults.removePersistentDomainForName(&self.suite_ns);
+            if let Some(home) = std::env::var_os("HOME") {
+                let plist_path = std::path::PathBuf::from(home)
+                    .join("Library/Preferences")
+                    .join(format!("{}.plist", self.suite_name));
+                let _ = std::fs::remove_file(plist_path);
+            }
         }
     }
 
-    /// Helper unico per l'esecuzione di test che interagiscono con `NSUserDefaults`:
-    /// serializza l'accesso tramite `PREF_TEST_LOCK` e garantisce che nessun residuo
-    /// venga lasciato nelle preferenze dell'ambiente dopo l'esecuzione del test.
+    /// Elimina qualsiasi file `.plist` residuo generato dai test in `~/Library/Preferences`.
+    /// Agisce unicamente sui file che iniziano per `it.smanelli.rpn.tests.` e terminano per `.plist`,
+    /// preservando rigorosamente le preferenze dell'applicazione `it.smanelli.rpn.plist`.
+    fn cleanup_all_test_plists() {
+        if let Some(home) = std::env::var_os("HOME") {
+            let prefs_dir = std::path::PathBuf::from(home).join("Library/Preferences");
+            if let Ok(entries) = std::fs::read_dir(prefs_dir) {
+                for entry in entries.flatten() {
+                    if let Some(name) = entry.file_name().to_str()
+                        && name.starts_with("it.smanelli.rpn.tests.")
+                        && name.ends_with(".plist")
+                    {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Helper unico per l'esecuzione di test che interagiscono con le preferenze:
+    /// azzera la suite dedicata del thread all'inizio (partendo da uno stato noto e pulito)
+    /// ed elimina il dominio persistente al termine dell'esecuzione tramite `SuiteCleanupGuard`.
     fn with_prefs<T>(f: impl FnOnce() -> T) -> T {
-        let lock = PREF_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let _guard = PrefsGuard {
-            _lock: lock,
-            view_mode: load_pref_view_mode(),
-            angle_mode: load_pref_angle_mode(),
-            programmer_base: load_pref_programmer_base(),
-            appearance: load_pref_appearance(),
+        let suite_name = test_suite_name();
+        let suite_ns = NSString::from_str(&suite_name);
+        let defaults = prefs_store();
+        // Azzera la suite all'inizio per garantire uno stato noto privo di residui precedenti
+        defaults.removePersistentDomainForName(&suite_ns);
+        let _cleanup = SuiteCleanupGuard {
+            suite_ns,
+            suite_name,
         };
         f()
     }
 
     #[test]
-    fn test_with_prefs_mutual_exclusion() {
-        let initial_view_mode = load_pref_view_mode();
-        let initial_angle_mode = load_pref_angle_mode();
-        let initial_base = load_pref_programmer_base();
-        let initial_appearance = load_pref_appearance();
+    fn test_with_prefs_thread_isolation() {
+        const NUM_THREADS: usize = 8;
+        const ITERATIONS: usize = 30;
 
-        let inside = Arc::new(AtomicUsize::new(0));
-        let max_observed = Arc::new(AtomicUsize::new(0));
-
+        let barrier = Arc::new(Barrier::new(NUM_THREADS));
         let mut handles = Vec::new();
-        for i in 0..8 {
-            let inside = Arc::clone(&inside);
-            let max_observed = Arc::clone(&max_observed);
+
+        for i in 0..NUM_THREADS {
+            let barrier = Arc::clone(&barrier);
             handles.push(thread::spawn(move || {
                 with_prefs(|| {
-                    let curr = inside.fetch_add(1, Ordering::SeqCst) + 1;
-                    max_observed.fetch_max(curr, Ordering::SeqCst);
-
-                    // Dorme ~20 ms per ampliare la finestra di contesa
-                    thread::sleep(Duration::from_millis(20));
-
-                    let curr_after = inside.load(Ordering::SeqCst);
-                    max_observed.fetch_max(curr_after, Ordering::SeqCst);
-
-                    // Altera le preferenze con valori dipendenti dal thread
-                    // per verificare che il ripristino di PrefsGuard funzioni per ciascuna chiave
-                    let alt_view = if i % 2 == 0 {
-                        ViewMode::Programmer
-                    } else {
-                        ViewMode::Scientific
+                    let expected_view = match i % 3 {
+                        0 => ViewMode::Standard,
+                        1 => ViewMode::Scientific,
+                        _ => ViewMode::Programmer,
                     };
-                    let alt_angle = if i % 2 == 0 {
-                        AngleMode::Rad
-                    } else {
-                        AngleMode::Deg
+                    let expected_angle = match i % 3 {
+                        0 => AngleMode::Deg,
+                        1 => AngleMode::Rad,
+                        _ => AngleMode::Grad,
                     };
-                    let alt_base = if i % 2 == 0 { Base::Hex } else { Base::Bin };
-                    let alt_app = if i % 2 == 0 {
-                        AppearanceMode::Dark
-                    } else {
-                        AppearanceMode::Light
+                    let expected_base = match i % 4 {
+                        0 => Base::Hex,
+                        1 => Base::Dec,
+                        2 => Base::Oct,
+                        _ => Base::Bin,
                     };
-                    save_pref_view_mode(alt_view);
-                    save_pref_angle_mode(alt_angle);
-                    save_pref_programmer_base(alt_base);
-                    save_pref_appearance(alt_app);
+                    let expected_appearance = match i % 3 {
+                        0 => AppearanceMode::System,
+                        1 => AppearanceMode::Light,
+                        _ => AppearanceMode::Dark,
+                    };
 
-                    inside.fetch_sub(1, Ordering::SeqCst);
+                    // Sincronizza tutti i thread per iniziare i cicli concorrenti allo stesso istante
+                    barrier.wait();
+
+                    for _ in 0..ITERATIONS {
+                        save_pref_view_mode(expected_view);
+                        save_pref_angle_mode(expected_angle);
+                        save_pref_programmer_base(expected_base);
+                        save_pref_appearance(expected_appearance);
+
+                        // Cede il controllo per favorire l'interleaving con gli altri thread
+                        thread::yield_now();
+
+                        assert_eq!(
+                            load_pref_view_mode(),
+                            expected_view,
+                            "Isolamento ViewMode violato per thread {i}"
+                        );
+                        assert_eq!(
+                            load_pref_angle_mode(),
+                            expected_angle,
+                            "Isolamento AngleMode violato per thread {i}"
+                        );
+                        assert_eq!(
+                            load_pref_programmer_base(),
+                            expected_base,
+                            "Isolamento Base violato per thread {i}"
+                        );
+                        assert_eq!(
+                            load_pref_appearance(),
+                            expected_appearance,
+                            "Isolamento AppearanceMode violato per thread {i}"
+                        );
+                    }
                 });
             }));
         }
@@ -5543,19 +5620,49 @@ mod tests {
         for handle in handles {
             handle.join().expect("thread join riuscito");
         }
+        cleanup_all_test_plists();
+    }
 
-        let max = max_observed.load(Ordering::SeqCst);
-        assert_eq!(
-            max, 1,
-            "Mutua esclusione violata: osservati {max} thread contemporaneamente dentro with_prefs"
+    #[test]
+    fn test_tests_never_touch_real_user_defaults() {
+        use objc2_foundation::NSUserDefaults;
+
+        cleanup_all_test_plists();
+
+        // Verifica che nei test test_suite_name() sia un dominio dedicato distinto da quello dell'app
+        let suite = test_suite_name();
+        assert!(
+            suite.starts_with("it.smanelli.rpn.tests."),
+            "La suite di test deve essere isolata e iniziare per 'it.smanelli.rpn.tests.', trovato: {suite}"
+        );
+        assert_ne!(
+            suite, "it.smanelli.rpn",
+            "La suite di test non deve coincidere con il dominio dell'app"
         );
 
-        // Verifica il ripristino: dopo tutti i thread, le quattro preferenze
-        // valgono quanto valevano prima del test.
-        assert_eq!(load_pref_view_mode(), initial_view_mode);
-        assert_eq!(load_pref_angle_mode(), initial_angle_mode);
-        assert_eq!(load_pref_programmer_base(), initial_base);
-        assert_eq!(load_pref_appearance(), initial_appearance);
+        // Fotografa il valore corrente in standardUserDefaults per verificare l'invarianza
+        let std_defaults = NSUserDefaults::standardUserDefaults();
+        let key_view = NSString::from_str(PREF_KEY_VIEW_MODE);
+        let orig_val = std_defaults.stringForKey(&key_view).map(|s| s.to_string());
+
+        with_prefs(|| {
+            // Sceglie un valore diverso da quello originario
+            let test_val = if orig_val.as_deref() == Some("scientific") {
+                ViewMode::Programmer
+            } else {
+                ViewMode::Scientific
+            };
+
+            save_pref_view_mode(test_val);
+            assert_eq!(load_pref_view_mode(), test_val);
+
+            // Verifica che standardUserDefaults non sia stato intaccato
+            let current_std_val = std_defaults.stringForKey(&key_view).map(|s| s.to_string());
+            assert_eq!(
+                current_std_val, orig_val,
+                "save_pref_view_mode ha alterato standardUserDefaults!"
+            );
+        });
     }
 
     #[test]
