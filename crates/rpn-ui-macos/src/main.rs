@@ -1946,6 +1946,9 @@ mod macos {
             "ROL" | "rol" => Some(Op::RotateLeft),
             "ROR" | "ror" => Some(Op::RotateRight),
             "BSWAP" | "bswap" => Some(Op::ByteFlip),
+            // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
+            "→HMS" | "->HMS" | "hms" | "HMS" => Some(Op::ToHms),
+            "→H" | "->H" | "h" | "H" => Some(Op::ToH),
             _ => None,
         }
     }
@@ -2146,6 +2149,18 @@ mod macos {
                     let d = (tag.max(0) as usize).min(9) as u8;
                     self.select_decimals(d);
                 }
+            }
+
+            /// Action per la conversione gradi/ore in ore.minuti.secondi (→HMS).
+            #[unsafe(method(convertToHms:))]
+            fn convert_to_hms_action(&self, _sender: Option<&AnyObject>) {
+                self.convert_to_hms();
+            }
+
+            /// Action per la conversione ore.minuti.secondi in ore/gradi decimali (→H).
+            #[unsafe(method(convertToH:))]
+            fn convert_to_h_action(&self, _sender: Option<&AnyObject>) {
+                self.convert_to_h();
             }
         }
     );
@@ -2541,6 +2556,14 @@ mod macos {
 
         pub fn select_format_eng(&self) {
             self.select_format(DisplayFormat::Eng);
+        }
+
+        pub fn convert_to_hms(&self) {
+            self.handle_action("→HMS");
+        }
+
+        pub fn convert_to_h(&self) {
+            self.handle_action("→H");
         }
 
         #[cfg_attr(not(test), allow(dead_code))]
@@ -3713,6 +3736,37 @@ mod macos {
             ],
         };
         controller.attach_format_menu(items);
+
+        // Voci di menu per conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
+        format_menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+        let to_hms_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("→HMS"),
+                Some(sel!(convertToHms:)),
+                ns_string!("m"),
+            )
+        };
+        to_hms_item.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        );
+        unsafe { to_hms_item.setTarget(Some(controller)) };
+        format_menu.addItem(&to_hms_item);
+
+        let to_h_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("→H"),
+                Some(sel!(convertToH:)),
+                ns_string!("h"),
+            )
+        };
+        to_h_item.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
+        );
+        unsafe { to_h_item.setTarget(Some(controller)) };
+        format_menu.addItem(&to_h_item);
 
         format_menu_item.setSubmenu(Some(&format_menu));
         (format_menu_item, format_menu)
@@ -5002,6 +5056,16 @@ mod tests {
         assert_eq!(action_to_op("ror"), Some(Op::RotateRight));
         assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
         assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
+
+        // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
+        assert_eq!(action_to_op("→HMS"), Some(Op::ToHms));
+        assert_eq!(action_to_op("->HMS"), Some(Op::ToHms));
+        assert_eq!(action_to_op("hms"), Some(Op::ToHms));
+        assert_eq!(action_to_op("HMS"), Some(Op::ToHms));
+        assert_eq!(action_to_op("→H"), Some(Op::ToH));
+        assert_eq!(action_to_op("->H"), Some(Op::ToH));
+        assert_eq!(action_to_op("h"), Some(Op::ToH));
+        assert_eq!(action_to_op("H"), Some(Op::ToH));
 
         assert_eq!(action_to_op("LSTx"), Some(Op::LastX));
         assert_eq!(action_to_op("lastx"), Some(Op::LastX));
@@ -7109,6 +7173,10 @@ mod tests {
             .itemWithTitle(ns_string!("Eng"))
             .expect("Eng item");
 
+        // Voci di conversione (Fase 8t)
+        assert!(format_menu.itemWithTitle(ns_string!("→HMS")).is_some());
+        assert!(format_menu.itemWithTitle(ns_string!("→H")).is_some());
+
         // Cifre decimali 0..=9
         for d in 0..=9 {
             let title = NSString::from_str(&d.to_string());
@@ -7349,5 +7417,89 @@ mod tests {
                 }
             );
         });
+    }
+
+    #[test]
+    fn test_phase_8t_action_to_op() {
+        assert_eq!(action_to_op("→HMS"), Some(Op::ToHms));
+        assert_eq!(action_to_op("->HMS"), Some(Op::ToHms));
+        assert_eq!(action_to_op("hms"), Some(Op::ToHms));
+        assert_eq!(action_to_op("HMS"), Some(Op::ToHms));
+
+        assert_eq!(action_to_op("→H"), Some(Op::ToH));
+        assert_eq!(action_to_op("->H"), Some(Op::ToH));
+        assert_eq!(action_to_op("h"), Some(Op::ToH));
+        assert_eq!(action_to_op("H"), Some(Op::ToH));
+    }
+
+    #[test]
+    fn test_phase_8t_hms_and_h_menu_and_controller() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        let (_format_menu_item, format_menu) = create_format_menu(&controller, mtm);
+
+        // Voci di menu →HMS e →H
+        let item_hms = format_menu
+            .itemWithTitle(ns_string!("→HMS"))
+            .expect("voce →HMS presente nel menu");
+        assert_eq!(item_hms.keyEquivalent().to_string(), "m");
+        assert_eq!(
+            item_hms.keyEquivalentModifierMask(),
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift
+        );
+        assert_eq!(item_hms.action(), Some(sel!(convertToHms:)));
+
+        let item_h = format_menu
+            .itemWithTitle(ns_string!("→H"))
+            .expect("voce →H presente nel menu");
+        assert_eq!(item_h.keyEquivalent().to_string(), "h");
+        assert_eq!(
+            item_h.keyEquivalentModifierMask(),
+            NSEventModifierFlags::Command | NSEventModifierFlags::Shift
+        );
+        assert_eq!(item_h.action(), Some(sel!(convertToH:)));
+
+        // Test esecuzione action su controller:
+        // Inserimento 1.5 tramite tasti/buffer
+        controller.handle_action("1");
+        controller.handle_action(".");
+        controller.handle_action("5");
+        // Esecuzione convert_to_hms
+        controller.convert_to_hms();
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(1.30))
+        );
+        assert_eq!(
+            controller.ivars().display_x.stringValue().to_string(),
+            "1.3"
+        );
+
+        // Esecuzione convert_to_h
+        controller.convert_to_h();
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(1.5))
+        );
+        assert_eq!(
+            controller.ivars().display_x.stringValue().to_string(),
+            "1.5"
+        );
     }
 }

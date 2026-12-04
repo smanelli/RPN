@@ -64,6 +64,9 @@ pub enum Op {
     Perm,
     Mod,
     PercentChange,
+    // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
+    ToHms,
+    ToH,
 }
 
 impl Op {
@@ -119,7 +122,9 @@ impl Op {
             | Op::Atanh
             | Op::Factorial
             | Op::BitNot
-            | Op::ByteFlip => 1,
+            | Op::ByteFlip
+            | Op::ToHms
+            | Op::ToH => 1,
             Op::Clear | Op::Pi | Op::E | Op::Enter | Op::LastX | Op::ClearX => 0,
         }
     }
@@ -187,6 +192,18 @@ impl Op {
             t if t.eq_ignore_ascii_case("npr") => Some(Op::Perm),
             t if t.eq_ignore_ascii_case("mod") => Some(Op::Mod),
             t if t.eq_ignore_ascii_case("dpct") || t == "Δ%" => Some(Op::PercentChange),
+            t if t.eq_ignore_ascii_case("hms")
+                || t.eq_ignore_ascii_case("→hms")
+                || t.eq_ignore_ascii_case("->hms") =>
+            {
+                Some(Op::ToHms)
+            }
+            t if t.eq_ignore_ascii_case("h")
+                || t.eq_ignore_ascii_case("→h")
+                || t.eq_ignore_ascii_case("->h") =>
+            {
+                Some(Op::ToH)
+            }
             _ => None,
         }
     }
@@ -250,6 +267,8 @@ impl Op {
             Op::Perm => "nPr",
             Op::Mod => "MOD",
             Op::PercentChange => "Δ%",
+            Op::ToHms => "→HMS",
+            Op::ToH => "→H",
         }
     }
 }
@@ -326,6 +345,9 @@ mod tests {
         assert_eq!(Op::Perm.arity(), 2);
         assert_eq!(Op::Mod.arity(), 2);
         assert_eq!(Op::PercentChange.arity(), 2);
+        // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
+        assert_eq!(Op::ToHms.arity(), 1);
+        assert_eq!(Op::ToH.arity(), 1);
     }
 
     #[test]
@@ -383,10 +405,27 @@ mod tests {
         assert_eq!(Op::from_token("mod"), Some(Op::Mod));
         assert_eq!(Op::from_token("dpct"), Some(Op::PercentChange));
         assert_eq!(Op::from_token("Δ%"), Some(Op::PercentChange));
+        assert_eq!(Op::from_token("hms"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("→hms"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("->hms"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("h"), Some(Op::ToH));
+        assert_eq!(Op::from_token("→h"), Some(Op::ToH));
+        assert_eq!(Op::from_token("->h"), Some(Op::ToH));
     }
 
     #[test]
     fn test_from_token_case_insensitivity() {
+        assert_eq!(Op::from_token("hms"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("HMS"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("Hms"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("→HMS"), Some(Op::ToHms));
+        assert_eq!(Op::from_token("->HMS"), Some(Op::ToHms));
+
+        assert_eq!(Op::from_token("h"), Some(Op::ToH));
+        assert_eq!(Op::from_token("H"), Some(Op::ToH));
+        assert_eq!(Op::from_token("→H"), Some(Op::ToH));
+        assert_eq!(Op::from_token("->H"), Some(Op::ToH));
+
         assert_eq!(Op::from_token("dup"), Some(Op::Dup));
         assert_eq!(Op::from_token("DUP"), Some(Op::Dup));
         assert_eq!(Op::from_token("Dup"), Some(Op::Dup));
@@ -621,6 +660,8 @@ mod tests {
         assert_eq!(Op::Perm.symbol(), "nPr");
         assert_eq!(Op::Mod.symbol(), "MOD");
         assert_eq!(Op::PercentChange.symbol(), "Δ%");
+        assert_eq!(Op::ToHms.symbol(), "→HMS");
+        assert_eq!(Op::ToH.symbol(), "→H");
     }
 
     #[test]
@@ -675,5 +716,7 @@ mod tests {
         assert_eq!(format!("{}", Op::Perm), "nPr");
         assert_eq!(format!("{}", Op::Mod), "MOD");
         assert_eq!(format!("{}", Op::PercentChange), "Δ%");
+        assert_eq!(format!("{}", Op::ToHms), "→HMS");
+        assert_eq!(format!("{}", Op::ToH), "→H");
     }
 }

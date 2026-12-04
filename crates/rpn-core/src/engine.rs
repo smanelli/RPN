@@ -1039,6 +1039,22 @@ impl Engine {
                         self.stack.push(res);
                         Outcome::Applied { op, top: Some(res) }
                     }
+                    Op::ToHms => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(to_hms(v));
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::ToH => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(to_h(v));
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
                 };
 
                 if let Some(x) = x_before {
@@ -1381,6 +1397,8 @@ const fn is_numeric_op(op: Op) -> bool {
             | Op::Perm
             | Op::Mod
             | Op::PercentChange
+            | Op::ToHms
+            | Op::ToH
     )
 }
 
@@ -1583,6 +1601,57 @@ fn perm_f64(n: u64, k: u64) -> f64 {
         acc *= (n - i) as f64;
     }
     acc
+}
+
+/// Converte un valore decimale in ore/gradi nel formato H.MMSSssss (→HMS).
+fn to_hms(d: f64) -> f64 {
+    if !d.is_finite() {
+        return d;
+    }
+    let sgn = if d.is_sign_negative() { -1.0 } else { 1.0 };
+    let x = d.abs();
+    let mut h = x.floor();
+    let rem_h = (x - h).max(0.0);
+    let tot_m = rem_h * 60.0;
+    let mut m = (tot_m + 1e-9).floor();
+    let rem_m = (tot_m - m).max(0.0);
+    let mut s = rem_m * 60.0;
+
+    if s < 1e-9 {
+        s = 0.0;
+    } else if s >= 60.0 - 1e-9 {
+        s = 0.0;
+        m += 1.0;
+    }
+    if m >= 60.0 {
+        m -= 60.0;
+        h += 1.0;
+    }
+
+    sgn * (h + m / 100.0 + s / 10000.0)
+}
+
+/// Converte un valore in formato H.MMSSssss nel corrispondente valore decimale in ore/gradi (→H).
+fn to_h(hms: f64) -> f64 {
+    if !hms.is_finite() {
+        return hms;
+    }
+    let sgn = if hms.is_sign_negative() { -1.0 } else { 1.0 };
+    let x = hms.abs();
+    let h = x.floor();
+    let frac = (x - h) * 100.0;
+    let mut m = (frac + 1e-9).floor();
+    let rem_m = (frac - m).max(0.0);
+    let mut s = rem_m * 100.0;
+
+    if s < 1e-9 {
+        s = 0.0;
+    } else if s >= 60.0 - 1e-9 {
+        s = 0.0;
+        m += 1.0;
+    }
+
+    sgn * (h + (m * 60.0 + s) / 3600.0)
 }
 
 fn looks_like_number(token: &str) -> bool {
@@ -2119,6 +2188,23 @@ mod tests {
             Err(RpnError::StackUnderflow {
                 op: Op::PercentChange,
                 needed: 2,
+                found: 0
+            })
+        );
+        // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t) a stack vuoto
+        assert_eq!(
+            engine.apply(Op::ToHms),
+            Err(RpnError::StackUnderflow {
+                op: Op::ToHms,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::ToH),
+            Err(RpnError::StackUnderflow {
+                op: Op::ToH,
+                needed: 1,
                 found: 0
             })
         );
@@ -5442,5 +5528,266 @@ mod tests {
         // Lo stato non è cambiato
         assert_eq!(engine.stack(), &[Value::Real(30.0)]);
         assert_eq!(engine.display_style().format, DisplayFormat::Norm);
+    }
+
+    // =========================================================================
+    // Test Fase 8t: conversioni gradi/ore ↔ minuti/secondi (→HMS e →H)
+    // =========================================================================
+
+    #[test]
+    fn test_phase_8t_numeric_property_consumes_x() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 20 1.5").expect("setup");
+        assert_eq!(engine.stack().len(), 3);
+
+        // hms consuma X (1.5) e mette il risultato in X (1.30), lasciando Y e Z invariati
+        engine.eval_line("hms").expect("hms");
+        assert_eq!(engine.stack().len(), 3);
+        assert_eq!(engine.stack()[0], Value::Real(10.0));
+        assert_eq!(engine.stack()[1], Value::Real(20.0));
+        assert_eq!(engine.stack()[2], Value::Real(1.30));
+
+        // h consuma X (1.30) e mette il risultato in X (1.5), lasciando Y e Z invariati
+        engine.eval_line("h").expect("h");
+        assert_eq!(engine.stack().len(), 3);
+        assert_eq!(engine.stack()[0], Value::Real(10.0));
+        assert_eq!(engine.stack()[1], Value::Real(20.0));
+        assert_eq!(engine.stack()[2], Value::Real(1.5));
+    }
+
+    #[test]
+    fn test_phase_8t_numeric_property_writes_last_x() {
+        let mut engine = Engine::new();
+        engine.eval_line("1.5").expect("setup");
+        assert_eq!(engine.last_x(), Value::Real(0.0));
+
+        // hms scrive in last_x il valore di X precedente (1.5)
+        engine.eval_line("hms").expect("hms");
+        assert_eq!(engine.last_x(), Value::Real(1.5));
+        assert_eq!(engine.top(), Some(Value::Real(1.30)));
+
+        // h scrive in last_x il valore di X precedente (1.30)
+        engine.eval_line("h").expect("h");
+        assert_eq!(engine.last_x(), Value::Real(1.30));
+        assert_eq!(engine.top(), Some(Value::Real(1.5)));
+    }
+
+    #[test]
+    fn test_phase_8t_numeric_property_enables_lift() {
+        let mut engine = Engine::new();
+        // enter disabilita il sollevamento (regola di 8l)
+        engine.eval_line("5 enter").expect("5 enter");
+        assert!(!engine.lift_enabled());
+
+        // hms (essendo funzione numerica) riabilita il sollevamento dello stack
+        engine.eval_line("hms").expect("hms");
+        assert!(engine.lift_enabled());
+
+        // Poiché il sollevamento è abilitato, il numero successivo impila (lift) anziché sovrascrivere
+        engine.push_number(Value::Real(7.0));
+        assert_eq!(engine.stack().len(), 3);
+        assert_eq!(engine.top(), Some(Value::Real(7.0)));
+
+        // Analogamente per 'h'
+        engine.eval_line("enter").expect("enter");
+        assert!(!engine.lift_enabled());
+        engine.eval_line("h").expect("h");
+        assert!(engine.lift_enabled());
+        engine.push_number(Value::Real(9.0));
+        assert_eq!(engine.top(), Some(Value::Real(9.0)));
+    }
+
+    #[test]
+    fn test_phase_8t_real_outputs() {
+        let mut engine = Engine::new();
+
+        // 1.5 ->HMS = 1.30 (1 ora e 30 minuti)
+        engine.eval_line("1.5 hms").expect("1.5 hms");
+        assert_eq!(engine.top(), Some(Value::Real(1.30)));
+
+        // 1.30 ->H = 1.5
+        engine.eval_line("1.30 h").expect("1.30 h");
+        assert_eq!(engine.top(), Some(Value::Real(1.5)));
+
+        // 1.75 ->HMS = 1.45 (1 ora e 45 minuti)
+        engine.eval_line("1.75 hms").expect("1.75 hms");
+        assert_eq!(engine.top(), Some(Value::Real(1.45)));
+
+        // 1.45 ->H = 1.75
+        engine.eval_line("1.45 h").expect("1.45 h");
+        let top = engine.top().unwrap().as_f64();
+        assert!((top - 1.75).abs() < 1e-12);
+
+        // 12.3459 ->H: 12 + 34/60 + 59/3600 = 12.583055555555555...
+        engine.eval_line("12.3459 h").expect("12.3459 h");
+        let dec_59 = engine.top().unwrap().as_f64();
+        let expected_59 = 12.0 + 34.0 / 60.0 + 59.0 / 3600.0;
+        assert!((dec_59 - expected_59).abs() < 1e-12);
+
+        // 12.583055555555555 ->HMS = 12.3459
+        engine.eval_line("hms").expect("back to hms");
+        let hms_59 = engine.top().unwrap().as_f64();
+        assert!((hms_59 - 12.3459).abs() < 1e-12);
+
+        // 12.582222222222222 (12° 34' 56") ->HMS = 12.3456
+        engine.clear();
+        let dec_56 = 12.0 + 34.0 / 60.0 + 56.0 / 3600.0;
+        engine.push(Value::Real(dec_56));
+        engine.eval_line("hms").expect("dec_56 hms");
+        let hms_56 = engine.top().unwrap().as_f64();
+        assert!((hms_56 - 12.3456).abs() < 1e-12);
+
+        // 12.5822222222 con 10 decimali ->HMS = 12.345599999992002...
+        engine.clear();
+        engine
+            .eval_line("12.5822222222 hms")
+            .expect("12.5822222222 hms");
+        let val_real = engine.top().unwrap().as_f64();
+        assert!((val_real - 12.345599999992002).abs() < 1e-11);
+    }
+
+    #[test]
+    fn test_phase_8t_rollover_and_rounding() {
+        let mut engine = Engine::new();
+
+        // Riporto in ->H: 1.5960 ha 59 minuti e 60 secondi -> 2.0 ore
+        engine.eval_line("1.5960 h").expect("1.5960 h");
+        assert_eq!(engine.top(), Some(Value::Real(2.0)));
+
+        // Riporto in ->HMS: valore con secondi al limite dei 60 (es. 1.99999999999999)
+        // Il riporto a cascata fa salire i secondi a 0, i minuti da 59 a 0 e le ore da 1 a 2.00,
+        // garantendo che NON venga mai prodotto 1.5960.
+        engine.clear();
+        engine
+            .eval_line("1.99999999999999 hms")
+            .expect("rollover hms");
+        assert_eq!(engine.top(), Some(Value::Real(2.0)));
+
+        // 1.999999 ->HMS reale (0.999999 * 3600 = 3599.9964 s = 59m 59.9964s -> 1.59599964)
+        engine.clear();
+        engine.eval_line("1.999999 hms").expect("1.999999 hms");
+        let val_1999999 = engine.top().unwrap().as_f64();
+        assert!((val_1999999 - 1.59599964).abs() < 1e-8);
+
+        // E roundtrip di 1.59599964 ->H torna esattamente a 1.999999
+        engine.eval_line("h").expect("back to h");
+        let back = engine.top().unwrap().as_f64();
+        assert!((back - 1.999999).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_phase_8t_negative_values() {
+        let mut engine = Engine::new();
+
+        // -1.5 ->HMS = -1.30
+        engine.eval_line("-1.5 hms").expect("-1.5 hms");
+        assert_eq!(engine.top(), Some(Value::Real(-1.30)));
+
+        // -1.30 ->H = -1.5
+        engine.eval_line("h").expect("-1.30 h");
+        assert_eq!(engine.top(), Some(Value::Real(-1.5)));
+
+        // -1.5960 ->H = -2.0
+        engine.eval_line("-1.5960 h").expect("-1.5960 h");
+        assert_eq!(engine.top(), Some(Value::Real(-2.0)));
+
+        // -1.99999999999999 ->HMS = -2.0
+        engine
+            .eval_line("-1.99999999999999 hms")
+            .expect("neg rollover");
+        assert_eq!(engine.top(), Some(Value::Real(-2.0)));
+    }
+
+    #[test]
+    fn test_phase_8t_roundtrip_with_declared_tolerance() {
+        // Tolleranza dichiarata:
+        // 1 secondo d'arco / di tempo equivale a 1/3600 ore = circa 2.777777777777778e-4.
+        // Poiché il motore conserva i secondi frazionari in floating-point a 64 bit,
+        // la precisione del roundtrip x ->HMS ->H è nell'ordine di 1e-11, ampiamente
+        // entro la precisione del secondo richiesta dalla semantica.
+        let tol = 1e-11;
+
+        let test_values = [
+            0.0,
+            0.5,
+            1.0,
+            1.25,
+            1.5,
+            1.75,
+            12.345678,
+            45.987654321,
+            123.456,
+            -0.5,
+            -1.75,
+            -12.345678,
+            -89.12345,
+        ];
+
+        let mut engine = Engine::new();
+        for &x in &test_values {
+            engine.clear();
+            engine.push(Value::Real(x));
+            engine.eval_line("hms h").expect("roundtrip");
+            let result = engine.top().unwrap().as_f64();
+            let diff = (result - x).abs();
+            assert!(
+                diff < tol,
+                "Fallito roundtrip per x = {x}: risultato = {result}, diff = {diff} >= {tol}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_phase_8t_non_finite_values_no_panic() {
+        let mut engine = Engine::new();
+
+        // 1000 exp -> +inf; +inf hms -> +inf, +inf h -> +inf
+        engine.eval_line("1000 exp").expect("1000 exp");
+        assert!(engine.top().unwrap().as_f64().is_infinite());
+
+        engine.eval_line("hms").expect("inf hms");
+        let top = engine.top().unwrap().as_f64();
+        assert!(top.is_infinite() && top.is_sign_positive());
+
+        engine.eval_line("h").expect("inf h");
+        let top = engine.top().unwrap().as_f64();
+        assert!(top.is_infinite() && top.is_sign_positive());
+
+        // 1000 exp neg -> -inf
+        engine.clear();
+        engine.eval_line("1000 exp neg").expect("-inf");
+        engine.eval_line("hms").expect("-inf hms");
+        let top = engine.top().unwrap().as_f64();
+        assert!(top.is_infinite() && top.is_sign_negative());
+
+        engine.eval_line("h").expect("-inf h");
+        let top = engine.top().unwrap().as_f64();
+        assert!(top.is_infinite() && top.is_sign_negative());
+
+        // -1 sqrt -> NaN
+        engine.clear();
+        engine.eval_line("-1 sqrt").expect("-1 sqrt");
+        engine.eval_line("hms").expect("nan hms");
+        assert!(engine.top().unwrap().as_f64().is_nan());
+
+        engine.eval_line("h").expect("nan h");
+        assert!(engine.top().unwrap().as_f64().is_nan());
+    }
+
+    #[test]
+    fn test_phase_8t_undo() {
+        let mut engine = Engine::new();
+        engine.eval_line("1.5 hms").expect("1.5 hms");
+        assert_eq!(engine.top(), Some(Value::Real(1.30)));
+
+        // Undo ripristina 1.5
+        assert!(engine.undo());
+        assert_eq!(engine.top(), Some(Value::Real(1.5)));
+
+        // Con h
+        engine.eval_line("1.30 h").expect("1.30 h");
+        assert_eq!(engine.top(), Some(Value::Real(1.5)));
+        assert!(engine.undo());
+        assert_eq!(engine.top(), Some(Value::Real(1.30)));
     }
 }

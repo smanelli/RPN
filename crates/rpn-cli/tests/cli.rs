@@ -941,3 +941,98 @@ fn test_cli_phase_8s_display_formats() {
     );
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn test_cli_phase_8t_hms_and_h() {
+    // 1. Posizionale e flag -e
+    let (c, out, err) = run_rpn(&["1.5", "hms"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.3\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.5 hms"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.3\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["1.30", "h"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.5\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.30 h"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.5\n");
+    assert!(err.is_empty());
+
+    // 2. Valori con decimali e formato fix 2
+    let (c, out, err) = run_rpn(&["-e", "1.5 hms fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.30\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.75 hms fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.45\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.45 h"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.75\n");
+    assert!(err.is_empty());
+
+    // 3. Negativi e riporti
+    let (c, out, err) = run_rpn(&["-e", "-1.5 hms fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "-1.30\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "-1.30 h"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "-1.5\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.5960 h"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "2\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.99999999999999 hms"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "2\n");
+    assert!(err.is_empty());
+
+    // 4. Case-insensitivity
+    let (c, out, err) = run_rpn(&["-e", "1.5 HMS fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.30\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1.30 H"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.5\n");
+    assert!(err.is_empty());
+
+    // 5. Underflow su stack vuoto
+    let (c, out, err) = run_rpn(&["-e", "hms"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("stack insufficiente per '→HMS': richiesti 1, presenti 0"),
+        "Atteso errore stack insufficiente per '→HMS', ottenuto: {err}"
+    );
+
+    let (c, out, err) = run_rpn(&["-e", "h"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("stack insufficiente per '→H': richiesti 1, presenti 0"),
+        "Atteso errore stack insufficiente per '→H', ottenuto: {err}"
+    );
+
+    // 6. REPL con lastx e undo
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "1.5 hms\nlastx\nu\nu\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[1.3]\n[1.3, 1.5]\n[1.3]\n[1.5]\n");
+    assert!(stderr.is_empty());
+}
