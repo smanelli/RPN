@@ -44,7 +44,7 @@ mod macos {
     };
     use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
 
-    pub const WINDOW_WIDTH_STANDARD: f64 = 360.0;
+    pub const WINDOW_WIDTH_STANDARD: f64 = 444.0;
     pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
     pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
     pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
@@ -53,7 +53,7 @@ mod macos {
     #[cfg_attr(not(test), allow(dead_code))]
     pub const WINDOW_HEIGHT: f64 = 660.0;
 
-    pub const KEYPAD_COLS_STANDARD: [f64; 4] = [16.0, 100.0, 184.0, 268.0];
+    pub const KEYPAD_COLS_STANDARD: [f64; 5] = [16.0, 100.0, 184.0, 268.0, 352.0];
     pub const KEYPAD_COLS_SCIENTIFIC: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
 
     pub const CAPSULE_WIDTH: f64 = 40.0;
@@ -99,7 +99,10 @@ mod macos {
     pub const DISPLAY_WIDTH_STANDARD: f64 = 248.0;
     pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
 
+    pub const DIGIT_1_BUTTON_INDEX: usize = 4;
+    pub const DIGIT_2_BUTTON_INDEX: usize = 5;
     pub const BACKSPACE_BUTTON_INDEX: usize = 16;
+    pub const EE_BUTTON_INDEX: usize = 20;
 
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
@@ -690,10 +693,10 @@ mod macos {
             level1_title: "x²",
             level1_desc: "quadrato",
             level1_shortcut: "⌥U",
-            level2_title: "1/x",
-            level2_desc: "uno su X",
-            level2_shortcut: "⌥I",
-            tooltip: "quadrato — ⌥U · con 2º: uno su X (⌥I)",
+            level2_title: "√x",
+            level2_desc: "radice quadrata",
+            level2_shortcut: "⌥Q",
+            tooltip: "quadrato — ⌥U · con 2º: radice quadrata (⌥Q)",
         },
         // Pos 2 (Col 0, Row 4, y = 352)
         SciKeySlot {
@@ -703,10 +706,10 @@ mod macos {
             level1_title: "x³",
             level1_desc: "cubo",
             level1_shortcut: "⌥3",
-            level2_title: "e^x",
-            level2_desc: "e elevato a X",
-            level2_shortcut: "⌥X",
-            tooltip: "cubo — ⌥3 · con 2º: e elevato a X (⌥X)",
+            level2_title: "∛x",
+            level2_desc: "radice cubica",
+            level2_shortcut: "⌥B",
+            tooltip: "cubo — ⌥3 · con 2º: radice cubica (⌥B)",
         },
         // Pos 3 (Col 0, Row 3, y = 268)
         SciKeySlot {
@@ -729,81 +732,29 @@ mod macos {
             level1_title: "10ˣ",
             level1_desc: "10 elevato a x",
             level1_shortcut: "⌥D",
-            level2_title: "π",
-            level2_desc: "pi greco",
-            level2_shortcut: "⌥P",
-            tooltip: "10 elevato a x — ⌥D · con 2º: pi greco (⌥P)",
+            level2_title: "log",
+            level2_desc: "logaritmo in base 10",
+            level2_shortcut: "⌥G",
+            tooltip: "10 elevato a x — ⌥D · con 2º: logaritmo in base 10 (⌥G)",
         },
         // Pos 5 (Col 0, Row 1, y = 100)
         SciKeySlot {
             slot: 4,
             x: 16.0,
             y: 100.0,
-            level1_title: "EE",
-            level1_desc: "notazione scientifica",
-            level1_shortcut: "⌥N",
-            level2_title: "e",
-            level2_desc: "costante e",
-            level2_shortcut: "⌥E",
-            tooltip: "notazione scientifica — ⌥N · con 2º: costante e (⌥E)",
+            level1_title: "eˣ",
+            level1_desc: "e elevato a x",
+            level1_shortcut: "⌥X",
+            level2_title: "ln",
+            level2_desc: "logaritmo naturale",
+            level2_shortcut: "⌥L",
+            tooltip: "e elevato a x — ⌥X · con 2º: logaritmo naturale (⌥L)",
         },
         // Pos 6 (Col 0, Row 0, y = 16)
         SciKeySlot {
             slot: 5,
             x: 16.0,
             y: 16.0,
-            level1_title: "√",
-            level1_desc: "radice quadrata",
-            level1_shortcut: "⌥Q",
-            level2_title: "x!",
-            level2_desc: "fattoriale",
-            level2_shortcut: "⌥F",
-            tooltip: "radice quadrata — ⌥Q · con 2º: fattoriale (⌥F)",
-        },
-        // Pos 7 (Col 1, Row 5, y = 436)
-        SciKeySlot {
-            slot: 6,
-            x: 100.0,
-            y: 436.0,
-            level1_title: "∛",
-            level1_desc: "radice cubica",
-            level1_shortcut: "⌥B",
-            level2_title: "sinh",
-            level2_desc: "seno iperbolico",
-            level2_shortcut: "⌥H",
-            tooltip: "radice cubica — ⌥B · con 2º: seno iperbolico (⌥H)",
-        },
-        // Pos 8 (Col 1, Row 4, y = 352)
-        SciKeySlot {
-            slot: 7,
-            x: 100.0,
-            y: 352.0,
-            level1_title: "ln",
-            level1_desc: "logaritmo naturale",
-            level1_shortcut: "⌥L",
-            level2_title: "cosh",
-            level2_desc: "coseno iperbolico",
-            level2_shortcut: "⌥O",
-            tooltip: "logaritmo naturale — ⌥L · con 2º: coseno iperbolico (⌥O)",
-        },
-        // Pos 9 (Col 1, Row 3, y = 268)
-        SciKeySlot {
-            slot: 8,
-            x: 100.0,
-            y: 268.0,
-            level1_title: "log",
-            level1_desc: "logaritmo in base 10",
-            level1_shortcut: "⌥G",
-            level2_title: "tanh",
-            level2_desc: "tangente iperbolica",
-            level2_shortcut: "⌥Z",
-            tooltip: "logaritmo in base 10 — ⌥G · con 2º: tangente iperbolica (⌥Z)",
-        },
-        // Pos 10 (Col 1, Row 2, y = 184)
-        SciKeySlot {
-            slot: 9,
-            x: 100.0,
-            y: 184.0,
             level1_title: "sin",
             level1_desc: "seno",
             level1_shortcut: "⌥S",
@@ -812,11 +763,11 @@ mod macos {
             level2_shortcut: "⌥J",
             tooltip: "seno — ⌥S · con 2º: arcoseno (⌥J)",
         },
-        // Pos 11 (Col 1, Row 1, y = 100)
+        // Pos 7 (Col 1, Row 5, y = 436)
         SciKeySlot {
-            slot: 10,
+            slot: 6,
             x: 100.0,
-            y: 100.0,
+            y: 436.0,
             level1_title: "cos",
             level1_desc: "coseno",
             level1_shortcut: "⌥C",
@@ -825,11 +776,11 @@ mod macos {
             level2_shortcut: "⌥K",
             tooltip: "coseno — ⌥C · con 2º: arcocoseno (⌥K)",
         },
-        // Pos 12 (Col 1, Row 0, y = 16)
+        // Pos 8 (Col 1, Row 4, y = 352)
         SciKeySlot {
-            slot: 11,
+            slot: 7,
             x: 100.0,
-            y: 16.0,
+            y: 352.0,
             level1_title: "tan",
             level1_desc: "tangente",
             level1_shortcut: "⌥T",
@@ -837,6 +788,58 @@ mod macos {
             level2_desc: "arcotangente",
             level2_shortcut: "⌥V",
             tooltip: "tangente — ⌥T · con 2º: arcotangente (⌥V)",
+        },
+        // Pos 9 (Col 1, Row 3, y = 268)
+        SciKeySlot {
+            slot: 8,
+            x: 100.0,
+            y: 268.0,
+            level1_title: "sinh",
+            level1_desc: "seno iperbolico",
+            level1_shortcut: "⌥H",
+            level2_title: "sinh⁻¹",
+            level2_desc: "arcoseno iperbolico",
+            level2_shortcut: "⌥4",
+            tooltip: "seno iperbolico — ⌥H · con 2º: arcoseno iperbolico (⌥4)",
+        },
+        // Pos 10 (Col 1, Row 2, y = 184)
+        SciKeySlot {
+            slot: 9,
+            x: 100.0,
+            y: 184.0,
+            level1_title: "cosh",
+            level1_desc: "coseno iperbolico",
+            level1_shortcut: "⌥O",
+            level2_title: "cosh⁻¹",
+            level2_desc: "arcocoseno iperbolico",
+            level2_shortcut: "⌥5",
+            tooltip: "coseno iperbolico — ⌥O · con 2º: arcocoseno iperbolico (⌥5)",
+        },
+        // Pos 11 (Col 1, Row 1, y = 100)
+        SciKeySlot {
+            slot: 10,
+            x: 100.0,
+            y: 100.0,
+            level1_title: "tanh",
+            level1_desc: "tangente iperbolica",
+            level1_shortcut: "⌥Z",
+            level2_title: "tanh⁻¹",
+            level2_desc: "arcotangente iperbolica",
+            level2_shortcut: "⌥6",
+            tooltip: "tangente iperbolica — ⌥Z · con 2º: arcotangente iperbolica (⌥6)",
+        },
+        // Pos 12 (Col 1, Row 0, y = 16)
+        SciKeySlot {
+            slot: 11,
+            x: 100.0,
+            y: 16.0,
+            level1_title: "1/x",
+            level1_desc: "uno su X",
+            level1_shortcut: "⌥I",
+            level2_title: "x!",
+            level2_desc: "fattoriale",
+            level2_shortcut: "⌥F",
+            tooltip: "uno su X — ⌥I · con 2º: fattoriale (⌥F)",
         },
     ];
 
@@ -1048,9 +1051,9 @@ mod macos {
         }
     }
 
-    /// Specifiche dei 20 tasti del tastierino standard (4 colonne x 5 righe).
+    /// Specifiche dei tasti del tastierino standard (21 in base con EE a 5 colonne, 20 in scientifica/programmatore).
     #[must_use]
-    pub fn keypad_button_specs(scientific: bool) -> [ButtonSpec; 20] {
+    pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
         const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
             // Riga 0 (y = 16)
             [
@@ -1087,14 +1090,14 @@ mod macos {
             [
                 KeyDef {
                     title: "1",
-                    tooltip: "cifra 1 — 1",
+                    tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
                     shortcut: "1",
                     is_orange: false,
                     font_size: 24.0,
                 },
                 KeyDef {
                     title: "2",
-                    tooltip: "cifra 2 — 2",
+                    tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
                     shortcut: "2",
                     is_orange: false,
                     font_size: 24.0,
@@ -1180,7 +1183,7 @@ mod macos {
             [
                 KeyDef {
                     title: "⌫",
-                    tooltip: "cancella l'ultima cifra — ⌫",
+                    tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
                     shortcut: "Backspace / Delete",
                     is_orange: false,
                     font_size: 24.0,
@@ -1217,27 +1220,21 @@ mod macos {
                 KEYPAD_COLS_SCIENTIFIC[5],
             ]
         } else {
-            KEYPAD_COLS_STANDARD
+            [
+                KEYPAD_COLS_STANDARD[0],
+                KEYPAD_COLS_STANDARD[1],
+                KEYPAD_COLS_STANDARD[2],
+                KEYPAD_COLS_STANDARD[3],
+            ]
         };
 
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 0.0,
-            x: 0.0,
-            y: 0.0,
-            width: 76.0,
-            height: 76.0,
-        }; 20];
+        let mut specs = Vec::with_capacity(if scientific { 20 } else { 21 });
 
-        let mut idx = 0;
         for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
             let y = 16.0 + row_idx as f64 * 84.0;
             for (col_idx, def) in row.iter().enumerate() {
                 let x = cols[col_idx];
-                specs[idx] = ButtonSpec {
+                specs.push(ButtonSpec {
                     title: def.title,
                     tooltip: def.tooltip,
                     shortcut: def.shortcut,
@@ -1247,22 +1244,34 @@ mod macos {
                     y,
                     width: 76.0,
                     height: 76.0,
-                };
-                idx += 1;
+                });
             }
+        }
+
+        if !scientific {
+            // Quinta colonna: tasto EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×)
+            specs.push(ButtonSpec {
+                title: "EE",
+                tooltip: "notazione scientifica — ⌥N",
+                shortcut: "⌥N",
+                is_orange: false,
+                font_size: 21.0,
+                x: KEYPAD_COLS_STANDARD[4],
+                y: 268.0,
+                width: 76.0,
+                height: 76.0,
+            });
         }
 
         specs
     }
 
-    /// Specifiche delle 7 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
+    /// Specifiche delle 5 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
     #[must_use]
-    pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 7] {
-        const CAPSULE_DEFS: [(&str, &str, &str); 7] = [
-            ("x↔y", "scambia X e Y — x", "x"),
+    pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 5] {
+        const CAPSULE_DEFS: [(&str, &str, &str); 5] = [
+            ("x⇄y", "scambia X e Y — x", "x"),
             ("LSTx", "richiama l'ultimo X — L", "L"),
-            ("R↓", "rotola lo stack in giù — r", "r"),
-            ("R↑", "rotola lo stack in su — ⇧R", "⇧R"),
             ("drop", "elimina la cima — ⇧D", "⇧D"),
             (
                 "STO",
@@ -1288,7 +1297,7 @@ mod macos {
             y,
             width: CAPSULE_WIDTH,
             height: CAPSULE_HEIGHT,
-        }; 7];
+        }; 5];
 
         for (idx, &(title, tooltip, shortcut)) in CAPSULE_DEFS.iter().enumerate() {
             let x = start_x + idx as f64 * (CAPSULE_WIDTH + 8.0);
@@ -1592,7 +1601,7 @@ mod macos {
     pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
         match mode {
             ViewMode::Standard => {
-                let mut v = Vec::with_capacity(29);
+                let mut v = Vec::with_capacity(28);
                 v.extend(keypad_button_specs(false));
                 v.extend(capsule_button_specs(false));
                 v.push(toggle_button_spec(mode));
@@ -1600,7 +1609,7 @@ mod macos {
                 v
             }
             ViewMode::Scientific => {
-                let mut v = Vec::with_capacity(41);
+                let mut v = Vec::with_capacity(39);
                 v.extend(keypad_button_specs(true));
                 v.extend(capsule_button_specs(true));
                 v.extend(scientific_button_specs());
@@ -1609,7 +1618,7 @@ mod macos {
                 v
             }
             ViewMode::Programmer => {
-                let mut v = Vec::with_capacity(111);
+                let mut v = Vec::with_capacity(109);
                 v.extend(keypad_button_specs(true));
                 v.extend(hex_button_specs());
                 v.extend(bit_op_button_specs());
@@ -1622,10 +1631,10 @@ mod macos {
         }
     }
 
-    /// Restituisce le specifiche di tutti i 124 pulsanti creati nell'applicazione.
+    /// Restituisce le specifiche di tutti i 123 pulsanti creati nell'applicazione.
     #[must_use]
     pub fn all_button_specs() -> Vec<ButtonSpec> {
-        let mut specs = Vec::with_capacity(124);
+        let mut specs = Vec::with_capacity(123);
         for k in keypad_button_specs(false) {
             specs.push(k);
         }
@@ -1662,7 +1671,7 @@ mod macos {
             "/" | "÷" => Some(Op::Div),
             "%" => Some(Op::Percent),
             "+/−" | "neg" => Some(Op::Neg),
-            "x↔y" | "swap" => Some(Op::Swap),
+            "x↔y" | "x⇄y" | "swap" => Some(Op::Swap),
             "dup" => Some(Op::Dup),
             "drop" => Some(Op::Drop),
             "R↓" | "rd" => Some(Op::RollDown),
@@ -1674,27 +1683,30 @@ mod macos {
             "x³" | "cube" => Some(Op::Cube),
             "xʸ" | "pow" => Some(Op::Pow),
             "10ˣ" | "exp10" => Some(Op::Exp10),
+            "eˣ" | "e^x" | "exp" => Some(Op::Exp),
             "EE" | "ee" => Some(Op::Ee),
-            "√" | "sqrt" => Some(Op::Sqrt),
-            "∛" | "cbrt" => Some(Op::Cbrt),
+            "√" | "√x" | "sqrt" => Some(Op::Sqrt),
+            "∛" | "∛x" | "cbrt" => Some(Op::Cbrt),
             "ln" => Some(Op::Ln),
             "log" => Some(Op::Log10),
             "sin" => Some(Op::Sin),
             "cos" => Some(Op::Cos),
             "tan" => Some(Op::Tan),
+            "sinh" => Some(Op::Sinh),
+            "cosh" => Some(Op::Cosh),
+            "tanh" => Some(Op::Tanh),
             // Scientifici Livello 2
             "1/x" | "inv" => Some(Op::Inv),
-            "e^x" | "exp" => Some(Op::Exp),
             "ʸ√x" | "yroot" => Some(Op::NthRoot),
             "π" | "pi" => Some(Op::Pi),
             "e" => Some(Op::E),
             "x!" | "fact" | "!" => Some(Op::Factorial),
-            "sinh" => Some(Op::Sinh),
-            "cosh" => Some(Op::Cosh),
-            "tanh" => Some(Op::Tanh),
             "sin⁻¹" | "asin" => Some(Op::Asin),
             "cos⁻¹" | "acos" => Some(Op::Acos),
             "tan⁻¹" | "atan" => Some(Op::Atan),
+            "sinh⁻¹" | "asinh" => Some(Op::Asinh),
+            "cosh⁻¹" | "acosh" => Some(Op::Acosh),
+            "tanh⁻¹" | "atanh" => Some(Op::Atanh),
             // Operazioni sui bit
             "NOT" | "not" | "~" => Some(Op::BitNot),
             "AND" | "and" | "&" => Some(Op::BitAnd),
@@ -1722,6 +1734,11 @@ mod macos {
         pub(crate) display_y: Retained<NSTextField>,
         pub(crate) display_z: Retained<NSTextField>,
         pub(crate) display_t: Retained<NSTextField>,
+        pub(crate) display_label_x: Retained<NSTextField>,
+        pub(crate) display_label_y: Retained<NSTextField>,
+        pub(crate) display_label_z: Retained<NSTextField>,
+        pub(crate) display_label_t: Retained<NSTextField>,
+        pub(crate) stack_label: Retained<NSTextField>,
         pub(crate) window: RefCell<Option<Retained<NSWindow>>>,
         pub(crate) toggle_button: RefCell<Option<Retained<NSButton>>>,
         pub(crate) second_button: RefCell<Option<Retained<NSButton>>>,
@@ -1778,6 +1795,14 @@ mod macos {
                 let title = sender.title().to_string();
                 if tag == BACKSPACE_BUTTON_INDEX || title == "⌫" || title.contains('⌫') {
                     self.handle_action("⌫");
+                    return;
+                }
+                if tag == DIGIT_1_BUTTON_INDEX || title == "1" || title.contains('1') {
+                    self.handle_action("1");
+                    return;
+                }
+                if tag == DIGIT_2_BUTTON_INDEX || title == "2" || title.contains('2') {
+                    self.handle_action("2");
                     return;
                 }
                 self.handle_action(&title);
@@ -2008,6 +2033,62 @@ mod macos {
                 engine.set_base(initial_base);
             }
 
+            let display_rows_coords = initial_mode.display_rows();
+            let label_font = NSFont::monospacedDigitSystemFontOfSize_weight(20.0, unsafe {
+                objc2_app_kit::NSFontWeightRegular
+            });
+            let stack_font = NSFont::systemFontOfSize(11.0);
+            let display_width = if initial_mode == ViewMode::Standard {
+                DISPLAY_WIDTH_STANDARD
+            } else {
+                DISPLAY_WIDTH_SCIENTIFIC
+            };
+
+            let display_label_x = create_display_label(
+                NSRect::new(
+                    NSPoint::new(126.0, display_rows_coords[0]),
+                    NSSize::new(32.0, 31.0),
+                ),
+                "X:",
+                &label_font,
+                mtm,
+            );
+            let display_label_y = create_display_label(
+                NSRect::new(
+                    NSPoint::new(20.0, display_rows_coords[1]),
+                    NSSize::new(32.0, 31.0),
+                ),
+                "Y:",
+                &label_font,
+                mtm,
+            );
+            let display_label_z = create_display_label(
+                NSRect::new(
+                    NSPoint::new(20.0, display_rows_coords[2]),
+                    NSSize::new(32.0, 31.0),
+                ),
+                "Z:",
+                &label_font,
+                mtm,
+            );
+            let display_label_t = create_display_label(
+                NSRect::new(
+                    NSPoint::new(20.0, display_rows_coords[3]),
+                    NSSize::new(32.0, 31.0),
+                ),
+                "T:",
+                &label_font,
+                mtm,
+            );
+            let stack_label = create_stack_label(
+                NSRect::new(
+                    NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
+                    NSSize::new(display_width, 18.0),
+                ),
+                &stack_font,
+                mtm,
+            );
+
             let ivars = ControllerIvars {
                 engine: RefCell::new(engine),
                 buffer: RefCell::new(String::new()),
@@ -2018,6 +2099,11 @@ mod macos {
                 display_y,
                 display_z,
                 display_t,
+                display_label_x,
+                display_label_y,
+                display_label_z,
+                display_label_t,
+                stack_label,
                 window: RefCell::new(None),
                 toggle_button: RefCell::new(None),
                 second_button: RefCell::new(None),
@@ -2037,6 +2123,21 @@ mod macos {
             let this = Self::alloc(mtm).set_ivars(ivars);
             // SAFETY: La chiamata a `init` di `NSObject` è corretta e sicura.
             unsafe { msg_send![super(this), init] }
+        }
+
+        /// Restituisce le quattro etichette di riga nell'ordine dall'alto in basso: T:, Z:, Y:, X:.
+        pub fn display_labels(&self) -> [&Retained<NSTextField>; 4] {
+            [
+                &self.ivars().display_label_t,
+                &self.ivars().display_label_z,
+                &self.ivars().display_label_y,
+                &self.ivars().display_label_x,
+            ]
+        }
+
+        /// Restituisce il campo `STACK: n` in alto a destra.
+        pub fn stack_label(&self) -> &Retained<NSTextField> {
+            &self.ivars().stack_label
         }
 
         /// Modalità di visualizzazione corrente.
@@ -2158,9 +2259,12 @@ mod macos {
                 }
             }
             self.update_backspace_title(*self.ivars().second_function.borrow());
+            self.update_digit1_title(*self.ivars().second_function.borrow());
+            self.update_digit2_title(*self.ivars().second_function.borrow());
 
-            // 3. Sposta i 20 tasti del tastierino
-            let keypad_cols = if new_mode == ViewMode::Standard {
+            // 3. Sposta i 20/21 tasti del tastierino
+            let is_std = new_mode == ViewMode::Standard;
+            let keypad_cols = if is_std {
                 KEYPAD_COLS_STANDARD
             } else {
                 [
@@ -2168,23 +2272,29 @@ mod macos {
                     KEYPAD_COLS_SCIENTIFIC[3],
                     KEYPAD_COLS_SCIENTIFIC[4],
                     KEYPAD_COLS_SCIENTIFIC[5],
+                    0.0,
                 ]
             };
             let keypad_btns = self.ivars().keypad_buttons.borrow();
             for (idx, btn) in keypad_btns.iter().enumerate() {
-                let col = idx % 4;
-                let row = idx / 4;
-                let y = 16.0 + row as f64 * 84.0;
-                let x = keypad_cols[col];
-                btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
+                if idx < 20 {
+                    let col = idx % 4;
+                    let row = idx / 4;
+                    let y = 16.0 + row as f64 * 84.0;
+                    let x = keypad_cols[col];
+                    btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
+                    btn.setHidden(false);
+                } else if idx == EE_BUTTON_INDEX {
+                    btn.setHidden(!is_std);
+                    btn.setFrame(NSRect::new(
+                        NSPoint::new(KEYPAD_COLS_STANDARD[4], 268.0),
+                        NSSize::new(76.0, 76.0),
+                    ));
+                }
             }
 
-            // 4. Sposta le 7 capsule
-            let capsule_x_start = if new_mode == ViewMode::Standard {
-                16.0
-            } else {
-                184.0
-            };
+            // 4. Sposta le 5 capsule
+            let capsule_x_start = if is_std { 16.0 } else { 184.0 };
             let capsule_y = new_mode.capsule_y();
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
@@ -2229,6 +2339,27 @@ mod macos {
             self.ivars().display_t.setFrame(NSRect::new(
                 NSPoint::new(16.0, display_rows[3]),
                 NSSize::new(display_width, 31.0),
+            ));
+
+            self.ivars().display_label_x.setFrame(NSRect::new(
+                NSPoint::new(126.0, display_rows[0]),
+                NSSize::new(32.0, 31.0),
+            ));
+            self.ivars().display_label_y.setFrame(NSRect::new(
+                NSPoint::new(20.0, display_rows[1]),
+                NSSize::new(32.0, 31.0),
+            ));
+            self.ivars().display_label_z.setFrame(NSRect::new(
+                NSPoint::new(20.0, display_rows[2]),
+                NSSize::new(32.0, 31.0),
+            ));
+            self.ivars().display_label_t.setFrame(NSRect::new(
+                NSPoint::new(20.0, display_rows[3]),
+                NSSize::new(32.0, 31.0),
+            ));
+            self.ivars().stack_label.setFrame(NSRect::new(
+                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
+                NSSize::new(display_width, 18.0),
             ));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
@@ -2343,6 +2474,30 @@ mod macos {
             }
         }
 
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto 1 / π.
+        fn update_digit1_title(&self, is_second: bool) {
+            let keypad = self.ivars().keypad_buttons.borrow();
+            if keypad.len() > DIGIT_1_BUTTON_INDEX {
+                let btn = &keypad[DIGIT_1_BUTTON_INDEX];
+                let eff = btn.effectiveAppearance();
+                let attr_title =
+                    make_scientific_attributed_title_for_appearance("π", "1", is_second, &eff);
+                btn.setAttributedTitle(&attr_title);
+            }
+        }
+
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto 2 / e.
+        fn update_digit2_title(&self, is_second: bool) {
+            let keypad = self.ivars().keypad_buttons.borrow();
+            if keypad.len() > DIGIT_2_BUTTON_INDEX {
+                let btn = &keypad[DIGIT_2_BUTTON_INDEX];
+                let eff = btn.effectiveAppearance();
+                let attr_title =
+                    make_scientific_attributed_title_for_appearance("e", "2", is_second, &eff);
+                btn.setAttributedTitle(&attr_title);
+            }
+        }
+
         /// Commuta ciclicamente tra le tre modalità di aspetto: Sistema -> Chiaro -> Scuro -> Sistema,
         /// applica l'aspetto all'applicazione, aggiorna la voce di menu e salva la preferenza.
         pub fn toggle_appearance(&self) {
@@ -2366,6 +2521,8 @@ mod macos {
 
             self.update_scientific_titles(is_second);
             self.update_backspace_title(is_second);
+            self.update_digit1_title(is_second);
+            self.update_digit2_title(is_second);
 
             if let Some(cv) = self
                 .ivars()
@@ -2394,9 +2551,11 @@ mod macos {
                 update_second_button_appearance(btn, new_state);
             }
 
-            // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici
+            // Aggiorna l'enfasi visiva (colore e peso) delle due etichette nei 12 tasti scientifici e nei tasti base bivalenti
             self.update_scientific_titles(new_state);
             self.update_backspace_title(new_state);
+            self.update_digit1_title(new_state);
+            self.update_digit2_title(new_state);
         }
 
         /// Commuta tra gradi (Deg) e radianti (Rad) nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
@@ -2444,6 +2603,11 @@ mod macos {
             self.ivars()
                 .display_t
                 .setStringValue(&NSString::from_str(&text_t));
+
+            let count = engine.stack().len();
+            self.ivars()
+                .stack_label
+                .setStringValue(&NSString::from_str(&format!("STACK: {count}")));
 
             // Aggiorna evidenziazione dei 4 tasti delle basi
             let orange_color = NSColor::systemOrangeColor();
@@ -2532,8 +2696,30 @@ mod macos {
 
             // 2. Azioni standard a riposo (nessuna attesa)
             match action {
-                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D"
-                | "E" | "F" | "," | "." => {
+                "1" => {
+                    let is_second = *self.ivars().second_function.borrow();
+                    if is_second {
+                        Self::push_number(&mut engine, &mut buffer);
+                        if let Err(err) = engine.apply(Op::Pi) {
+                            eprintln!("rpn: {err}");
+                        }
+                    } else {
+                        buffer.push('1');
+                    }
+                }
+                "2" => {
+                    let is_second = *self.ivars().second_function.borrow();
+                    if is_second {
+                        Self::push_number(&mut engine, &mut buffer);
+                        if let Err(err) = engine.apply(Op::E) {
+                            eprintln!("rpn: {err}");
+                        }
+                    } else {
+                        buffer.push('2');
+                    }
+                }
+                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F"
+                | "," | "." => {
                     buffer.push_str(action);
                 }
                 "C_hex" => {
@@ -2642,32 +2828,36 @@ mod macos {
     #[must_use]
     pub fn option_key_to_action(key: &str) -> Option<&'static str> {
         match key {
-            // Funzioni scientifiche Livello 1
-            "q" | "Q" => Some("√"),
-            "l" | "L" => Some("ln"),
-            "g" | "G" => Some("log"),
-            "s" | "S" => Some("sin"),
-            "c" | "C" => Some("cos"),
-            "t" | "T" => Some("tan"),
+            // Funzioni scientifiche Livello 1 (12)
             "u" | "U" => Some("x²"),
             "3" => Some("x³"),
             "w" | "W" => Some("xʸ"),
             "d" | "D" => Some("10ˣ"),
-            "n" | "N" => Some("EE"),
-            "b" | "B" => Some("∛"),
-            // Funzioni scientifiche Livello 2
-            "i" | "I" => Some("1/x"),
-            "x" | "X" => Some("e^x"),
-            "p" | "P" => Some("π"),
-            "e" | "E" => Some("e"),
-            "y" | "Y" => Some("ʸ√x"),
-            "f" | "F" => Some("x!"),
+            "x" | "X" => Some("eˣ"),
+            "s" | "S" => Some("sin"),
+            "c" | "C" => Some("cos"),
+            "t" | "T" => Some("tan"),
             "h" | "H" => Some("sinh"),
             "o" | "O" => Some("cosh"),
             "z" | "Z" => Some("tanh"),
+            "i" | "I" => Some("1/x"),
+            // Funzioni scientifiche Livello 2 (12)
+            "q" | "Q" => Some("√x"),
+            "b" | "B" => Some("∛x"),
+            "y" | "Y" => Some("ʸ√x"),
+            "g" | "G" => Some("log"),
+            "l" | "L" => Some("ln"),
             "j" | "J" => Some("sin⁻¹"),
             "k" | "K" => Some("cos⁻¹"),
             "v" | "V" => Some("tan⁻¹"),
+            "4" => Some("sinh⁻¹"),
+            "5" => Some("cosh⁻¹"),
+            "6" => Some("tanh⁻¹"),
+            "f" | "F" => Some("x!"),
+            // Costanti e notazione (seconda funzione di 1 e 2, tasto EE)
+            "p" | "P" => Some("π"),
+            "e" | "E" => Some("e"),
+            "n" | "N" => Some("EE"),
             // Comandi registri di memoria
             "m" | "M" => Some("STO"),
             "r" | "R" => Some("RCL"),
@@ -2900,6 +3090,43 @@ mod macos {
         field.setTextColor(Some(&NSColor::textColor()));
         field.setFont(Some(font));
         field.setStringValue(ns_string!(""));
+        field
+    }
+
+    /// Crea un campo `NSTextField` per l'etichetta identificativa di riga (T:, Z:, Y:, X:).
+    pub fn create_display_label(
+        frame: NSRect,
+        text: &str,
+        font: &NSFont,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSTextField> {
+        let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+        field.setEditable(false);
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setAlignment(NSTextAlignment::Left);
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setFont(Some(font));
+        field.setStringValue(&NSString::from_str(text));
+        field
+    }
+
+    /// Crea un campo `NSTextField` in alto a destra per il contatore dello stack (`STACK: n`).
+    pub fn create_stack_label(
+        frame: NSRect,
+        font: &NSFont,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSTextField> {
+        let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+        field.setEditable(false);
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setAlignment(NSTextAlignment::Right);
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setFont(Some(font));
+        field.setStringValue(ns_string!("STACK: 0"));
         field
     }
 
@@ -3181,6 +3408,10 @@ mod macos {
         content_view.addSubview(&display_y);
         content_view.addSubview(&display_z);
         content_view.addSubview(&display_t);
+        for lbl in controller.display_labels() {
+            content_view.addSubview(lbl);
+        }
+        content_view.addSubview(controller.stack_label());
 
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
         let mut separators = Vec::with_capacity(3);
@@ -3218,8 +3449,8 @@ mod macos {
         content_view.addSubview(&angle_button);
 
         let orange_color = NSColor::systemOrangeColor();
-        let mut keypad_buttons = Vec::with_capacity(20);
-        let mut capsule_buttons = Vec::with_capacity(7);
+        let mut keypad_buttons = Vec::with_capacity(21);
+        let mut capsule_buttons = Vec::with_capacity(5);
         let mut scientific_buttons = Vec::with_capacity(12);
         let mut toggle_button_opt = None;
         let mut second_button_opt = None;
@@ -3230,8 +3461,8 @@ mod macos {
 
         for (idx, spec) in all_button_specs().iter().enumerate() {
             let btn_title = NSString::from_str(spec.title);
-            if idx < 20 {
-                // Keypad (20 tasti)
+            if idx < 21 {
+                // Keypad (21 tasti: 20 standard + EE a 5 colonne)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3260,11 +3491,32 @@ mod macos {
                         cell.setWraps(true);
                     }
                     button.setAttributedTitle(&attr_title);
+                } else if idx == DIGIT_1_BUTTON_INDEX {
+                    button.setTag(DIGIT_1_BUTTON_INDEX as isize);
+                    let eff = app.effectiveAppearance();
+                    let attr_title =
+                        make_scientific_attributed_title_for_appearance("π", "1", false, &eff);
+                    if let Some(cell) = button.cell() {
+                        cell.setWraps(true);
+                    }
+                    button.setAttributedTitle(&attr_title);
+                } else if idx == DIGIT_2_BUTTON_INDEX {
+                    button.setTag(DIGIT_2_BUTTON_INDEX as isize);
+                    let eff = app.effectiveAppearance();
+                    let attr_title =
+                        make_scientific_attributed_title_for_appearance("e", "2", false, &eff);
+                    if let Some(cell) = button.cell() {
+                        cell.setWraps(true);
+                    }
+                    button.setAttributedTitle(&attr_title);
+                } else if idx == EE_BUTTON_INDEX {
+                    button.setTag(EE_BUTTON_INDEX as isize);
+                    button.setHidden(saved_mode != ViewMode::Standard);
                 }
                 content_view.addSubview(&button);
                 keypad_buttons.push(button);
-            } else if idx < 27 {
-                // Capsule (7 tasti)
+            } else if idx < 26 {
+                // Capsule (5 tasti)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3283,9 +3535,9 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
                 capsule_buttons.push(button);
-            } else if idx < 39 {
+            } else if idx < 38 {
                 // Scientifici (12 tasti)
-                let sci_idx = idx - 27;
+                let sci_idx = idx - 26;
                 let slot = &SCI_SLOTS[sci_idx];
                 let eff = app.effectiveAppearance();
                 let attr_title = make_scientific_attributed_title_for_appearance(
@@ -3316,7 +3568,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 scientific_buttons.push(button);
-            } else if idx == 39 {
+            } else if idx == 38 {
                 // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
                 let toggle_spec = toggle_button_spec(saved_mode);
                 let toggle_title = NSString::from_str(toggle_spec.title);
@@ -3338,7 +3590,7 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
-            } else if idx == 40 {
+            } else if idx == 39 {
                 // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
                 let is_base = saved_mode == ViewMode::Standard;
                 let is_sci = saved_mode == ViewMode::Scientific;
@@ -3363,7 +3615,7 @@ mod macos {
                 button.setHidden(!is_base && !is_sci);
                 content_view.addSubview(&button);
                 second_button_opt = Some(button);
-            } else if idx < 47 {
+            } else if idx < 46 {
                 // Tasti esadecimali (6 tasti: A-F)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3384,7 +3636,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_hex_buttons.push(button);
-            } else if idx < 56 {
+            } else if idx < 55 {
                 // Operazioni sui bit (9 tasti)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3405,7 +3657,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_bit_op_buttons.push(button);
-            } else if idx < 60 {
+            } else if idx < 59 {
                 // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3428,7 +3680,7 @@ mod macos {
                 programmer_base_buttons.push(button);
             } else {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
-                let bit_idx = (63 - (idx - 60)) as isize;
+                let bit_idx = (63 - (idx - 59)) as isize;
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3540,22 +3792,22 @@ mod tests {
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_buttons.len(),
-            41,
-            "La vista scientifica deve avere esattamente 41 pulsanti (20 tastierino + 7 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
+            39,
+            "La vista scientifica deve avere esattamente 39 pulsanti (20 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
         );
 
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
         assert_eq!(
             prog_buttons.len(),
-            111,
-            "La vista programmatore deve avere esattamente 111 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 7 capsule + 4 basi + 64 parola bit + 1 commutatore)"
+            109,
+            "La vista programmatore deve avere esattamente 109 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 5 capsule + 4 basi + 64 parola bit + 1 commutatore)"
         );
 
         let std_buttons = buttons_for_view(ViewMode::Standard);
         assert_eq!(
             std_buttons.len(),
-            29,
-            "La vista standard deve avere esattamente 29 pulsanti (20 tastierino + 7 capsule + 1 commutatore + 1 tasto 2º)"
+            28,
+            "La vista standard deve avere esattamente 28 pulsanti (21 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
@@ -3987,8 +4239,10 @@ mod tests {
         // Verifica unicità globale di tutte le scorciatoie Option registrate nell'app
         let all_option_keys = [
             // Livello 1 (12)
-            "u", "3", "w", "d", "n", "q", "b", "l", "g", "s", "c", "t", // Livello 2 (12)
-            "i", "x", "y", "p", "e", "f", "h", "o", "z", "j", "k", "v", // Registri (2)
+            "u", "3", "w", "d", "x", "s", "c", "t", "h", "o", "z", "i", // Livello 2 (12)
+            "q", "b", "y", "g", "l", "j", "k", "v", "4", "5", "6", "f",
+            // Costanti e notazione (3)
+            "p", "e", "n", // Registri (2)
             "m", "r", // Tasto 2º (1)
             "2", // Tasto Angolo (1)
             "a",
@@ -4003,8 +4257,8 @@ mod tests {
         }
         assert_eq!(
             seen.len(),
-            28,
-            "Devono esserci esattamente 28 scorciatoie Option distinte"
+            31,
+            "Devono esserci esattamente 31 scorciatoie Option distinte"
         );
     }
 
@@ -4063,23 +4317,29 @@ mod tests {
         assert_eq!(action_to_op("pow"), Some(Op::Pow));
         assert_eq!(action_to_op("10ˣ"), Some(Op::Exp10));
         assert_eq!(action_to_op("exp10"), Some(Op::Exp10));
+        assert_eq!(action_to_op("eˣ"), Some(Op::Exp));
+        assert_eq!(action_to_op("e^x"), Some(Op::Exp));
+        assert_eq!(action_to_op("exp"), Some(Op::Exp));
         assert_eq!(action_to_op("EE"), Some(Op::Ee));
         assert_eq!(action_to_op("ee"), Some(Op::Ee));
         assert_eq!(action_to_op("√"), Some(Op::Sqrt));
+        assert_eq!(action_to_op("√x"), Some(Op::Sqrt));
         assert_eq!(action_to_op("sqrt"), Some(Op::Sqrt));
         assert_eq!(action_to_op("∛"), Some(Op::Cbrt));
+        assert_eq!(action_to_op("∛x"), Some(Op::Cbrt));
         assert_eq!(action_to_op("cbrt"), Some(Op::Cbrt));
         assert_eq!(action_to_op("ln"), Some(Op::Ln));
         assert_eq!(action_to_op("log"), Some(Op::Log10));
         assert_eq!(action_to_op("sin"), Some(Op::Sin));
         assert_eq!(action_to_op("cos"), Some(Op::Cos));
         assert_eq!(action_to_op("tan"), Some(Op::Tan));
+        assert_eq!(action_to_op("sinh"), Some(Op::Sinh));
+        assert_eq!(action_to_op("cosh"), Some(Op::Cosh));
+        assert_eq!(action_to_op("tanh"), Some(Op::Tanh));
 
         // 12 funzioni scientifiche Livello 2
         assert_eq!(action_to_op("1/x"), Some(Op::Inv));
         assert_eq!(action_to_op("inv"), Some(Op::Inv));
-        assert_eq!(action_to_op("e^x"), Some(Op::Exp));
-        assert_eq!(action_to_op("exp"), Some(Op::Exp));
         assert_eq!(action_to_op("ʸ√x"), Some(Op::NthRoot));
         assert_eq!(action_to_op("yroot"), Some(Op::NthRoot));
         assert_eq!(action_to_op("π"), Some(Op::Pi));
@@ -4088,15 +4348,18 @@ mod tests {
         assert_eq!(action_to_op("x!"), Some(Op::Factorial));
         assert_eq!(action_to_op("fact"), Some(Op::Factorial));
         assert_eq!(action_to_op("!"), Some(Op::Factorial));
-        assert_eq!(action_to_op("sinh"), Some(Op::Sinh));
-        assert_eq!(action_to_op("cosh"), Some(Op::Cosh));
-        assert_eq!(action_to_op("tanh"), Some(Op::Tanh));
         assert_eq!(action_to_op("sin⁻¹"), Some(Op::Asin));
         assert_eq!(action_to_op("asin"), Some(Op::Asin));
         assert_eq!(action_to_op("cos⁻¹"), Some(Op::Acos));
         assert_eq!(action_to_op("acos"), Some(Op::Acos));
         assert_eq!(action_to_op("tan⁻¹"), Some(Op::Atan));
         assert_eq!(action_to_op("atan"), Some(Op::Atan));
+        assert_eq!(action_to_op("sinh⁻¹"), Some(Op::Asinh));
+        assert_eq!(action_to_op("asinh"), Some(Op::Asinh));
+        assert_eq!(action_to_op("cosh⁻¹"), Some(Op::Acosh));
+        assert_eq!(action_to_op("acosh"), Some(Op::Acosh));
+        assert_eq!(action_to_op("tanh⁻¹"), Some(Op::Atanh));
+        assert_eq!(action_to_op("atanh"), Some(Op::Atanh));
 
         // 9 operazioni sui bit
         assert_eq!(action_to_op("NOT"), Some(Op::BitNot));
@@ -4156,7 +4419,7 @@ mod tests {
     #[test]
     fn test_keypad_and_stack_geometry() {
         // Finestra standard, scientifica e programmatore
-        assert_eq!(WINDOW_WIDTH_STANDARD, 360.0);
+        assert_eq!(WINDOW_WIDTH_STANDARD, 444.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
@@ -4165,7 +4428,7 @@ mod tests {
         assert_eq!(WINDOW_HEIGHT, 660.0);
 
         // Colonne tastierino
-        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0]);
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
         assert_eq!(
             KEYPAD_COLS_SCIENTIFIC,
             [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
@@ -4173,7 +4436,7 @@ mod tests {
 
         // Dimensioni tastierino
         let keypad = keypad_button_specs(false);
-        assert_eq!(keypad.len(), 20);
+        assert_eq!(keypad.len(), 21);
         for btn in &keypad {
             assert_eq!(btn.width, 76.0);
             assert_eq!(btn.height, 76.0);
@@ -4186,7 +4449,7 @@ mod tests {
         assert_eq!(CAPSULE_FONT_SIZE, 12.0);
 
         let std_caps = capsule_button_specs(false);
-        assert_eq!(std_caps.len(), 7);
+        assert_eq!(std_caps.len(), 5);
         for cap in &std_caps {
             assert_eq!(cap.width, 40.0);
             assert_eq!(cap.height, 28.0);
@@ -4195,10 +4458,10 @@ mod tests {
             assert!(!cap.is_orange);
         }
         assert_eq!(std_caps[0].x, 16.0);
-        assert_eq!(std_caps[6].x, 304.0);
+        assert_eq!(std_caps[4].x, 208.0);
 
         let sci_caps = capsule_button_specs(true);
-        assert_eq!(sci_caps.len(), 7);
+        assert_eq!(sci_caps.len(), 5);
         for cap in &sci_caps {
             assert_eq!(cap.width, 40.0);
             assert_eq!(cap.height, 28.0);
@@ -4206,7 +4469,7 @@ mod tests {
             assert_eq!(cap.y, 524.0);
         }
         assert_eq!(sci_caps[0].x, 184.0);
-        assert_eq!(sci_caps[6].x, 472.0);
+        assert_eq!(sci_caps[4].x, 376.0);
 
         // Commutatore dinamico accanto a Deg/Rad (x = 72)
         let prog_btn_w = toggle_button_width();
@@ -4316,18 +4579,6 @@ mod tests {
     #[test]
     fn test_option_key_mappings() {
         // 12 funzioni scientifiche Livello 1
-        assert_eq!(option_key_to_action("q"), Some("√"));
-        assert_eq!(option_key_to_action("Q"), Some("√"));
-        assert_eq!(option_key_to_action("l"), Some("ln"));
-        assert_eq!(option_key_to_action("L"), Some("ln"));
-        assert_eq!(option_key_to_action("g"), Some("log"));
-        assert_eq!(option_key_to_action("G"), Some("log"));
-        assert_eq!(option_key_to_action("s"), Some("sin"));
-        assert_eq!(option_key_to_action("S"), Some("sin"));
-        assert_eq!(option_key_to_action("c"), Some("cos"));
-        assert_eq!(option_key_to_action("C"), Some("cos"));
-        assert_eq!(option_key_to_action("t"), Some("tan"));
-        assert_eq!(option_key_to_action("T"), Some("tan"));
         assert_eq!(option_key_to_action("u"), Some("x²"));
         assert_eq!(option_key_to_action("U"), Some("x²"));
         assert_eq!(option_key_to_action("3"), Some("x³"));
@@ -4335,36 +4586,53 @@ mod tests {
         assert_eq!(option_key_to_action("W"), Some("xʸ"));
         assert_eq!(option_key_to_action("d"), Some("10ˣ"));
         assert_eq!(option_key_to_action("D"), Some("10ˣ"));
-        assert_eq!(option_key_to_action("n"), Some("EE"));
-        assert_eq!(option_key_to_action("N"), Some("EE"));
-        assert_eq!(option_key_to_action("b"), Some("∛"));
-        assert_eq!(option_key_to_action("B"), Some("∛"));
-
-        // 12 funzioni scientifiche Livello 2
-        assert_eq!(option_key_to_action("i"), Some("1/x"));
-        assert_eq!(option_key_to_action("I"), Some("1/x"));
-        assert_eq!(option_key_to_action("x"), Some("e^x"));
-        assert_eq!(option_key_to_action("X"), Some("e^x"));
-        assert_eq!(option_key_to_action("y"), Some("ʸ√x"));
-        assert_eq!(option_key_to_action("Y"), Some("ʸ√x"));
-        assert_eq!(option_key_to_action("p"), Some("π"));
-        assert_eq!(option_key_to_action("P"), Some("π"));
-        assert_eq!(option_key_to_action("e"), Some("e"));
-        assert_eq!(option_key_to_action("E"), Some("e"));
-        assert_eq!(option_key_to_action("f"), Some("x!"));
-        assert_eq!(option_key_to_action("F"), Some("x!"));
+        assert_eq!(option_key_to_action("x"), Some("eˣ"));
+        assert_eq!(option_key_to_action("X"), Some("eˣ"));
+        assert_eq!(option_key_to_action("s"), Some("sin"));
+        assert_eq!(option_key_to_action("S"), Some("sin"));
+        assert_eq!(option_key_to_action("c"), Some("cos"));
+        assert_eq!(option_key_to_action("C"), Some("cos"));
+        assert_eq!(option_key_to_action("t"), Some("tan"));
+        assert_eq!(option_key_to_action("T"), Some("tan"));
         assert_eq!(option_key_to_action("h"), Some("sinh"));
         assert_eq!(option_key_to_action("H"), Some("sinh"));
         assert_eq!(option_key_to_action("o"), Some("cosh"));
         assert_eq!(option_key_to_action("O"), Some("cosh"));
         assert_eq!(option_key_to_action("z"), Some("tanh"));
         assert_eq!(option_key_to_action("Z"), Some("tanh"));
+        assert_eq!(option_key_to_action("i"), Some("1/x"));
+        assert_eq!(option_key_to_action("I"), Some("1/x"));
+
+        // 12 funzioni scientifiche Livello 2
+        assert_eq!(option_key_to_action("q"), Some("√x"));
+        assert_eq!(option_key_to_action("Q"), Some("√x"));
+        assert_eq!(option_key_to_action("b"), Some("∛x"));
+        assert_eq!(option_key_to_action("B"), Some("∛x"));
+        assert_eq!(option_key_to_action("y"), Some("ʸ√x"));
+        assert_eq!(option_key_to_action("Y"), Some("ʸ√x"));
+        assert_eq!(option_key_to_action("g"), Some("log"));
+        assert_eq!(option_key_to_action("G"), Some("log"));
+        assert_eq!(option_key_to_action("l"), Some("ln"));
+        assert_eq!(option_key_to_action("L"), Some("ln"));
         assert_eq!(option_key_to_action("j"), Some("sin⁻¹"));
         assert_eq!(option_key_to_action("J"), Some("sin⁻¹"));
         assert_eq!(option_key_to_action("k"), Some("cos⁻¹"));
         assert_eq!(option_key_to_action("K"), Some("cos⁻¹"));
         assert_eq!(option_key_to_action("v"), Some("tan⁻¹"));
         assert_eq!(option_key_to_action("V"), Some("tan⁻¹"));
+        assert_eq!(option_key_to_action("4"), Some("sinh⁻¹"));
+        assert_eq!(option_key_to_action("5"), Some("cosh⁻¹"));
+        assert_eq!(option_key_to_action("6"), Some("tanh⁻¹"));
+        assert_eq!(option_key_to_action("f"), Some("x!"));
+        assert_eq!(option_key_to_action("F"), Some("x!"));
+
+        // Costanti e notazione (seconda funzione di 1 e 2, tasto EE)
+        assert_eq!(option_key_to_action("p"), Some("π"));
+        assert_eq!(option_key_to_action("P"), Some("π"));
+        assert_eq!(option_key_to_action("e"), Some("e"));
+        assert_eq!(option_key_to_action("E"), Some("e"));
+        assert_eq!(option_key_to_action("n"), Some("EE"));
+        assert_eq!(option_key_to_action("N"), Some("EE"));
 
         // 2 comandi di registro
         assert_eq!(option_key_to_action("m"), Some("STO"));
@@ -4381,7 +4649,7 @@ mod tests {
 
         // Tasti non mappati
         assert_eq!(option_key_to_action("1"), None);
-        assert_eq!(option_key_to_action("4"), None);
+        assert_eq!(option_key_to_action("7"), None);
     }
 
     #[test]
@@ -4436,7 +4704,7 @@ mod tests {
         let mut mode = ViewMode::Standard;
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width(), 360.0);
+        assert_eq!(mode.window_width(), 444.0);
         assert_eq!(mode.window_height(), 660.0);
         let spec_std = toggle_button_spec(mode);
         assert_eq!(spec_std.title, "Std");
@@ -4468,7 +4736,7 @@ mod tests {
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
-        assert_eq!(mode.window_width(), 360.0);
+        assert_eq!(mode.window_width(), 444.0);
         assert_eq!(mode.window_height(), 660.0);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
@@ -5493,7 +5761,7 @@ mod tests {
     fn test_capsule_row_has_lstx_not_dup() {
         for scientific in [false, true] {
             let specs = capsule_button_specs(scientific);
-            assert_eq!(specs.len(), 7);
+            assert_eq!(specs.len(), 5);
             assert!(
                 specs.iter().any(|b| b.title == "LSTx"),
                 "La riga delle capsule deve contenere 'LSTx' (scientific: {scientific})"
@@ -5502,6 +5770,17 @@ mod tests {
                 !specs.iter().any(|b| b.title == "dup"),
                 "La riga delle capsule non deve contenere 'dup' (scientific: {scientific})"
             );
+            assert!(
+                !specs.iter().any(|b| b.title == "R↓"),
+                "La riga delle capsule non deve contenere 'R↓' (scientific: {scientific})"
+            );
+            assert!(
+                !specs.iter().any(|b| b.title == "R↑"),
+                "La riga delle capsule non deve contenere 'R↑' (scientific: {scientific})"
+            );
+            let titles: Vec<&str> = specs.iter().map(|b| b.title).collect();
+            assert_eq!(titles, ["x⇄y", "LSTx", "drop", "STO", "RCL"]);
+
             let lstx = specs.iter().find(|b| b.title == "LSTx").unwrap();
             assert_eq!(lstx.width, 40.0);
             assert_eq!(lstx.height, 28.0);
@@ -5510,6 +5789,19 @@ mod tests {
                 lstx.tooltip.contains("richiama l'ultimo X — L"),
                 "Tooltip LSTx: {}",
                 lstx.tooltip
+            );
+        }
+
+        // Verifica che le capsule non si sovrappongano al tasto 2º della vista base
+        let base_caps = capsule_button_specs(false);
+        let sec_spec = second_button_spec_for_mode(ViewMode::Standard);
+        for cap in &base_caps {
+            let overlap_x = cap.x < sec_spec.x + sec_spec.width && cap.x + cap.width > sec_spec.x;
+            let overlap_y = cap.y < sec_spec.y + sec_spec.height && cap.y + cap.height > sec_spec.y;
+            assert!(
+                !(overlap_x && overlap_y),
+                "La capsula '{}' si sovrappone al tasto 2º",
+                cap.title
             );
         }
 
@@ -5747,5 +6039,235 @@ mod tests {
             &[Value::Real(8.0)]
         );
         assert!(controller.ivars().engine.borrow().lift_enabled());
+    }
+
+    #[test]
+    fn test_scientific_twelve_inverse_pairs_actions() {
+        // Verifica per ognuno dei 12 tasti la coppia (azione di 1º, azione di 2º)
+        // controllando l'effettiva operazione RPN associata (Op)
+        let expected_pairs = [
+            (Op::Square, Op::Sqrt),   // 1: x² / √x
+            (Op::Cube, Op::Cbrt),     // 2: x³ / ∛x
+            (Op::Pow, Op::NthRoot),   // 3: xʸ / ʸ√x
+            (Op::Exp10, Op::Log10),   // 4: 10ˣ / log
+            (Op::Exp, Op::Ln),        // 5: eˣ / ln
+            (Op::Sin, Op::Asin),      // 6: sin / sin⁻¹
+            (Op::Cos, Op::Acos),      // 7: cos / cos⁻¹
+            (Op::Tan, Op::Atan),      // 8: tan / tan⁻¹
+            (Op::Sinh, Op::Asinh),    // 9: sinh / sinh⁻¹
+            (Op::Cosh, Op::Acosh),    // 10: cosh / cosh⁻¹
+            (Op::Tanh, Op::Atanh),    // 11: tanh / tanh⁻¹
+            (Op::Inv, Op::Factorial), // 12: 1/x / x!
+        ];
+
+        for (idx, &(expected_op1, expected_op2)) in expected_pairs.iter().enumerate() {
+            let op1 = scientific_op_for_slot(idx, false)
+                .unwrap_or_else(|| panic!("Slot {idx} livello 1 deve avere un'operazione"));
+            let op2 = scientific_op_for_slot(idx, true)
+                .unwrap_or_else(|| panic!("Slot {idx} livello 2 deve avere un'operazione"));
+
+            assert_eq!(
+                op1,
+                expected_op1,
+                "Slot {} livello 1: {:?} != {:?}",
+                idx + 1,
+                op1,
+                expected_op1
+            );
+            assert_eq!(
+                op2,
+                expected_op2,
+                "Slot {} livello 2: {:?} != {:?}",
+                idx + 1,
+                op2,
+                expected_op2
+            );
+        }
+    }
+
+    #[test]
+    fn test_display_labels_and_stack_counter() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+
+        // Verifica le quattro etichette con il nome giusto nell'ordine dall'alto in basso: T:, Z:, Y:, X:
+        let labels = controller.display_labels();
+        assert_eq!(labels[0].stringValue().to_string(), "T:");
+        assert_eq!(labels[1].stringValue().to_string(), "Z:");
+        assert_eq!(labels[2].stringValue().to_string(), "Y:");
+        assert_eq!(labels[3].stringValue().to_string(), "X:");
+
+        // Verifica STACK: n a stack vuoto (0)
+        assert_eq!(
+            controller.stack_label().stringValue().to_string(),
+            "STACK: 0"
+        );
+
+        // Impila 1 valore -> STACK: 1
+        controller.handle_action("1");
+        controller.handle_action("enter");
+        controller.handle_action("drop");
+        assert_eq!(controller.ivars().engine.borrow().stack().len(), 1);
+        assert_eq!(
+            controller.stack_label().stringValue().to_string(),
+            "STACK: 1"
+        );
+
+        // Duplica con 4 enter per portare lo stack esattamente a 5 elementi -> STACK: 5
+        controller.handle_action("enter"); // 2
+        controller.handle_action("enter"); // 3
+        controller.handle_action("enter"); // 4
+        controller.handle_action("enter"); // 5
+        assert_eq!(controller.ivars().engine.borrow().stack().len(), 5);
+        assert_eq!(
+            controller.stack_label().stringValue().to_string(),
+            "STACK: 5"
+        );
+    }
+
+    #[test]
+    fn test_base_keypad_five_columns_and_ee_placement() {
+        // Verifica 5 colonne: x = 16, 100, 184, 268, 352
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
+
+        let keypad = keypad_button_specs(false);
+        assert_eq!(
+            keypad.len(),
+            21,
+            "Il tastierino base deve avere 21 tasti (20 standard + EE)"
+        );
+
+        // Verifica posizione del tasto EE a (352, 268)
+        let ee = keypad
+            .iter()
+            .find(|b| b.title == "EE")
+            .expect("Tasto EE deve essere presente nel tastierino base");
+        assert_eq!(ee.x, 352.0, "Coordinata x di EE");
+        assert_eq!(ee.y, 268.0, "Coordinata y di EE");
+        assert_eq!(ee.width, 76.0);
+        assert_eq!(ee.height, 76.0);
+
+        // Verifica che i numeri 0..9 non si siano mossi
+        let expected_digit_coords = [
+            ("0", 100.0, 16.0),
+            ("1", 16.0, 100.0),
+            ("2", 100.0, 100.0),
+            ("3", 184.0, 100.0),
+            ("4", 16.0, 184.0),
+            ("5", 100.0, 184.0),
+            ("6", 184.0, 184.0),
+            ("7", 16.0, 268.0),
+            ("8", 100.0, 268.0),
+            ("9", 184.0, 268.0),
+        ];
+        for (digit, exp_x, exp_y) in expected_digit_coords {
+            let btn = keypad
+                .iter()
+                .find(|b| b.title == digit)
+                .unwrap_or_else(|| panic!("Cifra {digit} non trovata"));
+            assert_eq!(btn.x, exp_x, "Coordinata x della cifra {digit}");
+            assert_eq!(btn.y, exp_y, "Coordinata y della cifra {digit}");
+        }
+
+        // Verifica che le altre 4 celle della colonna 5 (x = 352) siano vuote
+        let free_y_coords = [16.0, 100.0, 184.0, 352.0];
+        for free_y in free_y_coords {
+            let found = keypad
+                .iter()
+                .find(|b| (b.x - 352.0).abs() < 1e-3 && (b.y - free_y).abs() < 1e-3);
+            assert!(
+                found.is_none(),
+                "La cella (352, {free_y}) della quinta colonna deve restare vuota ma contiene: {:?}",
+                found.map(|b| b.title)
+            );
+        }
+    }
+
+    #[test]
+    fn test_pi_and_e_as_second_function_of_digits_1_and_2() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            mtm,
+        );
+
+        let tol = 1e-12;
+
+        // Caso 1: cifra 1 senza 2º inserisce "1" nel buffer
+        controller.handle_action("1");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "1");
+        controller.handle_action("C");
+
+        // Caso 2: 2º armato + cifra 1 inserisce π nello stack
+        controller.handle_action("2º");
+        assert!(*controller.ivars().second_function.borrow());
+        controller.handle_action("1");
+        assert!(controller.ivars().buffer.borrow().is_empty());
+        let top_pi = controller
+            .ivars()
+            .engine
+            .borrow()
+            .top()
+            .expect("top pi")
+            .as_f64();
+        assert!((top_pi - std::f64::consts::PI).abs() < tol);
+
+        // Disarma 2º e azzera
+        controller.handle_action("2º");
+        controller.handle_action("C");
+
+        // Caso 3: cifra 2 senza 2º inserisce "2" nel buffer
+        controller.handle_action("2");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "2");
+        controller.handle_action("C");
+
+        // Caso 4: 2º armato + cifra 2 inserisce e nello stack
+        controller.handle_action("2º");
+        assert!(*controller.ivars().second_function.borrow());
+        controller.handle_action("2");
+        assert!(controller.ivars().buffer.borrow().is_empty());
+        let top_e = controller
+            .ivars()
+            .engine
+            .borrow()
+            .top()
+            .expect("top e")
+            .as_f64();
+        assert!((top_e - std::f64::consts::E).abs() < tol);
     }
 }

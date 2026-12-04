@@ -631,3 +631,32 @@ fn test_cli_lift_and_stack_depth_after_operations() {
     assert_eq!(stdout6, "[1, 2, 3, 4, 5, 6, 7, 8, 10, 9]\n");
     assert!(stderr6.is_empty());
 }
+
+#[test]
+fn test_cli_inverse_hyperbolics() {
+    let (code, stdout, stderr) = run_rpn(&["-e", "0 asinh"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "0\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 acosh"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "0\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "0 atanh"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "0\n");
+    assert!(stderr.is_empty());
+
+    // Dominio IEEE: 0.5 acosh produce NaN, 2 atanh produce NaN
+    let (code, stdout, stderr) = run_rpn(&["-e", "0.5 acosh"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "NaN\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "2 atanh"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "NaN\n");
+    assert!(stderr.is_empty());
+}

@@ -717,6 +717,30 @@ impl Engine {
                         let top = Some(val);
                         Outcome::Applied { op, top }
                     }
+                    Op::Asinh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.asinh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Acosh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.acosh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Atanh => {
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(v.atanh());
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
                     Op::Factorial => {
                         let last = found - 1;
                         let v = self.stack[last].as_f64();
@@ -1099,6 +1123,9 @@ const fn is_numeric_op(op: Op) -> bool {
             | Op::Asin
             | Op::Acos
             | Op::Atan
+            | Op::Asinh
+            | Op::Acosh
+            | Op::Atanh
             | Op::Factorial
             | Op::Pow
             | Op::NthRoot
@@ -1589,6 +1616,30 @@ mod tests {
             engine.apply(Op::Atan),
             Err(RpnError::StackUnderflow {
                 op: Op::Atan,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Asinh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Asinh,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Acosh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Acosh,
+                needed: 1,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Atanh),
+            Err(RpnError::StackUnderflow {
+                op: Op::Atanh,
                 needed: 1,
                 found: 0
             })
@@ -2552,6 +2603,30 @@ mod tests {
         let top = engine.top().expect("top").as_f64();
         assert!(top.is_infinite() && top.is_sign_positive());
 
+        // 0.5 acosh -> NaN (fuori dominio x >= 1)
+        engine.clear();
+        engine.eval_line("0.5 acosh").expect("0.5 acosh");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_nan());
+
+        // 2 atanh -> NaN (fuori dominio |x| < 1)
+        engine.clear();
+        engine.eval_line("2 atanh").expect("2 atanh");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_nan());
+
+        // 1 atanh -> +inf
+        engine.clear();
+        engine.eval_line("1 atanh").expect("1 atanh");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_infinite() && top.is_sign_positive());
+
+        // -1 atanh -> -inf
+        engine.clear();
+        engine.eval_line("-1 atanh").expect("-1 atanh");
+        let top = engine.top().expect("top").as_f64();
+        assert!(top.is_infinite() && top.is_sign_negative());
+
         // 0 inv -> DivisionByZero
         engine.clear();
         let err = engine.eval_line("0 inv").unwrap_err();
@@ -2659,6 +2734,30 @@ mod tests {
         assert!(engine.undo());
         assert_eq!(engine.top(), None);
         assert_eq!(engine.depth(), 0);
+
+        // asinh poi undo
+        engine.eval_line("0 asinh").expect("0 asinh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        assert!(engine.undo()); // annulla asinh
+        assert_eq!(engine.top(), Some(r(0.0)));
+        assert!(engine.undo()); // annulla push 0
+        assert_eq!(engine.top(), None);
+
+        // acosh poi undo
+        engine.eval_line("1 acosh").expect("1 acosh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        assert!(engine.undo()); // annulla acosh
+        assert_eq!(engine.top(), Some(r(1.0)));
+        assert!(engine.undo()); // annulla push 1
+        assert_eq!(engine.top(), None);
+
+        // atanh poi undo
+        engine.eval_line("0 atanh").expect("0 atanh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        assert!(engine.undo()); // annulla atanh
+        assert_eq!(engine.top(), Some(r(0.0)));
+        assert!(engine.undo()); // annulla push 0
+        assert_eq!(engine.top(), None);
 
         // 0 inv fallisce: transazionalità e storia non toccata
         let depth_before = engine.undo_depth();
@@ -3028,6 +3127,33 @@ mod tests {
         engine.eval_line("1 atan").expect("1 atan");
         let val = engine.top().expect("top").as_f64();
         assert!((val - std::f64::consts::FRAC_PI_4).abs() < tol);
+
+        // asinh
+        engine.clear();
+        engine.eval_line("0 asinh").expect("0 asinh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("1 asinh").expect("1 asinh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0_f64.asinh()).abs() < tol);
+
+        // acosh
+        engine.clear();
+        engine.eval_line("1 acosh").expect("1 acosh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("2 acosh").expect("2 acosh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 2.0_f64.acosh()).abs() < tol);
+
+        // atanh
+        engine.clear();
+        engine.eval_line("0 atanh").expect("0 atanh");
+        assert_eq!(engine.top(), Some(r(0.0)));
+        engine.clear();
+        engine.eval_line("0.5 atanh").expect("0.5 atanh");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 0.5_f64.atanh()).abs() < tol);
 
         // fact and !
         engine.clear();

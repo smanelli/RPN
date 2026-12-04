@@ -37,6 +37,9 @@ pub enum Op {
     Asin,
     Acos,
     Atan,
+    Asinh,
+    Acosh,
+    Atanh,
     Factorial,
     // Nuove binarie (Fase 8b)
     Pow,
@@ -102,6 +105,9 @@ impl Op {
             | Op::Asin
             | Op::Acos
             | Op::Atan
+            | Op::Asinh
+            | Op::Acosh
+            | Op::Atanh
             | Op::Factorial
             | Op::BitNot
             | Op::ByteFlip => 1,
@@ -152,6 +158,9 @@ impl Op {
             t if t.eq_ignore_ascii_case("asin") => Some(Op::Asin),
             t if t.eq_ignore_ascii_case("acos") => Some(Op::Acos),
             t if t.eq_ignore_ascii_case("atan") => Some(Op::Atan),
+            t if t.eq_ignore_ascii_case("asinh") => Some(Op::Asinh),
+            t if t.eq_ignore_ascii_case("acosh") => Some(Op::Acosh),
+            t if t.eq_ignore_ascii_case("atanh") => Some(Op::Atanh),
             t if t.eq_ignore_ascii_case("fact") => Some(Op::Factorial),
             t if t.eq_ignore_ascii_case("pow") => Some(Op::Pow),
             t if t.eq_ignore_ascii_case("yroot") => Some(Op::NthRoot),
@@ -205,6 +214,9 @@ impl Op {
             Op::Asin => "sin⁻¹",
             Op::Acos => "cos⁻¹",
             Op::Atan => "tan⁻¹",
+            Op::Asinh => "sinh⁻¹",
+            Op::Acosh => "cosh⁻¹",
+            Op::Atanh => "tanh⁻¹",
             Op::Factorial => "x!",
             Op::Pow => "xʸ",
             Op::NthRoot => "ʸ√x",
@@ -270,6 +282,9 @@ mod tests {
         assert_eq!(Op::Asin.arity(), 1);
         assert_eq!(Op::Acos.arity(), 1);
         assert_eq!(Op::Atan.arity(), 1);
+        assert_eq!(Op::Asinh.arity(), 1);
+        assert_eq!(Op::Acosh.arity(), 1);
+        assert_eq!(Op::Atanh.arity(), 1);
         assert_eq!(Op::Factorial.arity(), 1);
         // Nuove binarie (Fase 8b)
         assert_eq!(Op::Pow.arity(), 2);
@@ -325,6 +340,9 @@ mod tests {
         assert_eq!(Op::from_token("asin"), Some(Op::Asin));
         assert_eq!(Op::from_token("acos"), Some(Op::Acos));
         assert_eq!(Op::from_token("atan"), Some(Op::Atan));
+        assert_eq!(Op::from_token("asinh"), Some(Op::Asinh));
+        assert_eq!(Op::from_token("acosh"), Some(Op::Acosh));
+        assert_eq!(Op::from_token("atanh"), Some(Op::Atanh));
         assert_eq!(Op::from_token("fact"), Some(Op::Factorial));
         assert_eq!(Op::from_token("pow"), Some(Op::Pow));
         assert_eq!(Op::from_token("yroot"), Some(Op::NthRoot));
@@ -441,6 +459,12 @@ mod tests {
         assert_eq!(Op::from_token("ACOS"), Some(Op::Acos));
         assert_eq!(Op::from_token("atan"), Some(Op::Atan));
         assert_eq!(Op::from_token("ATAN"), Some(Op::Atan));
+        assert_eq!(Op::from_token("asinh"), Some(Op::Asinh));
+        assert_eq!(Op::from_token("ASINH"), Some(Op::Asinh));
+        assert_eq!(Op::from_token("acosh"), Some(Op::Acosh));
+        assert_eq!(Op::from_token("ACOSH"), Some(Op::Acosh));
+        assert_eq!(Op::from_token("atanh"), Some(Op::Atanh));
+        assert_eq!(Op::from_token("ATANH"), Some(Op::Atanh));
         assert_eq!(Op::from_token("fact"), Some(Op::Factorial));
         assert_eq!(Op::from_token("FACT"), Some(Op::Factorial));
         assert_eq!(Op::from_token("pow"), Some(Op::Pow));
@@ -531,6 +555,9 @@ mod tests {
         assert_eq!(Op::Asin.symbol(), "sin⁻¹");
         assert_eq!(Op::Acos.symbol(), "cos⁻¹");
         assert_eq!(Op::Atan.symbol(), "tan⁻¹");
+        assert_eq!(Op::Asinh.symbol(), "sinh⁻¹");
+        assert_eq!(Op::Acosh.symbol(), "cosh⁻¹");
+        assert_eq!(Op::Atanh.symbol(), "tanh⁻¹");
         assert_eq!(Op::Factorial.symbol(), "x!");
         assert_eq!(Op::Pow.symbol(), "xʸ");
         assert_eq!(Op::NthRoot.symbol(), "ʸ√x");
@@ -581,6 +608,9 @@ mod tests {
         assert_eq!(format!("{}", Op::Asin), "sin⁻¹");
         assert_eq!(format!("{}", Op::Acos), "cos⁻¹");
         assert_eq!(format!("{}", Op::Atan), "tan⁻¹");
+        assert_eq!(format!("{}", Op::Asinh), "sinh⁻¹");
+        assert_eq!(format!("{}", Op::Acosh), "cosh⁻¹");
+        assert_eq!(format!("{}", Op::Atanh), "tanh⁻¹");
         assert_eq!(format!("{}", Op::Factorial), "x!");
         assert_eq!(format!("{}", Op::Pow), "xʸ");
         assert_eq!(format!("{}", Op::NthRoot), "ʸ√x");
