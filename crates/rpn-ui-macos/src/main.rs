@@ -103,6 +103,10 @@ mod macos {
     pub const DIGIT_2_BUTTON_INDEX: usize = 5;
     pub const BACKSPACE_BUTTON_INDEX: usize = 16;
     pub const EE_BUTTON_INDEX: usize = 20;
+    pub const MOD_BUTTON_INDEX: usize = 21;
+    pub const NPR_BUTTON_INDEX: usize = 22;
+    pub const NCR_BUTTON_INDEX: usize = 23;
+    pub const DPCT_BUTTON_INDEX: usize = 24;
 
     pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
     pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
@@ -1051,7 +1055,7 @@ mod macos {
         }
     }
 
-    /// Specifiche dei tasti del tastierino standard (21 in base con EE a 5 colonne, 20 in scientifica/programmatore).
+    /// Specifiche dei tasti del tastierino standard (25 in base a 5 colonne, 20 in scientifica/programmatore).
     #[must_use]
     pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
         const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
@@ -1228,7 +1232,7 @@ mod macos {
             ]
         };
 
-        let mut specs = Vec::with_capacity(if scientific { 20 } else { 21 });
+        let mut specs = Vec::with_capacity(if scientific { 20 } else { 25 });
 
         for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
             let y = 16.0 + row_idx as f64 * 84.0;
@@ -1249,7 +1253,12 @@ mod macos {
         }
 
         if !scientific {
-            // Quinta colonna: tasto EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×)
+            // Quinta colonna (x = 352):
+            // - EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×) [index 20]
+            // - MOD alla riga y = 16 (riga 0, accanto a +/− 0 , enter) [index 21]
+            // - nPr alla riga y = 100 (riga 1, accanto a 1 2 3 +) [index 22]
+            // - nCr alla riga y = 184 (riga 2, accanto a 4 5 6 −) [index 23]
+            // - Δ% alla riga y = 352 (riga 4, accanto a ⌫ C % ÷) [index 24]
             specs.push(ButtonSpec {
                 title: "EE",
                 tooltip: "notazione scientifica — ⌥N",
@@ -1258,6 +1267,50 @@ mod macos {
                 font_size: 21.0,
                 x: KEYPAD_COLS_STANDARD[4],
                 y: 268.0,
+                width: 76.0,
+                height: 76.0,
+            });
+            specs.push(ButtonSpec {
+                title: "MOD",
+                tooltip: "resto con il segno del divisore — m",
+                shortcut: "m",
+                is_orange: false,
+                font_size: 21.0,
+                x: KEYPAD_COLS_STANDARD[4],
+                y: 16.0,
+                width: 76.0,
+                height: 76.0,
+            });
+            specs.push(ButtonSpec {
+                title: "nPr",
+                tooltip: "disposizioni di Y su X — ⇧P",
+                shortcut: "⇧P",
+                is_orange: false,
+                font_size: 21.0,
+                x: KEYPAD_COLS_STANDARD[4],
+                y: 100.0,
+                width: 76.0,
+                height: 76.0,
+            });
+            specs.push(ButtonSpec {
+                title: "nCr",
+                tooltip: "combinazioni di Y su X — ⇧C",
+                shortcut: "⇧C",
+                is_orange: false,
+                font_size: 21.0,
+                x: KEYPAD_COLS_STANDARD[4],
+                y: 184.0,
+                width: 76.0,
+                height: 76.0,
+            });
+            specs.push(ButtonSpec {
+                title: "Δ%",
+                tooltip: "variazione percentuale — ⌥%",
+                shortcut: "⌥%",
+                is_orange: false,
+                font_size: 21.0,
+                x: KEYPAD_COLS_STANDARD[4],
+                y: 352.0,
                 width: 76.0,
                 height: 76.0,
             });
@@ -1601,7 +1654,7 @@ mod macos {
     pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
         match mode {
             ViewMode::Standard => {
-                let mut v = Vec::with_capacity(28);
+                let mut v = Vec::with_capacity(32);
                 v.extend(keypad_button_specs(false));
                 v.extend(capsule_button_specs(false));
                 v.push(toggle_button_spec(mode));
@@ -1631,10 +1684,10 @@ mod macos {
         }
     }
 
-    /// Restituisce le specifiche di tutti i 123 pulsanti creati nell'applicazione.
+    /// Restituisce le specifiche di tutti i 127 pulsanti creati nell'applicazione.
     #[must_use]
     pub fn all_button_specs() -> Vec<ButtonSpec> {
-        let mut specs = Vec::with_capacity(123);
+        let mut specs = Vec::with_capacity(127);
         for k in keypad_button_specs(false) {
             specs.push(k);
         }
@@ -1678,6 +1731,10 @@ mod macos {
             "R↑" | "ru" => Some(Op::RollUp),
             "lastx" | "LASTx" | "last_x" | "LSTx" | "lstx" => Some(Op::LastX),
             "clx" | "CLx" | "CLX" | "clear_x" => Some(Op::ClearX),
+            "MOD" | "mod" => Some(Op::Mod),
+            "nPr" | "npr" => Some(Op::Perm),
+            "nCr" | "ncr" => Some(Op::Comb),
+            "Δ%" | "dpct" => Some(Op::PercentChange),
             // Scientifici Livello 1
             "x²" | "sq" => Some(Op::Square),
             "x³" | "cube" => Some(Op::Cube),
@@ -2262,7 +2319,7 @@ mod macos {
             self.update_digit1_title(*self.ivars().second_function.borrow());
             self.update_digit2_title(*self.ivars().second_function.borrow());
 
-            // 3. Sposta i 20/21 tasti del tastierino
+            // 3. Sposta i 20/25 tasti del tastierino
             let is_std = new_mode == ViewMode::Standard;
             let keypad_cols = if is_std {
                 KEYPAD_COLS_STANDARD
@@ -2284,10 +2341,18 @@ mod macos {
                     let x = keypad_cols[col];
                     btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
                     btn.setHidden(false);
-                } else if idx == EE_BUTTON_INDEX {
+                } else if idx >= 20 {
                     btn.setHidden(!is_std);
+                    let y = match idx {
+                        MOD_BUTTON_INDEX => 16.0,
+                        NPR_BUTTON_INDEX => 100.0,
+                        NCR_BUTTON_INDEX => 184.0,
+                        EE_BUTTON_INDEX => 268.0,
+                        DPCT_BUTTON_INDEX => 352.0,
+                        _ => 0.0,
+                    };
                     btn.setFrame(NSRect::new(
-                        NSPoint::new(KEYPAD_COLS_STANDARD[4], 268.0),
+                        NSPoint::new(KEYPAD_COLS_STANDARD[4], y),
                         NSSize::new(76.0, 76.0),
                     ));
                 }
@@ -2865,6 +2930,8 @@ mod macos {
             "2" => Some("2º"),
             // Commutatore angolare gradi/radianti
             "a" | "A" => Some("deg_rad_toggle"),
+            // Variazione percentuale (tasto Δ%, quinta colonna)
+            "%" => Some("Δ%"),
             _ => None,
         }
     }
@@ -2903,6 +2970,9 @@ mod macos {
             "D" => Some("drop"),
             "r" => Some("R↓"),
             "R" => Some("R↑"),
+            "m" | "M" => Some("MOD"),
+            "C" => Some("nCr"),
+            "P" => Some("nPr"),
             _ => None,
         }
     }
@@ -3449,7 +3519,7 @@ mod macos {
         content_view.addSubview(&angle_button);
 
         let orange_color = NSColor::systemOrangeColor();
-        let mut keypad_buttons = Vec::with_capacity(21);
+        let mut keypad_buttons = Vec::with_capacity(25);
         let mut capsule_buttons = Vec::with_capacity(5);
         let mut scientific_buttons = Vec::with_capacity(12);
         let mut toggle_button_opt = None;
@@ -3461,8 +3531,8 @@ mod macos {
 
         for (idx, spec) in all_button_specs().iter().enumerate() {
             let btn_title = NSString::from_str(spec.title);
-            if idx < 21 {
-                // Keypad (21 tasti: 20 standard + EE a 5 colonne)
+            if idx < 25 {
+                // Keypad (25 tasti: 20 standard + 5 nella quinta colonna)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3509,13 +3579,13 @@ mod macos {
                         cell.setWraps(true);
                     }
                     button.setAttributedTitle(&attr_title);
-                } else if idx == EE_BUTTON_INDEX {
-                    button.setTag(EE_BUTTON_INDEX as isize);
+                } else if idx >= 20 {
+                    button.setTag(idx as isize);
                     button.setHidden(saved_mode != ViewMode::Standard);
                 }
                 content_view.addSubview(&button);
                 keypad_buttons.push(button);
-            } else if idx < 26 {
+            } else if idx < 30 {
                 // Capsule (5 tasti)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3535,9 +3605,9 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
                 capsule_buttons.push(button);
-            } else if idx < 38 {
+            } else if idx < 42 {
                 // Scientifici (12 tasti)
-                let sci_idx = idx - 26;
+                let sci_idx = idx - 30;
                 let slot = &SCI_SLOTS[sci_idx];
                 let eff = app.effectiveAppearance();
                 let attr_title = make_scientific_attributed_title_for_appearance(
@@ -3568,7 +3638,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 scientific_buttons.push(button);
-            } else if idx == 38 {
+            } else if idx == 42 {
                 // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
                 let toggle_spec = toggle_button_spec(saved_mode);
                 let toggle_title = NSString::from_str(toggle_spec.title);
@@ -3590,7 +3660,7 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
                 content_view.addSubview(&button);
                 toggle_button_opt = Some(button);
-            } else if idx == 39 {
+            } else if idx == 43 {
                 // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
                 let is_base = saved_mode == ViewMode::Standard;
                 let is_sci = saved_mode == ViewMode::Scientific;
@@ -3615,7 +3685,7 @@ mod macos {
                 button.setHidden(!is_base && !is_sci);
                 content_view.addSubview(&button);
                 second_button_opt = Some(button);
-            } else if idx < 46 {
+            } else if idx < 50 {
                 // Tasti esadecimali (6 tasti: A-F)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3636,7 +3706,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_hex_buttons.push(button);
-            } else if idx < 55 {
+            } else if idx < 59 {
                 // Operazioni sui bit (9 tasti)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3657,7 +3727,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_bit_op_buttons.push(button);
-            } else if idx < 59 {
+            } else if idx < 63 {
                 // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN)
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
@@ -3680,7 +3750,7 @@ mod macos {
                 programmer_base_buttons.push(button);
             } else {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
-                let bit_idx = (63 - (idx - 59)) as isize;
+                let bit_idx = (63 - (idx - 63)) as isize;
                 let button = unsafe {
                     NSButton::buttonWithTitle_target_action(
                         &btn_title,
@@ -3806,8 +3876,8 @@ mod tests {
         let std_buttons = buttons_for_view(ViewMode::Standard);
         assert_eq!(
             std_buttons.len(),
-            28,
-            "La vista standard deve avere esattamente 28 pulsanti (21 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º)"
+            32,
+            "La vista standard deve avere esattamente 32 pulsanti (25 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
@@ -4390,6 +4460,16 @@ mod tests {
         assert_eq!(action_to_op("CLX"), Some(Op::ClearX));
         assert_eq!(action_to_op("clx"), Some(Op::ClearX));
 
+        // 4 operazioni calcolo combinatorio, modulo e variazione percentuale (Fase 8q)
+        assert_eq!(action_to_op("MOD"), Some(Op::Mod));
+        assert_eq!(action_to_op("mod"), Some(Op::Mod));
+        assert_eq!(action_to_op("nPr"), Some(Op::Perm));
+        assert_eq!(action_to_op("npr"), Some(Op::Perm));
+        assert_eq!(action_to_op("nCr"), Some(Op::Comb));
+        assert_eq!(action_to_op("ncr"), Some(Op::Comb));
+        assert_eq!(action_to_op("Δ%"), Some(Op::PercentChange));
+        assert_eq!(action_to_op("dpct"), Some(Op::PercentChange));
+
         assert_eq!(action_to_op("0"), None);
         assert_eq!(action_to_op("enter"), None);
         assert_eq!(action_to_op("C"), None);
@@ -4436,7 +4516,7 @@ mod tests {
 
         // Dimensioni tastierino
         let keypad = keypad_button_specs(false);
-        assert_eq!(keypad.len(), 21);
+        assert_eq!(keypad.len(), 25);
         for btn in &keypad {
             assert_eq!(btn.width, 76.0);
             assert_eq!(btn.height, 76.0);
@@ -4571,6 +4651,10 @@ mod tests {
         assert_eq!(key_to_action("D"), Some("drop"));
         assert_eq!(key_to_action("r"), Some("R↓"));
         assert_eq!(key_to_action("R"), Some("R↑"));
+        assert_eq!(key_to_action("m"), Some("MOD"));
+        assert_eq!(key_to_action("M"), Some("MOD"));
+        assert_eq!(key_to_action("C"), Some("nCr"));
+        assert_eq!(key_to_action("P"), Some("nPr"));
 
         assert_eq!(key_to_action("q"), None);
         assert_eq!(key_to_action("a"), None);
@@ -4646,6 +4730,9 @@ mod tests {
         // Commutatore gradi/radianti
         assert_eq!(option_key_to_action("a"), Some("deg_rad_toggle"));
         assert_eq!(option_key_to_action("A"), Some("deg_rad_toggle"));
+
+        // Variazione percentuale (tasto Δ%, quinta colonna)
+        assert_eq!(option_key_to_action("%"), Some("Δ%"));
 
         // Tasti non mappati
         assert_eq!(option_key_to_action("1"), None);
@@ -6152,8 +6239,8 @@ mod tests {
         let keypad = keypad_button_specs(false);
         assert_eq!(
             keypad.len(),
-            21,
-            "Il tastierino base deve avere 21 tasti (20 standard + EE)"
+            25,
+            "Il tastierino base deve avere 25 tasti (20 standard + 5 nella quinta colonna)"
         );
 
         // Verifica posizione del tasto EE a (352, 268)
@@ -6165,6 +6252,46 @@ mod tests {
         assert_eq!(ee.y, 268.0, "Coordinata y di EE");
         assert_eq!(ee.width, 76.0);
         assert_eq!(ee.height, 76.0);
+
+        // Verifica posizione dei quattro nuovi tasti della quinta colonna (Fase 8q)
+        let expected_col5_keys = [
+            ("MOD", 16.0, "resto con il segno del divisore — m", "m"),
+            ("nPr", 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
+            ("nCr", 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
+            ("EE", 268.0, "notazione scientifica — ⌥N", "⌥N"),
+            ("Δ%", 352.0, "variazione percentuale — ⌥%", "⌥%"),
+        ];
+        for (title, exp_y, exp_tooltip, exp_shortcut) in expected_col5_keys {
+            let btn = keypad
+                .iter()
+                .find(|b| b.title == title)
+                .unwrap_or_else(|| panic!("Tasto {title} non trovato nella quinta colonna"));
+            assert_eq!(btn.x, 352.0, "Coordinata x del tasto {title}");
+            assert_eq!(btn.y, exp_y, "Coordinata y del tasto {title}");
+            assert_eq!(btn.width, 76.0);
+            assert_eq!(btn.height, 76.0);
+            assert_eq!(btn.tooltip, exp_tooltip, "Tooltip errato per {title}");
+            assert_eq!(btn.shortcut, exp_shortcut, "Scorciatoia errata per {title}");
+            assert!(!btn.is_orange, "Tasto {title} non deve essere arancione");
+            assert!(
+                action_to_op(btn.title).is_some(),
+                "Azione valida per {title}"
+            );
+        }
+
+        // Verifica che tutte le 25 coordinate (x, y) siano distinte (nessuna sovrapposizione)
+        let mut coords = HashSet::new();
+        for btn in &keypad {
+            let key = (btn.x as i32, btn.y as i32);
+            assert!(
+                coords.insert(key),
+                "Sovrapposizione di tasti alla coordinata ({}, {}) con tasto '{}'",
+                btn.x,
+                btn.y,
+                btn.title
+            );
+        }
+        assert_eq!(coords.len(), 25);
 
         // Verifica che i numeri 0..9 non si siano mossi
         let expected_digit_coords = [
@@ -6186,19 +6313,6 @@ mod tests {
                 .unwrap_or_else(|| panic!("Cifra {digit} non trovata"));
             assert_eq!(btn.x, exp_x, "Coordinata x della cifra {digit}");
             assert_eq!(btn.y, exp_y, "Coordinata y della cifra {digit}");
-        }
-
-        // Verifica che le altre 4 celle della colonna 5 (x = 352) siano vuote
-        let free_y_coords = [16.0, 100.0, 184.0, 352.0];
-        for free_y in free_y_coords {
-            let found = keypad
-                .iter()
-                .find(|b| (b.x - 352.0).abs() < 1e-3 && (b.y - free_y).abs() < 1e-3);
-            assert!(
-                found.is_none(),
-                "La cella (352, {free_y}) della quinta colonna deve restare vuota ma contiene: {:?}",
-                found.map(|b| b.title)
-            );
         }
     }
 

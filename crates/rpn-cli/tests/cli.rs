@@ -660,3 +660,79 @@ fn test_cli_inverse_hyperbolics() {
     assert_eq!(stdout, "NaN\n");
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn test_cli_phase_8q_operations() {
+    // 1. Operazioni esatte con flag -e
+    let cases: &[(&str, &str)] = &[
+        ("5 2 ncr", "10\n"),
+        ("5 2 npr", "20\n"),
+        ("7 3 mod", "1\n"),
+        ("-7 3 mod", "2\n"),
+        ("50 200 dpct", "300\n"),
+        ("200 50 dpct", "-75\n"),
+    ];
+
+    for (expr, expected) in cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito per -e {}", expr);
+        assert_eq!(stdout, *expected, "Stdout errato per -e {}", expr);
+        assert!(stderr.is_empty(), "Stderr non vuoto per -e {}", expr);
+    }
+
+    // 2. Argomenti posizionali
+    let (code, stdout, stderr) = run_rpn(&["5", "2", "ncr"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "10\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-7", "3", "mod"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "2\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["50", "200", "dpct"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "300\n");
+    assert!(stderr.is_empty());
+
+    // 3. Errori (exit code 1 con messaggio appropriato su stderr)
+    let (code, stdout, stderr) = run_rpn(&["-e", "5 7 ncr"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("errore di dominio"),
+        "Atteso 'errore di dominio', trovato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "5 0 mod"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("divisione per zero"),
+        "Atteso 'divisione per zero', trovato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "1.5 2 mod"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("operazione riservata agli interi"),
+        "Atteso 'operazione riservata agli interi', trovato: {stderr}"
+    );
+
+    // 4. Traboccamento in CLI
+    let (code, stdout, stderr) = run_rpn(&["-e", "21 21 npr"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        stdout.starts_with("51090942171709440000"),
+        "Traboccamento atteso in virgola mobile, trovato: {stdout}"
+    );
+    assert!(stderr.is_empty());
+
+    // 5. REPL con lastx e undo
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "5 2 ncr\nlastx\nu\nu\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[10]\n[10, 2]\n[10]\n[5, 2]\n");
+    assert!(stderr.is_empty());
+}

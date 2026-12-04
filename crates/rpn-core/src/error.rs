@@ -42,11 +42,16 @@ pub enum RpnError {
     },
     /// Il comando di bit richiede operandi interi ed è stato invocato su un reale.
     NotIntegerBit,
+    /// Valore o argomenti fuori dominio per l'operazione.
+    DomainError,
 }
 
 impl std::fmt::Display for RpnError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::DomainError => {
+                write!(f, "errore di dominio")
+            }
             Self::StackUnderflow { op, needed, found } => {
                 write!(
                     f,
@@ -147,6 +152,9 @@ mod tests {
 
         let err9 = RpnError::NotIntegerBit;
         assert_eq!(err9.to_string(), "operazione riservata agli interi: 'bit'");
+
+        let err10 = RpnError::DomainError;
+        assert_eq!(err10.to_string(), "errore di dominio");
     }
 
     #[test]

@@ -59,6 +59,11 @@ pub enum Op {
     Enter,
     LastX,
     ClearX,
+    // Nuove operazioni calcolo combinatorio, modulo e variazione percentuale (Fase 8q)
+    Comb,
+    Perm,
+    Mod,
+    PercentChange,
 }
 
 impl Op {
@@ -82,7 +87,11 @@ impl Op {
             | Op::Shl
             | Op::Shr
             | Op::RotateLeft
-            | Op::RotateRight => 2,
+            | Op::RotateRight
+            | Op::Comb
+            | Op::Perm
+            | Op::Mod
+            | Op::PercentChange => 2,
             Op::Dup
             | Op::Drop
             | Op::Neg
@@ -174,6 +183,10 @@ impl Op {
             t if t.eq_ignore_ascii_case("rol") => Some(Op::RotateLeft),
             t if t.eq_ignore_ascii_case("ror") => Some(Op::RotateRight),
             t if t.eq_ignore_ascii_case("bswap") => Some(Op::ByteFlip),
+            t if t.eq_ignore_ascii_case("ncr") => Some(Op::Comb),
+            t if t.eq_ignore_ascii_case("npr") => Some(Op::Perm),
+            t if t.eq_ignore_ascii_case("mod") => Some(Op::Mod),
+            t if t.eq_ignore_ascii_case("dpct") || t == "Δ%" => Some(Op::PercentChange),
             _ => None,
         }
     }
@@ -233,6 +246,10 @@ impl Op {
             Op::Enter => "enter",
             Op::LastX => "lastx",
             Op::ClearX => "clx",
+            Op::Comb => "nCr",
+            Op::Perm => "nPr",
+            Op::Mod => "MOD",
+            Op::PercentChange => "Δ%",
         }
     }
 }
@@ -304,6 +321,11 @@ mod tests {
         assert_eq!(Op::Enter.arity(), 0);
         assert_eq!(Op::LastX.arity(), 0);
         assert_eq!(Op::ClearX.arity(), 0);
+        // Nuove operazioni calcolo combinatorio, modulo e variazione percentuale (Fase 8q)
+        assert_eq!(Op::Comb.arity(), 2);
+        assert_eq!(Op::Perm.arity(), 2);
+        assert_eq!(Op::Mod.arity(), 2);
+        assert_eq!(Op::PercentChange.arity(), 2);
     }
 
     #[test]
@@ -356,6 +378,11 @@ mod tests {
         assert_eq!(Op::from_token("rol"), Some(Op::RotateLeft));
         assert_eq!(Op::from_token("ror"), Some(Op::RotateRight));
         assert_eq!(Op::from_token("bswap"), Some(Op::ByteFlip));
+        assert_eq!(Op::from_token("ncr"), Some(Op::Comb));
+        assert_eq!(Op::from_token("npr"), Some(Op::Perm));
+        assert_eq!(Op::from_token("mod"), Some(Op::Mod));
+        assert_eq!(Op::from_token("dpct"), Some(Op::PercentChange));
+        assert_eq!(Op::from_token("Δ%"), Some(Op::PercentChange));
     }
 
     #[test]
@@ -508,7 +535,23 @@ mod tests {
 
         assert_eq!(Op::from_token("bswap"), Some(Op::ByteFlip));
         assert_eq!(Op::from_token("BSWAP"), Some(Op::ByteFlip));
-        assert_eq!(Op::from_token("BSwap"), Some(Op::ByteFlip));
+        assert_eq!(Op::from_token("Bswap"), Some(Op::ByteFlip));
+
+        assert_eq!(Op::from_token("ncr"), Some(Op::Comb));
+        assert_eq!(Op::from_token("NCR"), Some(Op::Comb));
+        assert_eq!(Op::from_token("nCr"), Some(Op::Comb));
+
+        assert_eq!(Op::from_token("npr"), Some(Op::Perm));
+        assert_eq!(Op::from_token("NPR"), Some(Op::Perm));
+        assert_eq!(Op::from_token("nPr"), Some(Op::Perm));
+
+        assert_eq!(Op::from_token("mod"), Some(Op::Mod));
+        assert_eq!(Op::from_token("MOD"), Some(Op::Mod));
+        assert_eq!(Op::from_token("Mod"), Some(Op::Mod));
+
+        assert_eq!(Op::from_token("dpct"), Some(Op::PercentChange));
+        assert_eq!(Op::from_token("DPCT"), Some(Op::PercentChange));
+        assert_eq!(Op::from_token("Dpct"), Some(Op::PercentChange));
     }
 
     #[test]
@@ -574,6 +617,10 @@ mod tests {
         assert_eq!(Op::Enter.symbol(), "enter");
         assert_eq!(Op::LastX.symbol(), "lastx");
         assert_eq!(Op::ClearX.symbol(), "clx");
+        assert_eq!(Op::Comb.symbol(), "nCr");
+        assert_eq!(Op::Perm.symbol(), "nPr");
+        assert_eq!(Op::Mod.symbol(), "MOD");
+        assert_eq!(Op::PercentChange.symbol(), "Δ%");
     }
 
     #[test]
@@ -624,5 +671,9 @@ mod tests {
         assert_eq!(format!("{}", Op::RotateLeft), "ROL");
         assert_eq!(format!("{}", Op::RotateRight), "ROR");
         assert_eq!(format!("{}", Op::ByteFlip), "BSWAP");
+        assert_eq!(format!("{}", Op::Comb), "nCr");
+        assert_eq!(format!("{}", Op::Perm), "nPr");
+        assert_eq!(format!("{}", Op::Mod), "MOD");
+        assert_eq!(format!("{}", Op::PercentChange), "Δ%");
     }
 }

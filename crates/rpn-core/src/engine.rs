@@ -922,6 +922,72 @@ impl Engine {
                             Value::Real(_) => return Err(RpnError::NotInteger { op }),
                         }
                     }
+                    Op::Comb => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        let y = extract_integer(a, op)?;
+                        let x = extract_integer(b, op)?;
+                        if y < 0 || x < 0 || x > y {
+                            return Err(RpnError::DomainError);
+                        }
+                        self.stack.pop();
+                        self.stack.pop();
+                        let res = match comb_exact(y as u64, x as u64) {
+                            Some(val) => Value::Int(val),
+                            None => Value::Real(comb_f64(y as u64, x as u64)),
+                        };
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Perm => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        let y = extract_integer(a, op)?;
+                        let x = extract_integer(b, op)?;
+                        if y < 0 || x < 0 || x > y {
+                            return Err(RpnError::DomainError);
+                        }
+                        self.stack.pop();
+                        self.stack.pop();
+                        let res = match perm_exact(y as u64, x as u64) {
+                            Some(val) => Value::Int(val),
+                            None => Value::Real(perm_f64(y as u64, x as u64)),
+                        };
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::Mod => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        let y = extract_integer(a, op)?;
+                        let x = extract_integer(b, op)?;
+                        if x == 0 {
+                            return Err(RpnError::DivisionByZero);
+                        }
+                        self.stack.pop();
+                        self.stack.pop();
+                        let mut r = y.wrapping_rem(x);
+                        if r != 0 && (r < 0) != (x < 0) {
+                            r += x;
+                        }
+                        let res = Value::Int(r);
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
+                    Op::PercentChange => {
+                        let b = self.stack[found - 1];
+                        let a = self.stack[found - 2];
+                        let y = a.as_f64();
+                        let x = b.as_f64();
+                        if y == 0.0 {
+                            return Err(RpnError::DivisionByZero);
+                        }
+                        self.stack.pop();
+                        self.stack.pop();
+                        let res = Value::Real(((x - y) / y) * 100.0);
+                        self.stack.push(res);
+                        Outcome::Applied { op, top: Some(res) }
+                    }
                 };
 
                 if let Some(x) = x_before {
@@ -1139,6 +1205,10 @@ const fn is_numeric_op(op: Op) -> bool {
             | Op::RotateLeft
             | Op::RotateRight
             | Op::ByteFlip
+            | Op::Comb
+            | Op::Perm
+            | Op::Mod
+            | Op::PercentChange
     )
 }
 
@@ -1242,6 +1312,103 @@ fn factorial(v: f64) -> f64 {
     let mut acc = 1.0_f64;
     for i in 2..=n {
         acc *= i as f64;
+    }
+    acc
+}
+
+fn extract_integer(val: Value, op: Op) -> Result<i64, RpnError> {
+    match val {
+        Value::Int(i) => Ok(i),
+        Value::Real(v) => {
+            if !v.is_finite() || v.fract() != 0.0 {
+                return Err(RpnError::NotInteger { op });
+            }
+            if v < (i64::MIN as f64) || v >= 9223372036854775808.0_f64 {
+                return Err(RpnError::NotInteger { op });
+            }
+            Ok(v as i64)
+        }
+    }
+}
+
+fn comb_exact(n: u64, mut k: u64) -> Option<i64> {
+    if k > n {
+        return None;
+    }
+    if k > n - k {
+        k = n - k;
+    }
+    if k == 0 {
+        return Some(1);
+    }
+    let mut acc: u128 = 1;
+    for i in 1..=k {
+        let num = (n - k + i) as u128;
+        let den = i as u128;
+        match acc.checked_mul(num) {
+            Some(prod) => {
+                acc = prod / den;
+            }
+            None => {
+                return None;
+            }
+        }
+        if acc > i64::MAX as u128 {
+            return None;
+        }
+    }
+    if acc <= i64::MAX as u128 {
+        Some(acc as i64)
+    } else {
+        None
+    }
+}
+
+fn comb_f64(n: u64, mut k: u64) -> f64 {
+    if k > n {
+        return f64::NAN;
+    }
+    if k > n - k {
+        k = n - k;
+    }
+    if k == 0 {
+        return 1.0;
+    }
+    let mut acc = 1.0_f64;
+    for i in 1..=k {
+        acc = acc * (n - k + i) as f64 / (i as f64);
+    }
+    acc
+}
+
+fn perm_exact(n: u64, k: u64) -> Option<i64> {
+    if k > n {
+        return None;
+    }
+    if k == 0 {
+        return Some(1);
+    }
+    let mut acc: u128 = 1;
+    for i in 0..k {
+        let factor = (n - i) as u128;
+        acc = acc.checked_mul(factor)?;
+        if acc > i64::MAX as u128 {
+            return None;
+        }
+    }
+    Some(acc as i64)
+}
+
+fn perm_f64(n: u64, k: u64) -> f64 {
+    if k > n {
+        return f64::NAN;
+    }
+    if k == 0 {
+        return 1.0;
+    }
+    let mut acc = 1.0_f64;
+    for i in 0..k {
+        acc *= (n - i) as f64;
     }
     acc
 }
@@ -1750,6 +1917,39 @@ mod tests {
                 found: 0
             })
         );
+        // Nuove operazioni calcolo combinatorio, modulo e dpct (Fase 8q) a stack vuoto
+        assert_eq!(
+            engine.apply(Op::Comb),
+            Err(RpnError::StackUnderflow {
+                op: Op::Comb,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Perm),
+            Err(RpnError::StackUnderflow {
+                op: Op::Perm,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Mod),
+            Err(RpnError::StackUnderflow {
+                op: Op::Mod,
+                needed: 2,
+                found: 0
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::PercentChange),
+            Err(RpnError::StackUnderflow {
+                op: Op::PercentChange,
+                needed: 2,
+                found: 0
+            })
+        );
 
         // 1 element: binary ops and rotations need 2, found 1
         engine.push(r(99.0));
@@ -1861,6 +2061,39 @@ mod tests {
             engine.apply(Op::RotateRight),
             Err(RpnError::StackUnderflow {
                 op: Op::RotateRight,
+                needed: 2,
+                found: 1
+            })
+        );
+        // Nuove operazioni calcolo combinatorio, modulo e dpct (Fase 8q) a 1 elemento
+        assert_eq!(
+            engine.apply(Op::Comb),
+            Err(RpnError::StackUnderflow {
+                op: Op::Comb,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Perm),
+            Err(RpnError::StackUnderflow {
+                op: Op::Perm,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::Mod),
+            Err(RpnError::StackUnderflow {
+                op: Op::Mod,
+                needed: 2,
+                found: 1
+            })
+        );
+        assert_eq!(
+            engine.apply(Op::PercentChange),
+            Err(RpnError::StackUnderflow {
+                op: Op::PercentChange,
                 needed: 2,
                 found: 1
             })
@@ -4482,5 +4715,162 @@ mod tests {
         e8.eval_line("5 enter sto 0 3").expect("5 enter sto 0 3");
         assert_eq!(e8.stack().len(), 3);
         assert_eq!(e8.stack(), &[r(5.0), r(5.0), r(3.0)]);
+    }
+
+    #[test]
+    fn test_phase_8q_operations() {
+        // 1. Motore: casi esatti
+        let mut e = Engine::new();
+        e.eval_line("5 2 ncr").expect("5 2 ncr");
+        assert_eq!(e.top(), Some(Value::Int(10)));
+
+        let mut e = Engine::new();
+        e.eval_line("5 2 npr").expect("5 2 npr");
+        assert_eq!(e.top(), Some(Value::Int(20)));
+
+        let mut e = Engine::new();
+        e.eval_line("7 3 mod").expect("7 3 mod");
+        assert_eq!(e.top(), Some(Value::Int(1)));
+
+        let mut e = Engine::new();
+        e.eval_line("-7 3 mod").expect("-7 3 mod");
+        assert_eq!(e.top(), Some(Value::Int(2)));
+
+        let mut e = Engine::new();
+        e.eval_line("50 200 dpct").expect("50 200 dpct");
+        assert_eq!(e.top(), Some(Value::Real(300.0)));
+
+        let mut e = Engine::new();
+        e.eval_line("200 50 dpct").expect("200 50 dpct");
+        assert_eq!(e.top(), Some(Value::Real(-75.0)));
+
+        // 2. Errori di dominio
+        let mut e = Engine::new();
+        assert_eq!(e.eval_line("5 7 ncr"), Err(RpnError::DomainError));
+        assert_eq!(e.eval_line("-5 2 ncr"), Err(RpnError::DomainError));
+        assert_eq!(e.eval_line("5 -2 ncr"), Err(RpnError::DomainError));
+        assert_eq!(e.eval_line("5 7 npr"), Err(RpnError::DomainError));
+        assert_eq!(e.eval_line("-5 2 npr"), Err(RpnError::DomainError));
+
+        // 3. Divisione per zero
+        let mut e = Engine::new();
+        assert_eq!(e.eval_line("5 0 mod"), Err(RpnError::DivisionByZero));
+        assert_eq!(e.eval_line("0 50 dpct"), Err(RpnError::DivisionByZero));
+
+        // 4. Operandi non interi
+        let mut e = Engine::new();
+        assert_eq!(
+            e.eval_line("1.5 2 mod"),
+            Err(RpnError::NotInteger { op: Op::Mod })
+        );
+        assert_eq!(
+            e.eval_line("2 1.5 mod"),
+            Err(RpnError::NotInteger { op: Op::Mod })
+        );
+        assert_eq!(
+            e.eval_line("1.5 2 ncr"),
+            Err(RpnError::NotInteger { op: Op::Comb })
+        );
+        assert_eq!(
+            e.eval_line("1.5 2 npr"),
+            Err(RpnError::NotInteger { op: Op::Perm })
+        );
+
+        // 5. last_x, undo e sollevamento per ciascuna operazione
+        // ncr:
+        let mut e = Engine::new();
+        e.eval_line("5 2 ncr").expect("5 2 ncr");
+        assert_eq!(e.top(), Some(Value::Int(10)));
+        assert_eq!(e.last_x(), Value::Real(2.0));
+        assert!(e.lift_enabled());
+        e.eval_line("lastx").expect("lastx");
+        assert_eq!(e.stack(), &[Value::Int(10), Value::Real(2.0)]);
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Int(10)]);
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Real(5.0), Value::Real(2.0)]);
+
+        // npr:
+        let mut e = Engine::new();
+        e.eval_line("5 2 npr").expect("5 2 npr");
+        assert_eq!(e.top(), Some(Value::Int(20)));
+        assert_eq!(e.last_x(), Value::Real(2.0));
+        assert!(e.lift_enabled());
+        e.eval_line("3").expect("push 3");
+        assert_eq!(e.stack(), &[Value::Int(20), Value::Real(3.0)]);
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Int(20)]);
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Real(5.0), Value::Real(2.0)]);
+
+        // mod:
+        let mut e = Engine::new();
+        e.eval_line("7 3 mod").expect("7 3 mod");
+        assert_eq!(e.top(), Some(Value::Int(1)));
+        assert_eq!(e.last_x(), Value::Real(3.0));
+        assert!(e.lift_enabled());
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Real(7.0), Value::Real(3.0)]);
+
+        // dpct:
+        let mut e = Engine::new();
+        e.eval_line("50 200 dpct").expect("50 200 dpct");
+        assert_eq!(e.top(), Some(Value::Real(300.0)));
+        assert_eq!(e.last_x(), Value::Real(200.0));
+        assert!(e.lift_enabled());
+        assert!(e.undo());
+        assert_eq!(e.stack(), &[Value::Real(50.0), Value::Real(200.0)]);
+
+        // 6. Traboccamento: calcolo esatto finché sta in i64, virgola mobile se supera
+        // nPr: 20! sta in i64, 21! supera i64
+        let mut e = Engine::new();
+        e.eval_line("20 20 npr").expect("20 20 npr");
+        assert_eq!(e.top(), Some(Value::Int(2432902008176640000)));
+
+        let mut e = Engine::new();
+        e.eval_line("21 21 npr").expect("21 21 npr");
+        match e.top() {
+            Some(Value::Real(v)) => {
+                assert!((v - 5.109094217170944e19).abs() / v < 1e-12);
+            }
+            other => panic!("Previsto Real per 21 21 npr ma ottenuto {:?}", other),
+        }
+
+        // nCr: C(62, 31) sta in i64, C(67, 33) supera i64
+        let mut e = Engine::new();
+        e.eval_line("62 31 ncr").expect("62 31 ncr");
+        assert_eq!(e.top(), Some(Value::Int(465428353255261088)));
+
+        let mut e = Engine::new();
+        e.eval_line("67 33 ncr").expect("67 33 ncr");
+        match e.top() {
+            Some(Value::Real(v)) => {
+                assert!((v - 1.4226520737621574e19).abs() / v < 1e-12);
+            }
+            other => panic!("Previsto Real per 67 33 ncr ma ottenuto {:?}", other),
+        }
+
+        let mut e = Engine::new();
+        e.eval_line("100 50 ncr").expect("100 50 ncr");
+        match e.top() {
+            Some(Value::Real(v)) => {
+                assert!((v - 1.0089134454556415e29).abs() / v < 1e-12);
+            }
+            other => panic!("Previsto Real per 100 50 ncr ma ottenuto {:?}", other),
+        }
+
+        // 7. In modo intero
+        let mut e = Engine::new();
+        e.eval_line("int 7 3 mod").expect("int 7 3 mod");
+        assert_eq!(e.top(), Some(Value::Int(1)));
+        let mut e = Engine::new();
+        e.eval_line("int -7 3 mod").expect("int -7 3 mod");
+        assert_eq!(e.top(), Some(Value::Int(2)));
+        let mut e = Engine::new();
+        e.eval_line("int 5 2 ncr").expect("int 5 2 ncr");
+        assert_eq!(e.top(), Some(Value::Int(10)));
+        let mut e = Engine::new();
+        e.eval_line("int 5 2 npr").expect("int 5 2 npr");
+        assert_eq!(e.top(), Some(Value::Int(20)));
     }
 }

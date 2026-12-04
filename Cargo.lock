@@ -678,18 +678,18 @@ dependencies = [
 
 [[package]]
 name = "rpn-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "rpn-core",
 ]
 
 [[package]]
 name = "rpn-core"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rpn-ui-gtk"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "rpn-ui-macos"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
