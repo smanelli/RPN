@@ -2,7 +2,7 @@
 //!
 //! Vedi DESIGN.md, §5 e decisione D3.
 
-use rpn_core::{Engine, format_value};
+use rpn_core::Engine;
 use std::env;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process;
@@ -98,11 +98,11 @@ fn run_repl(show_stack: bool) -> i32 {
                             let formatted: Vec<String> = engine
                                 .stack()
                                 .iter()
-                                .map(|n| format_value(n, engine.base()))
+                                .map(|n| engine.format_value(n))
                                 .collect();
                             println!("[{}]", formatted.join(", "));
                         } else if let Some(top) = engine.top() {
-                            println!("{}", format_value(&top, engine.base()));
+                            println!("{}", engine.format_value(&top));
                         }
                     } else {
                         eprintln!("niente da annullare");
@@ -116,11 +116,11 @@ fn run_repl(show_stack: bool) -> i32 {
                             let formatted: Vec<String> = engine
                                 .stack()
                                 .iter()
-                                .map(|n| format_value(n, engine.base()))
+                                .map(|n| engine.format_value(n))
                                 .collect();
                             println!("[{}]", formatted.join(", "));
                         } else if let Some(top) = engine.top() {
-                            println!("{}", format_value(&top, engine.base()));
+                            println!("{}", engine.format_value(&top));
                         }
                     }
                     Err(err) => {
@@ -188,7 +188,7 @@ fn main() {
     match engine.eval_line(&expr) {
         Ok(_) => {
             if let Some(top) = engine.top() {
-                println!("{}", format_value(&top, engine.base()));
+                println!("{}", engine.format_value(&top));
             }
             process::exit(0);
         }

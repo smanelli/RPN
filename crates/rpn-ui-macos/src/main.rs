@@ -42,7 +42,9 @@ mod macos {
         MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
         NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
     };
-    use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
+    pub use rpn_core::{
+        AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
+    };
 
     pub const WINDOW_WIDTH_STANDARD: f64 = 444.0;
     pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
@@ -429,6 +431,70 @@ mod macos {
     pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
     pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
     pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
+    pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
+    pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
+
+    #[must_use]
+    pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
+        match format {
+            DisplayFormat::Norm => "norm",
+            DisplayFormat::Fix => "fix",
+            DisplayFormat::Sci => "sci",
+            DisplayFormat::Eng => "eng",
+        }
+    }
+
+    #[must_use]
+    pub fn display_format_from_str_lossy(s: &str) -> DisplayFormat {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "fix" => DisplayFormat::Fix,
+            "sci" => DisplayFormat::Sci,
+            "eng" => DisplayFormat::Eng,
+            _ => DisplayFormat::Norm,
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    #[must_use]
+    pub fn display_style_from_str_lossy(s: &str) -> DisplayStyle {
+        let tokens: Vec<&str> = s.split_whitespace().collect();
+        if tokens.is_empty() {
+            return DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4,
+            };
+        }
+        let (fmt, has_fmt) = match tokens[0].trim().to_ascii_lowercase().as_str() {
+            "norm" => (DisplayFormat::Norm, true),
+            "fix" => (DisplayFormat::Fix, true),
+            "sci" => (DisplayFormat::Sci, true),
+            "eng" => (DisplayFormat::Eng, true),
+            _ => (DisplayFormat::Norm, false),
+        };
+        if !has_fmt {
+            return DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4,
+            };
+        }
+        if tokens.len() > 1 {
+            match tokens[1].parse::<u8>() {
+                Ok(d) if d <= 9 => DisplayStyle {
+                    format: fmt,
+                    decimals: d,
+                },
+                _ => DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4,
+                },
+            }
+        } else {
+            DisplayStyle {
+                format: fmt,
+                decimals: 4,
+            }
+        }
+    }
 
     #[must_use]
     pub const fn angle_mode_as_str(mode: AngleMode) -> &'static str {
@@ -562,6 +628,44 @@ mod macos {
         defaults
             .stringForKey(&key)
             .map_or(Base::Hex, |s| base_from_str_lossy(&s.to_string()))
+    }
+
+    /// Salva lo stile di visualizzazione (formato e decimali) in `NSUserDefaults`.
+    pub fn save_pref_display_style(style: DisplayStyle) {
+        let defaults = prefs_store();
+        let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
+        let val_fmt = NSString::from_str(display_format_as_str(style.format));
+        let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
+        let val_dec = NSString::from_str(&style.decimals.to_string());
+        unsafe {
+            defaults.setObject_forKey(Some(&val_fmt), &key_fmt);
+            defaults.setObject_forKey(Some(&val_dec), &key_dec);
+        }
+    }
+
+    /// Rilegge lo stile di visualizzazione da `NSUserDefaults` con fallback a `Norm 4`.
+    #[must_use]
+    pub fn load_pref_display_style() -> DisplayStyle {
+        let defaults = prefs_store();
+        let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
+        let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
+
+        let format = defaults
+            .stringForKey(&key_fmt)
+            .map_or(DisplayFormat::Norm, |s| {
+                display_format_from_str_lossy(&s.to_string())
+            });
+
+        let decimals = defaults.stringForKey(&key_dec).map_or(4, |s| {
+            s.to_string()
+                .trim()
+                .parse::<u8>()
+                .ok()
+                .filter(|&d| d <= 9)
+                .unwrap_or(4)
+        });
+
+        DisplayStyle { format, decimals }
     }
 
     /// Modalità di aspetto dell'applicazione (Sistema -> Chiaro -> Scuro).
@@ -1846,6 +1950,16 @@ mod macos {
         }
     }
 
+    /// Riferimenti alle voci del menu Formato numerico per aggiornare le spunte.
+    #[derive(Debug)]
+    pub struct FormatMenuItems {
+        pub norm: Retained<NSMenuItem>,
+        pub fix: Retained<NSMenuItem>,
+        pub sci: Retained<NSMenuItem>,
+        pub eng: Retained<NSMenuItem>,
+        pub decimals: [Retained<NSMenuItem>; 10],
+    }
+
     /// Variabili d'istanza (ivars) della classe Objective-C `RpnController`.
     ///
     /// Lo stato è racchiuso in `RefCell` perché le action arrivano tramite riferimento condiviso `&self`.
@@ -1864,6 +1978,8 @@ mod macos {
         pub(crate) display_label_z: Retained<NSTextField>,
         pub(crate) display_label_t: Retained<NSTextField>,
         pub(crate) stack_label: Retained<NSTextField>,
+        pub(crate) format_indicator_label: Retained<NSTextField>,
+        pub(crate) format_menu_items: RefCell<Option<FormatMenuItems>>,
         pub(crate) window: RefCell<Option<Retained<NSWindow>>>,
         pub(crate) toggle_button: RefCell<Option<Retained<NSButton>>>,
         pub(crate) second_button: RefCell<Option<Retained<NSButton>>>,
@@ -1997,6 +2113,40 @@ mod macos {
             fn toggle_appearance_action(&self, _sender: Option<&AnyObject>) {
                 self.toggle_appearance();
             }
+
+            /// Action per impostare il formato numerico Norm.
+            #[unsafe(method(selectFormatNorm:))]
+            fn select_format_norm_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_norm();
+            }
+
+            /// Action per impostare il formato numerico Fix.
+            #[unsafe(method(selectFormatFix:))]
+            fn select_format_fix_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_fix();
+            }
+
+            /// Action per impostare il formato numerico Sci.
+            #[unsafe(method(selectFormatSci:))]
+            fn select_format_sci_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_sci();
+            }
+
+            /// Action per impostare il formato numerico Eng.
+            #[unsafe(method(selectFormatEng:))]
+            fn select_format_eng_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_eng();
+            }
+
+            /// Action per impostare i decimali tramite tag del menu item (0..=9).
+            #[unsafe(method(selectDecimals:))]
+            fn select_decimals_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    let d = (tag.max(0) as usize).min(9) as u8;
+                    self.select_decimals(d);
+                }
+            }
         }
     );
 
@@ -2031,7 +2181,6 @@ mod macos {
         buffer: &str,
         pending: PendingState,
     ) -> (String, String, String, String) {
-        let base = engine.base();
         let stack = engine.stack();
         let len = stack.len();
 
@@ -2039,17 +2188,17 @@ mod macos {
             PendingState::Store => {
                 let x = "STO _".to_string();
                 let y = if len >= 1 {
-                    format_value(&stack[len - 1], base)
+                    engine.format_value(&stack[len - 1])
                 } else {
                     String::new()
                 };
                 let z = if len >= 2 {
-                    format_value(&stack[len - 2], base)
+                    engine.format_value(&stack[len - 2])
                 } else {
                     String::new()
                 };
                 let t = if len >= 3 {
-                    format_value(&stack[len - 3], base)
+                    engine.format_value(&stack[len - 3])
                 } else {
                     String::new()
                 };
@@ -2065,17 +2214,17 @@ mod macos {
                 };
                 let x = format!("STO{sym} _");
                 let y = if len >= 1 {
-                    format_value(&stack[len - 1], base)
+                    engine.format_value(&stack[len - 1])
                 } else {
                     String::new()
                 };
                 let z = if len >= 2 {
-                    format_value(&stack[len - 2], base)
+                    engine.format_value(&stack[len - 2])
                 } else {
                     String::new()
                 };
                 let t = if len >= 3 {
-                    format_value(&stack[len - 3], base)
+                    engine.format_value(&stack[len - 3])
                 } else {
                     String::new()
                 };
@@ -2084,17 +2233,17 @@ mod macos {
             PendingState::Recall => {
                 let x = "RCL _".to_string();
                 let y = if len >= 1 {
-                    format_value(&stack[len - 1], base)
+                    engine.format_value(&stack[len - 1])
                 } else {
                     String::new()
                 };
                 let z = if len >= 2 {
-                    format_value(&stack[len - 2], base)
+                    engine.format_value(&stack[len - 2])
                 } else {
                     String::new()
                 };
                 let t = if len >= 3 {
-                    format_value(&stack[len - 3], base)
+                    engine.format_value(&stack[len - 3])
                 } else {
                     String::new()
                 };
@@ -2105,34 +2254,34 @@ mod macos {
                     let x = buffer.to_string();
                     let (y, z, t) = if engine.lift_enabled() {
                         let y = if len >= 1 {
-                            format_value(&stack[len - 1], base)
+                            engine.format_value(&stack[len - 1])
                         } else {
                             String::new()
                         };
                         let z = if len >= 2 {
-                            format_value(&stack[len - 2], base)
+                            engine.format_value(&stack[len - 2])
                         } else {
                             String::new()
                         };
                         let t = if len >= 3 {
-                            format_value(&stack[len - 3], base)
+                            engine.format_value(&stack[len - 3])
                         } else {
                             String::new()
                         };
                         (y, z, t)
                     } else {
                         let y = if len >= 2 {
-                            format_value(&stack[len - 2], base)
+                            engine.format_value(&stack[len - 2])
                         } else {
                             String::new()
                         };
                         let z = if len >= 3 {
-                            format_value(&stack[len - 3], base)
+                            engine.format_value(&stack[len - 3])
                         } else {
                             String::new()
                         };
                         let t = if len >= 4 {
-                            format_value(&stack[len - 4], base)
+                            engine.format_value(&stack[len - 4])
                         } else {
                             String::new()
                         };
@@ -2141,22 +2290,22 @@ mod macos {
                     (x, y, z, t)
                 } else {
                     let x = if len >= 1 {
-                        format_value(&stack[len - 1], base)
+                        engine.format_value(&stack[len - 1])
                     } else {
                         String::new()
                     };
                     let y = if len >= 2 {
-                        format_value(&stack[len - 2], base)
+                        engine.format_value(&stack[len - 2])
                     } else {
                         String::new()
                     };
                     let z = if len >= 3 {
-                        format_value(&stack[len - 3], base)
+                        engine.format_value(&stack[len - 3])
                     } else {
                         String::new()
                     };
                     let t = if len >= 4 {
-                        format_value(&stack[len - 4], base)
+                        engine.format_value(&stack[len - 4])
                     } else {
                         String::new()
                     };
@@ -2174,11 +2323,13 @@ mod macos {
             initial_angle: AngleMode,
             initial_base: Base,
             initial_appearance: AppearanceMode,
+            initial_style: DisplayStyle,
             mtm: MainThreadMarker,
         ) -> Retained<Self> {
             let [display_x, display_y, display_z, display_t] = display_rows;
             let mut engine = Engine::new();
             engine.set_angle_mode(initial_angle);
+            engine.set_display_style(initial_style);
             if initial_mode == ViewMode::Programmer {
                 engine.set_number_mode(NumberMode::Integer);
                 engine.set_base(initial_base);
@@ -2239,6 +2390,17 @@ mod macos {
                 &stack_font,
                 mtm,
             );
+            let format_indicator_label = create_format_label(
+                NSRect::new(
+                    NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
+                    NSSize::new(display_width - 80.0, 18.0),
+                ),
+                &stack_font,
+                mtm,
+            );
+            let indicator = initial_style.indicator_label().unwrap_or_default();
+            format_indicator_label.setStringValue(&NSString::from_str(&indicator));
+            format_indicator_label.setHidden(indicator.is_empty());
 
             let ivars = ControllerIvars {
                 engine: RefCell::new(engine),
@@ -2255,6 +2417,8 @@ mod macos {
                 display_label_z,
                 display_label_t,
                 stack_label,
+                format_indicator_label,
+                format_menu_items: RefCell::new(None),
                 window: RefCell::new(None),
                 toggle_button: RefCell::new(None),
                 second_button: RefCell::new(None),
@@ -2289,6 +2453,108 @@ mod macos {
         /// Restituisce il campo `STACK: n` in alto a destra.
         pub fn stack_label(&self) -> &Retained<NSTextField> {
             &self.ivars().stack_label
+        }
+
+        /// Restituisce il campo indicatore del formato numerico (visibile quando non è Norm).
+        pub fn format_indicator_label(&self) -> &Retained<NSTextField> {
+            &self.ivars().format_indicator_label
+        }
+
+        /// Collega i riferimenti alle voci del menu Formato numerico.
+        pub fn attach_format_menu(&self, items: FormatMenuItems) {
+            *self.ivars().format_menu_items.borrow_mut() = Some(items);
+            self.update_format_menu_items();
+        }
+
+        /// Aggiorna lo stato delle spunte (checkmark) sulle voci del menu Formato numerico.
+        pub fn update_format_menu_items(&self) {
+            let engine = self.ivars().engine.borrow();
+            let style = engine.display_style();
+            if let Some(ref items) = *self.ivars().format_menu_items.borrow() {
+                items.norm.setState(if style.format == DisplayFormat::Norm {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+                items.fix.setState(if style.format == DisplayFormat::Fix {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+                items.sci.setState(if style.format == DisplayFormat::Sci {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+                items.eng.setState(if style.format == DisplayFormat::Eng {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
+
+                for (d, item) in items.decimals.iter().enumerate() {
+                    let is_sel = style.decimals == d as u8;
+                    item.setState(if is_sel {
+                        NSControlStateValueOn
+                    } else {
+                        NSControlStateValueOff
+                    });
+                }
+            }
+        }
+
+        /// Imposta il formato numerico (Norm, Fix, Sci, Eng) e aggiorna UI e preferenze.
+        pub fn select_format(&self, format: DisplayFormat) {
+            let style = {
+                let mut engine = self.ivars().engine.borrow_mut();
+                engine.set_display_format(format);
+                engine.display_style()
+            };
+            save_pref_display_style(style);
+            self.update_format_menu_items();
+            self.update_display();
+        }
+
+        /// Imposta il numero di decimali (0..=9) e aggiorna UI e preferenze.
+        pub fn select_decimals(&self, decimals: u8) {
+            let style = {
+                let mut engine = self.ivars().engine.borrow_mut();
+                engine.set_decimals(decimals);
+                engine.display_style()
+            };
+            save_pref_display_style(style);
+            self.update_format_menu_items();
+            self.update_display();
+        }
+
+        pub fn select_format_norm(&self) {
+            self.select_format(DisplayFormat::Norm);
+        }
+
+        pub fn select_format_fix(&self) {
+            self.select_format(DisplayFormat::Fix);
+        }
+
+        pub fn select_format_sci(&self) {
+            self.select_format(DisplayFormat::Sci);
+        }
+
+        pub fn select_format_eng(&self) {
+            self.select_format(DisplayFormat::Eng);
+        }
+
+        #[cfg_attr(not(test), allow(dead_code))]
+        #[must_use]
+        pub fn display_style(&self) -> DisplayStyle {
+            self.ivars().engine.borrow().display_style()
+        }
+
+        /// Aggiorna il display usando lo stato attuale di engine, buffer e pending.
+        pub fn update_display(&self) {
+            let engine = self.ivars().engine.borrow();
+            let buffer = self.ivars().buffer.borrow();
+            let pending = *self.ivars().pending.borrow();
+            self.update_display_with(&engine, &buffer, pending);
         }
 
         /// Modalità di visualizzazione corrente.
@@ -2519,6 +2785,10 @@ mod macos {
             self.ivars().stack_label.setFrame(NSRect::new(
                 NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
                 NSSize::new(display_width, 18.0),
+            ));
+            self.ivars().format_indicator_label.setFrame(NSRect::new(
+                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
+                NSSize::new(display_width - 80.0, 18.0),
             ));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
@@ -2767,6 +3037,14 @@ mod macos {
             self.ivars()
                 .stack_label
                 .setStringValue(&NSString::from_str(&format!("STACK: {count}")));
+
+            let indicator = engine.display_style().indicator_label().unwrap_or_default();
+            self.ivars()
+                .format_indicator_label
+                .setStringValue(&NSString::from_str(&indicator));
+            self.ivars()
+                .format_indicator_label
+                .setHidden(indicator.is_empty());
 
             // Aggiorna evidenziazione dei 4 tasti delle basi
             let orange_color = NSColor::systemOrangeColor();
@@ -3225,6 +3503,35 @@ mod macos {
             fn toggle_appearance_action(&self, _sender: Option<&AnyObject>) {
                 self.ivars().controller.toggle_appearance();
             }
+
+            #[unsafe(method(selectFormatNorm:))]
+            fn select_format_norm_action(&self, _sender: Option<&AnyObject>) {
+                self.ivars().controller.select_format_norm();
+            }
+
+            #[unsafe(method(selectFormatFix:))]
+            fn select_format_fix_action(&self, _sender: Option<&AnyObject>) {
+                self.ivars().controller.select_format_fix();
+            }
+
+            #[unsafe(method(selectFormatSci:))]
+            fn select_format_sci_action(&self, _sender: Option<&AnyObject>) {
+                self.ivars().controller.select_format_sci();
+            }
+
+            #[unsafe(method(selectFormatEng:))]
+            fn select_format_eng_action(&self, _sender: Option<&AnyObject>) {
+                self.ivars().controller.select_format_eng();
+            }
+
+            #[unsafe(method(selectDecimals:))]
+            fn select_decimals_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    let d = (tag.max(0) as usize).min(9) as u8;
+                    self.ivars().controller.select_decimals(d);
+                }
+            }
         }
     );
 
@@ -3297,6 +3604,120 @@ mod macos {
         field
     }
 
+    /// Crea un campo `NSTextField` in alto a destra per l'indicatore di formato (es. `FIX 2`).
+    pub fn create_format_label(
+        frame: NSRect,
+        font: &NSFont,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSTextField> {
+        let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+        field.setEditable(false);
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setAlignment(NSTextAlignment::Right);
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setFont(Some(font));
+        field.setStringValue(ns_string!(""));
+        field
+    }
+
+    /// Crea il sottomenu Formato numerico con le voci Norm, Fix, Sci, Eng e i decimali 0..=9.
+    pub fn create_format_menu(
+        controller: &Retained<RpnController>,
+        mtm: MainThreadMarker,
+    ) -> (Retained<NSMenuItem>, Retained<NSMenu>) {
+        let format_menu_item = NSMenuItem::new(mtm);
+        format_menu_item.setTitle(ns_string!("Formato numerico"));
+        let format_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Formato numerico"));
+
+        let norm_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("Norm"),
+                Some(sel!(selectFormatNorm:)),
+                ns_string!(""),
+            )
+        };
+        unsafe { norm_item.setTarget(Some(controller)) };
+        format_menu.addItem(&norm_item);
+
+        let fix_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("Fix"),
+                Some(sel!(selectFormatFix:)),
+                ns_string!(""),
+            )
+        };
+        unsafe { fix_item.setTarget(Some(controller)) };
+        format_menu.addItem(&fix_item);
+
+        let sci_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("Sci"),
+                Some(sel!(selectFormatSci:)),
+                ns_string!(""),
+            )
+        };
+        unsafe { sci_item.setTarget(Some(controller)) };
+        format_menu.addItem(&sci_item);
+
+        let eng_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("Eng"),
+                Some(sel!(selectFormatEng:)),
+                ns_string!(""),
+            )
+        };
+        unsafe { eng_item.setTarget(Some(controller)) };
+        format_menu.addItem(&eng_item);
+
+        format_menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+        let mut dec_items = Vec::with_capacity(10);
+        for d in 0..=9 {
+            let title = NSString::from_str(&d.to_string());
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &title,
+                    Some(sel!(selectDecimals:)),
+                    ns_string!(""),
+                )
+            };
+            item.setTag(d as isize);
+            unsafe { item.setTarget(Some(controller)) };
+            format_menu.addItem(&item);
+            dec_items.push(item);
+        }
+
+        let items = FormatMenuItems {
+            norm: norm_item,
+            fix: fix_item,
+            sci: sci_item,
+            eng: eng_item,
+            decimals: [
+                dec_items[0].clone(),
+                dec_items[1].clone(),
+                dec_items[2].clone(),
+                dec_items[3].clone(),
+                dec_items[4].clone(),
+                dec_items[5].clone(),
+                dec_items[6].clone(),
+                dec_items[7].clone(),
+                dec_items[8].clone(),
+                dec_items[9].clone(),
+            ],
+        };
+        controller.attach_format_menu(items);
+
+        format_menu_item.setSubmenu(Some(&format_menu));
+        (format_menu_item, format_menu)
+    }
+
     /// Punto di ingresso nativo per macOS.
     pub fn main() {
         let Some(mtm) = MainThreadMarker::new() else {
@@ -3312,7 +3733,76 @@ mod macos {
         let saved_appearance = load_pref_appearance();
         apply_appearance(&app, saved_appearance);
 
-        // Barra dei menu completa con menu RPN, Modifica, Vista e Finestra.
+        // Carica la configurazione salvata (o valori di default Standard / Deg / Hex / Norm 4)
+        let saved_mode = load_pref_view_mode();
+        let saved_angle = load_pref_angle_mode();
+        let saved_base = load_pref_programmer_base();
+        let saved_style = load_pref_display_style();
+
+        let initial_base_y = saved_mode.display_base_y();
+        let display_width = if saved_mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = saved_mode.display_rows();
+
+        // Display: 4 righe alte 31, allineate a destra, margine interno 16,
+        // font monospaziato di sistema a 22 punti.
+        let weight = unsafe { NSFontWeightRegular };
+        let display_font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+
+        let display_x = create_display_row(
+            NSRect::new(
+                NSPoint::new(16.0, display_rows[0]),
+                NSSize::new(display_width, 31.0),
+            ),
+            &display_font,
+            mtm,
+        );
+        let display_y = create_display_row(
+            NSRect::new(
+                NSPoint::new(16.0, display_rows[1]),
+                NSSize::new(display_width, 31.0),
+            ),
+            &display_font,
+            mtm,
+        );
+        let display_z = create_display_row(
+            NSRect::new(
+                NSPoint::new(16.0, display_rows[2]),
+                NSSize::new(display_width, 31.0),
+            ),
+            &display_font,
+            mtm,
+        );
+        let display_t = create_display_row(
+            NSRect::new(
+                NSPoint::new(16.0, display_rows[3]),
+                NSSize::new(display_width, 31.0),
+            ),
+            &display_font,
+            mtm,
+        );
+
+        // Controller con ivars dello stato e riferimenti alle 4 righe del display.
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            saved_mode,
+            saved_angle,
+            saved_base,
+            saved_appearance,
+            saved_style,
+            mtm,
+        );
+        app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
+
+        // Barra dei menu completa con menu RPN, Modifica, Vista, Formato numerico e Finestra.
         let main_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("MainMenu"));
 
         // 1. Menu RPN
@@ -3344,6 +3834,7 @@ mod macos {
         appearance_item.setKeyEquivalentModifierMask(
             NSEventModifierFlags::Command | NSEventModifierFlags::Shift,
         );
+        unsafe { appearance_item.setTarget(Some(&controller)) };
         app_menu.addItem(&appearance_item);
 
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -3433,7 +3924,11 @@ mod macos {
         view_menu_item.setSubmenu(Some(&view_menu));
         main_menu.addItem(&view_menu_item);
 
-        // 4. Menu Finestra (Riduci e Zoom)
+        // 4. Menu Formato numerico
+        let (format_menu_item, _format_menu) = create_format_menu(&controller, mtm);
+        main_menu.addItem(&format_menu_item);
+
+        // 5. Menu Finestra (Riduci e Zoom)
         let window_menu_item = NSMenuItem::new(mtm);
         let window_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Finestra"));
 
@@ -3463,11 +3958,6 @@ mod macos {
 
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&window_menu));
-
-        // Carica la configurazione salvata (o valori di default Standard / Deg / Hex)
-        let saved_mode = load_pref_view_mode();
-        let saved_angle = load_pref_angle_mode();
-        let saved_base = load_pref_programmer_base();
 
         // Finestra principale con dimensioni della modalità salvata, centrata, stile Titled | Closable | Miniaturizable.
         let window_rect = NSRect::new(
@@ -3499,68 +3989,6 @@ mod macos {
             std::process::exit(1);
         };
 
-        // Display: 4 righe alte 31, allineate a destra, margine interno 16,
-        // font monospaziato di sistema a 22 punti.
-        let weight = unsafe { NSFontWeightRegular };
-        let display_font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
-
-        let initial_base_y = saved_mode.display_base_y();
-        let display_width = if saved_mode == ViewMode::Standard {
-            DISPLAY_WIDTH_STANDARD
-        } else {
-            DISPLAY_WIDTH_SCIENTIFIC
-        };
-        let display_rows = saved_mode.display_rows();
-        let display_x = create_display_row(
-            NSRect::new(
-                NSPoint::new(16.0, display_rows[0]),
-                NSSize::new(display_width, 31.0),
-            ),
-            &display_font,
-            mtm,
-        );
-        let display_y = create_display_row(
-            NSRect::new(
-                NSPoint::new(16.0, display_rows[1]),
-                NSSize::new(display_width, 31.0),
-            ),
-            &display_font,
-            mtm,
-        );
-        let display_z = create_display_row(
-            NSRect::new(
-                NSPoint::new(16.0, display_rows[2]),
-                NSSize::new(display_width, 31.0),
-            ),
-            &display_font,
-            mtm,
-        );
-        let display_t = create_display_row(
-            NSRect::new(
-                NSPoint::new(16.0, display_rows[3]),
-                NSSize::new(display_width, 31.0),
-            ),
-            &display_font,
-            mtm,
-        );
-
-        // Controller con ivars dello stato e riferimenti alle 4 righe del display.
-        let controller = RpnController::new(
-            [
-                display_x.clone(),
-                display_y.clone(),
-                display_z.clone(),
-                display_t.clone(),
-            ],
-            saved_mode,
-            saved_angle,
-            saved_base,
-            saved_appearance,
-            mtm,
-        );
-        unsafe { appearance_item.setTarget(Some(&controller)) };
-        app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
-
         // Vista per la gestione dei tasti e degli appunti: aggiunta come prima vista (la più in fondo),
         // con autoresizingMask per seguire automaticamente i bounds della contentView quando ridimensionata.
         let key_view = RpnKeyView::new(content_view.bounds(), controller.clone(), mtm);
@@ -3579,6 +4007,7 @@ mod macos {
             content_view.addSubview(lbl);
         }
         content_view.addSubview(controller.stack_label());
+        content_view.addSubview(controller.format_indicator_label());
 
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
         let mut separators = Vec::with_capacity(3);
@@ -3918,8 +4347,9 @@ mod tests {
     use objc2::{DefinedClass, MainThreadOnly, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-        NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSEventModifierFlags,
-        NSFont, NSFontAttributeName, NSForegroundColorAttributeName, NSMenuItem,
+        NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSControlStateValueOff,
+        NSControlStateValueOn, NSEventModifierFlags, NSFont, NSFontAttributeName,
+        NSForegroundColorAttributeName, NSMenuItem,
     };
     use objc2_foundation::{
         MainThreadMarker, NSAttributedString, NSPoint, NSRect, NSSize, NSString, ns_string,
@@ -5938,6 +6368,7 @@ mod tests {
                 AngleMode::Deg,
                 Base::Dec,
                 AppearanceMode::System,
+                DisplayStyle::default(),
                 mtm,
             );
 
@@ -6171,6 +6602,7 @@ mod tests {
             AngleMode::Deg,
             Base::Dec,
             AppearanceMode::System,
+            DisplayStyle::default(),
             mtm,
         );
         let dummy_btn = NSButton::new(mtm);
@@ -6273,6 +6705,7 @@ mod tests {
             AngleMode::Deg,
             Base::Dec,
             AppearanceMode::System,
+            DisplayStyle::default(),
             mtm,
         );
         let dummy_btn = NSButton::new(mtm);
@@ -6323,6 +6756,7 @@ mod tests {
             AngleMode::Deg,
             Base::Dec,
             AppearanceMode::System,
+            DisplayStyle::default(),
             mtm,
         );
         let dummy_btn = NSButton::new(mtm);
@@ -6444,6 +6878,7 @@ mod tests {
             AngleMode::Deg,
             Base::Dec,
             AppearanceMode::System,
+            DisplayStyle::default(),
             mtm,
         );
 
@@ -6588,6 +7023,7 @@ mod tests {
             AngleMode::Deg,
             Base::Dec,
             AppearanceMode::System,
+            DisplayStyle::default(),
             mtm,
         );
 
@@ -6634,5 +7070,284 @@ mod tests {
             .expect("top e")
             .as_f64();
         assert!((top_e - std::f64::consts::E).abs() < tol);
+    }
+
+    #[test]
+    fn test_format_menu_and_checkmarks() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        let (_format_menu_item, format_menu) = create_format_menu(&controller, mtm);
+        assert_eq!(format_menu.title().to_string(), "Formato numerico");
+
+        // Voci attese nel sottomenu
+        let item_norm = format_menu
+            .itemWithTitle(ns_string!("Norm"))
+            .expect("Norm item");
+        let item_fix = format_menu
+            .itemWithTitle(ns_string!("Fix"))
+            .expect("Fix item");
+        let item_sci = format_menu
+            .itemWithTitle(ns_string!("Sci"))
+            .expect("Sci item");
+        let item_eng = format_menu
+            .itemWithTitle(ns_string!("Eng"))
+            .expect("Eng item");
+
+        // Cifre decimali 0..=9
+        for d in 0..=9 {
+            let title = NSString::from_str(&d.to_string());
+            assert!(
+                format_menu.itemWithTitle(&title).is_some(),
+                "Voce decimale '{d}' mancante nel menu"
+            );
+        }
+
+        // Stato iniziale: Norm 4
+        assert_eq!(item_norm.state(), NSControlStateValueOn);
+        assert_eq!(item_fix.state(), NSControlStateValueOff);
+        assert_eq!(item_sci.state(), NSControlStateValueOff);
+        assert_eq!(item_eng.state(), NSControlStateValueOff);
+
+        let item_dec4 = format_menu.itemWithTitle(ns_string!("4")).unwrap();
+        assert_eq!(item_dec4.state(), NSControlStateValueOn);
+        let item_dec2 = format_menu.itemWithTitle(ns_string!("2")).unwrap();
+        assert_eq!(item_dec2.state(), NSControlStateValueOff);
+
+        // Seleziona Fix
+        controller.select_format_fix();
+        assert_eq!(controller.display_style().format, DisplayFormat::Fix);
+        assert_eq!(item_norm.state(), NSControlStateValueOff);
+        assert_eq!(item_fix.state(), NSControlStateValueOn);
+        assert_eq!(item_sci.state(), NSControlStateValueOff);
+        assert_eq!(item_eng.state(), NSControlStateValueOff);
+
+        // Seleziona 2 decimali
+        controller.select_decimals(2);
+        assert_eq!(controller.display_style().decimals, 2);
+        assert_eq!(item_dec2.state(), NSControlStateValueOn);
+        assert_eq!(item_dec4.state(), NSControlStateValueOff);
+
+        // Seleziona Sci
+        controller.select_format_sci();
+        assert_eq!(controller.display_style().format, DisplayFormat::Sci);
+        assert_eq!(item_sci.state(), NSControlStateValueOn);
+        assert_eq!(item_fix.state(), NSControlStateValueOff);
+
+        // Seleziona Eng
+        controller.select_format_eng();
+        assert_eq!(controller.display_style().format, DisplayFormat::Eng);
+        assert_eq!(item_eng.state(), NSControlStateValueOn);
+        assert_eq!(item_sci.state(), NSControlStateValueOff);
+
+        // Ritorna a Norm (i decimali 2 rimangono salvati)
+        controller.select_format_norm();
+        assert_eq!(controller.display_style().format, DisplayFormat::Norm);
+        assert_eq!(controller.display_style().decimals, 2);
+        assert_eq!(item_norm.state(), NSControlStateValueOn);
+        assert_eq!(item_eng.state(), NSControlStateValueOff);
+        assert_eq!(item_dec2.state(), NSControlStateValueOn);
+    }
+
+    #[test]
+    fn test_format_indicator_visibility_and_label() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        // 1. Stato iniziale: Norm -> indicatore nascosto e stringa vuota
+        assert!(controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            ""
+        );
+        assert_eq!(
+            controller.stack_label().stringValue().to_string(),
+            "STACK: 0"
+        );
+
+        // 2. Fix 2 -> indicatore compare con FIX 2
+        controller.select_format_fix();
+        controller.select_decimals(2);
+        assert!(!controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            "FIX 2"
+        );
+        assert_eq!(
+            controller.stack_label().stringValue().to_string(),
+            "STACK: 0"
+        );
+
+        // 3. Sci 3 -> indicatore compare con SCI 3
+        controller.select_format_sci();
+        controller.select_decimals(3);
+        assert!(!controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            "SCI 3"
+        );
+
+        // 4. Eng 6 -> indicatore compare con ENG 6
+        controller.select_format_eng();
+        controller.select_decimals(6);
+        assert!(!controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            "ENG 6"
+        );
+
+        // 5. Ritorno a Norm -> indicatore si nasconde e non mostra nulla
+        controller.select_format_norm();
+        assert!(controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            ""
+        );
+    }
+
+    #[test]
+    fn test_display_style_persistence_and_unknown_fallback() {
+        with_prefs(|| {
+            // Default da suite vuota -> Norm 4
+            let initial = load_pref_display_style();
+            assert_eq!(
+                initial,
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4
+                }
+            );
+
+            // Salvataggio e lettura Fix 2
+            let fix2 = DisplayStyle {
+                format: DisplayFormat::Fix,
+                decimals: 2,
+            };
+            save_pref_display_style(fix2);
+            assert_eq!(load_pref_display_style(), fix2);
+
+            // Salvataggio e lettura Sci 5
+            let sci5 = DisplayStyle {
+                format: DisplayFormat::Sci,
+                decimals: 5,
+            };
+            save_pref_display_style(sci5);
+            assert_eq!(load_pref_display_style(), sci5);
+
+            // Salvataggio e lettura Eng 0
+            let eng0 = DisplayStyle {
+                format: DisplayFormat::Eng,
+                decimals: 0,
+            };
+            save_pref_display_style(eng0);
+            assert_eq!(load_pref_display_style(), eng0);
+
+            // Valori sconosciuti in preferenze -> ripiego su Norm 4
+            let defaults = prefs_store();
+            let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
+            let val_unknown = NSString::from_str("corrotto_boh");
+            let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
+            let val_bad_dec = NSString::from_str("999");
+            unsafe {
+                defaults.setObject_forKey(Some(&val_unknown), &key_fmt);
+                defaults.setObject_forKey(Some(&val_bad_dec), &key_dec);
+            }
+            assert_eq!(
+                load_pref_display_style(),
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4
+                }
+            );
+
+            // Parsing con fallback da stringa
+            assert_eq!(
+                display_style_from_str_lossy("unknown"),
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy(""),
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("fix 2"),
+                DisplayStyle {
+                    format: DisplayFormat::Fix,
+                    decimals: 2
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("sci 9"),
+                DisplayStyle {
+                    format: DisplayFormat::Sci,
+                    decimals: 9
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("eng 3"),
+                DisplayStyle {
+                    format: DisplayFormat::Eng,
+                    decimals: 3
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("fix 10"),
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4
+                }
+            );
+        });
     }
 }

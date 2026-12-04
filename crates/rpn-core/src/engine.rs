@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use crate::command::{Command, REGISTERS};
 use crate::error::RpnError;
 use crate::op::Op;
-use crate::value::{Num, Value};
+use crate::value::{DisplayFormat, DisplayStyle, Num, Value};
 
 /// Modalità d'angolo per le funzioni trigonometriche (gradi o radianti o gradi centesimali).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,6 +101,11 @@ pub enum Outcome {
     BaseChanged { base: Base, top: Option<Value> },
     /// Bit capovolto nella cima dello stack.
     BitToggled { bit: u8, top: Option<Value> },
+    /// Stile di visualizzazione modificato (norm, fix, sci, eng con decimali).
+    DisplayStyleChanged {
+        style: DisplayStyle,
+        top: Option<Value>,
+    },
 }
 
 impl Outcome {
@@ -115,7 +120,8 @@ impl Outcome {
             | Self::AngleModeChanged { top, .. }
             | Self::NumberModeChanged { top, .. }
             | Self::BaseChanged { top, .. }
-            | Self::BitToggled { top, .. } => *top,
+            | Self::BitToggled { top, .. }
+            | Self::DisplayStyleChanged { top, .. } => *top,
         }
     }
 }
@@ -136,6 +142,7 @@ pub struct Engine {
     angle_mode: AngleMode,
     number_mode: NumberMode,
     base: Base,
+    display_style: DisplayStyle,
     last_x: Value,
     lift_enabled: bool,
 }
@@ -156,6 +163,7 @@ impl Engine {
             angle_mode: AngleMode::Rad,
             number_mode: NumberMode::Real,
             base: Base::Dec,
+            display_style: DisplayStyle::default(),
             last_x: Value::Real(0.0),
             lift_enabled: true,
         }
@@ -237,6 +245,35 @@ impl Engine {
         if base != Base::Dec {
             self.set_number_mode(NumberMode::Integer);
         }
+    }
+
+    /// Stile di visualizzazione attivo (formato e numero di decimali).
+    #[must_use]
+    pub fn display_style(&self) -> DisplayStyle {
+        self.display_style
+    }
+
+    /// Imposta lo stile di visualizzazione (non entra nella storia dell'undo).
+    pub fn set_display_style(&mut self, style: DisplayStyle) {
+        self.display_style = style;
+    }
+
+    /// Imposta il formato di visualizzazione (Norm, Fix, Sci, Eng) preservando i decimali.
+    pub fn set_display_format(&mut self, format: DisplayFormat) {
+        self.display_style.format = format;
+    }
+
+    /// Imposta il numero di cifre decimali (0..=9).
+    pub fn set_decimals(&mut self, decimals: u8) {
+        if decimals <= 9 {
+            self.display_style.decimals = decimals;
+        }
+    }
+
+    /// Formatta un valore secondo la base e lo stile di visualizzazione correnti del motore.
+    #[must_use]
+    pub fn format_value(&self, value: &Value) -> String {
+        crate::value::format_value_styled(value, self.base, self.display_style)
     }
 
     /// Vista sullo stack, dal basso alla cima.
@@ -1156,6 +1193,47 @@ impl Engine {
                 self.set_base(base);
                 let top = self.top();
                 Outcome::BaseChanged { base, top }
+            }
+            Command::SetNorm => {
+                self.set_display_format(DisplayFormat::Norm);
+                let top = self.top();
+                Outcome::DisplayStyleChanged {
+                    style: self.display_style,
+                    top,
+                }
+            }
+            Command::SetFix(decimals) => {
+                self.set_display_style(DisplayStyle {
+                    format: DisplayFormat::Fix,
+                    decimals,
+                });
+                let top = self.top();
+                Outcome::DisplayStyleChanged {
+                    style: self.display_style,
+                    top,
+                }
+            }
+            Command::SetSci(decimals) => {
+                self.set_display_style(DisplayStyle {
+                    format: DisplayFormat::Sci,
+                    decimals,
+                });
+                let top = self.top();
+                Outcome::DisplayStyleChanged {
+                    style: self.display_style,
+                    top,
+                }
+            }
+            Command::SetEng(decimals) => {
+                self.set_display_style(DisplayStyle {
+                    format: DisplayFormat::Eng,
+                    decimals,
+                });
+                let top = self.top();
+                Outcome::DisplayStyleChanged {
+                    style: self.display_style,
+                    top,
+                }
             }
             Command::ToggleBit(bit) => {
                 if bit >= 64 {
@@ -5261,5 +5339,108 @@ mod tests {
         let mut e = Engine::new();
         e.eval_line("int 5 2 npr").expect("int 5 2 npr");
         assert_eq!(e.top(), Some(Value::Int(20)));
+    }
+
+    #[test]
+    fn test_display_style_engine_and_eval_line() {
+        let mut engine = Engine::new();
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4
+            }
+        );
+
+        engine.eval_line("1 3 /").expect("1 3 /");
+        assert_eq!(
+            engine.format_value(&engine.top().unwrap()),
+            "0.3333333333333333"
+        );
+
+        // fix 2
+        engine.eval_line("fix 2").expect("fix 2");
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Fix,
+                decimals: 2
+            }
+        );
+        assert_eq!(engine.format_value(&engine.top().unwrap()), "0.33");
+
+        // sci 3
+        engine.eval_line("sci 3").expect("sci 3");
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Sci,
+                decimals: 3
+            }
+        );
+        assert_eq!(engine.format_value(&engine.top().unwrap()), "3.333e-1");
+
+        // eng 4
+        engine.eval_line("eng 4").expect("eng 4");
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Eng,
+                decimals: 4
+            }
+        );
+        assert_eq!(engine.format_value(&engine.top().unwrap()), "333.3333e-3");
+
+        // norm (preserva i decimali impostati)
+        engine.eval_line("norm").expect("norm");
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4
+            }
+        );
+        assert_eq!(
+            engine.format_value(&engine.top().unwrap()),
+            "0.3333333333333333"
+        );
+    }
+
+    #[test]
+    fn test_display_style_not_in_undo() {
+        let mut engine = Engine::new();
+        engine.eval_line("10").expect("10");
+        engine.eval_line("20").expect("20");
+        assert_eq!(engine.stack().len(), 2);
+
+        // Cambio impostazione: fix 2
+        engine.eval_line("fix 2").expect("fix 2");
+        assert_eq!(engine.display_style().format, DisplayFormat::Fix);
+        assert_eq!(engine.display_style().decimals, 2);
+
+        // Undo annulla l'inserimento di 20, MA non altera display_style
+        assert!(engine.undo());
+        assert_eq!(engine.stack().len(), 1);
+        assert_eq!(engine.top(), Some(Value::Real(10.0)));
+        assert_eq!(engine.display_style().format, DisplayFormat::Fix);
+        assert_eq!(engine.display_style().decimals, 2);
+    }
+
+    #[test]
+    fn test_eval_line_bad_decimals_transactional() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 20 +").expect("10 20 +");
+        assert_eq!(engine.stack(), &[Value::Real(30.0)]);
+
+        let err = engine.eval_line("fix 10").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::BadDecimals {
+                token: "fix 10".to_string()
+            }
+        );
+        // Lo stato non è cambiato
+        assert_eq!(engine.stack(), &[Value::Real(30.0)]);
+        assert_eq!(engine.display_style().format, DisplayFormat::Norm);
     }
 }

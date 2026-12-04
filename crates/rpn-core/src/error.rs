@@ -36,6 +36,10 @@ pub enum RpnError {
     BadBit {
         token: String,
     },
+    /// Il numero di decimali specificato non è valido o fuori scala [0..=9]: `"fix 10"`, `"fix -1"`, `"fix"`.
+    BadDecimals {
+        token: String,
+    },
     /// L'operazione richiede operandi interi ed è stata invocata su un reale.
     NotInteger {
         op: Op,
@@ -85,6 +89,9 @@ impl std::fmt::Display for RpnError {
             }
             Self::BadBit { token } => {
                 write!(f, "bit fuori scala: '{token}'")
+            }
+            Self::BadDecimals { token } => {
+                write!(f, "decimali non validi: '{token}'")
             }
             Self::NotInteger { op } => {
                 write!(f, "operazione riservata agli interi: '{}'", op.symbol())
@@ -149,6 +156,11 @@ mod tests {
             token: "bit 64".to_string(),
         };
         assert_eq!(err8.to_string(), "bit fuori scala: 'bit 64'");
+
+        let err_dec = RpnError::BadDecimals {
+            token: "fix 10".to_string(),
+        };
+        assert_eq!(err_dec.to_string(), "decimali non validi: 'fix 10'");
 
         let err9 = RpnError::NotIntegerBit;
         assert_eq!(err9.to_string(), "operazione riservata agli interi: 'bit'");

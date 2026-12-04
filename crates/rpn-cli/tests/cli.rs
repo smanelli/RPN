@@ -823,3 +823,121 @@ fn test_cli_phase_8r_grad_and_register_arithmetic() {
     assert_eq!(stdout, "[10]\n[10, 5]\n[10, 5]\n[10, 5, 10]\n");
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn test_cli_phase_8s_display_formats() {
+    // 1. Norm: comportamento identico a prima (default)
+    let (c, out, err) = run_rpn(&["-e", "1 3 /"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "0.3333333333333333\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "12345.678"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "12345.678\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "0.000123"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "0.000123\n");
+    assert!(err.is_empty());
+
+    let (c, out, err) = run_rpn(&["-e", "1e20"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "100000000000000000000\n");
+    assert!(err.is_empty());
+
+    // 2. Fix 2
+    let (c, out, _) = run_rpn(&["-e", "1 3 / fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "0.33\n");
+
+    let (c, out, _) = run_rpn(&["-e", "12345.678 fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "12345.68\n");
+
+    let (c, out, _) = run_rpn(&["-e", "0.000123 fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "0.00\n");
+
+    let (c, out, _) = run_rpn(&["-e", "1e20 fix 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "100000000000000000000\n"); // ripiega su Norm perché >= 1e12
+
+    // 3. Sci 2
+    let (c, out, _) = run_rpn(&["-e", "1 3 / sci 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "3.33e-1\n");
+
+    let (c, out, _) = run_rpn(&["-e", "12345.678 sci 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.23e4\n");
+
+    let (c, out, _) = run_rpn(&["-e", "0.000123 sci 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.23e-4\n");
+
+    let (c, out, _) = run_rpn(&["-e", "1e20 sci 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "1.00e20\n");
+
+    // 4. Eng 2
+    let (c, out, _) = run_rpn(&["-e", "1 3 / eng 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "333.33e-3\n");
+
+    let (c, out, _) = run_rpn(&["-e", "12345.678 eng 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "12.35e3\n");
+
+    let (c, out, _) = run_rpn(&["-e", "0.000123 eng 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "123.00e-6\n");
+
+    let (c, out, _) = run_rpn(&["-e", "1e20 eng 2"]);
+    assert_eq!(c, Some(0));
+    assert_eq!(out, "100.00e18\n");
+
+    // 5. Errori d'uso: fuori scala o argomenti mancanti
+    let (c, out, err) = run_rpn(&["-e", "fix 10"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("decimali non validi: 'fix 10'"),
+        "Atteso 'decimali non validi: 'fix 10'', ottenuto: {err}"
+    );
+
+    let (c, out, err) = run_rpn(&["-e", "fix"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("decimali non validi: 'fix'"),
+        "Atteso 'decimali non validi: 'fix'', ottenuto: {err}"
+    );
+
+    let (c, out, err) = run_rpn(&["-e", "sci -1"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("decimali non validi: 'sci -1'"),
+        "Atteso 'decimali non validi: 'sci -1'', ottenuto: {err}"
+    );
+
+    let (c, out, err) = run_rpn(&["-e", "eng abc"]);
+    assert_eq!(c, Some(1));
+    assert!(out.is_empty());
+    assert!(
+        err.contains("decimali non validi: 'eng abc'"),
+        "Atteso 'decimali non validi: 'eng abc'', ottenuto: {err}"
+    );
+
+    // 6. REPL con cambio di formato e undo
+    let (code, stdout, stderr) =
+        run_rpn_with_stdin(&["--stack"], "1 3 /\nfix 2\nsci 3\neng 2\nnorm\nu\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        stdout,
+        "[0.3333333333333333]\n[0.33]\n[3.333e-1]\n[333.33e-3]\n[0.3333333333333333]\n[1, 3]\n"
+    );
+    assert!(stderr.is_empty());
+}

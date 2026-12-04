@@ -22,6 +22,10 @@ pub enum Command {
     SetGrad,       // GRAD — imposta la modalità d'angolo in gradi centesimali
     SetMode(NumberMode),
     SetBase(Base),
+    SetNorm,
+    SetFix(u8),
+    SetSci(u8),
+    SetEng(u8),
 }
 
 impl Command {
@@ -36,7 +40,11 @@ impl Command {
             | Self::SetRad
             | Self::SetGrad
             | Self::SetMode(_)
-            | Self::SetBase(_) => 0,
+            | Self::SetBase(_)
+            | Self::SetNorm
+            | Self::SetFix(_)
+            | Self::SetSci(_)
+            | Self::SetEng(_) => 0,
         }
     }
 }
@@ -64,6 +72,10 @@ impl std::fmt::Display for Command {
             Self::SetBase(Base::Oct) => write!(f, "oct"),
             Self::SetBase(Base::Dec) => write!(f, "dec"),
             Self::SetBase(Base::Hex) => write!(f, "hex"),
+            Self::SetNorm => write!(f, "norm"),
+            Self::SetFix(n) => write!(f, "fix {n}"),
+            Self::SetSci(n) => write!(f, "sci {n}"),
+            Self::SetEng(n) => write!(f, "eng {n}"),
         }
     }
 }
@@ -176,6 +188,46 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
         return Ok(Some((Command::SetBase(Base::Hex), 1)));
     }
 
+    if head.eq_ignore_ascii_case("norm") {
+        return Ok(Some((Command::SetNorm, 1)));
+    }
+
+    if head.eq_ignore_ascii_case("fix") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadDecimals {
+                token: head.to_string(),
+            });
+        }
+        let dec = parse_decimals(tokens[1]).ok_or_else(|| RpnError::BadDecimals {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::SetFix(dec), 2)));
+    }
+
+    if head.eq_ignore_ascii_case("sci") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadDecimals {
+                token: head.to_string(),
+            });
+        }
+        let dec = parse_decimals(tokens[1]).ok_or_else(|| RpnError::BadDecimals {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::SetSci(dec), 2)));
+    }
+
+    if head.eq_ignore_ascii_case("eng") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadDecimals {
+                token: head.to_string(),
+            });
+        }
+        let dec = parse_decimals(tokens[1]).ok_or_else(|| RpnError::BadDecimals {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::SetEng(dec), 2)));
+    }
+
     if let Some(op) = Op::from_token(head) {
         return Ok(Some((Command::Op(op), 1)));
     }
@@ -202,6 +254,11 @@ fn parse_register(arg: &str) -> Option<usize> {
 fn parse_bit(arg: &str) -> Option<u8> {
     let val = arg.parse::<u8>().ok()?;
     if val < 64 { Some(val) } else { None }
+}
+
+fn parse_decimals(arg: &str) -> Option<u8> {
+    let val = arg.parse::<u8>().ok()?;
+    if val <= 9 { Some(val) } else { None }
 }
 
 #[cfg(test)]
@@ -520,5 +577,66 @@ mod tests {
         assert_eq!(Command::SetBase(Base::Oct).to_string(), "oct");
         assert_eq!(Command::SetBase(Base::Dec).to_string(), "dec");
         assert_eq!(Command::SetBase(Base::Hex).to_string(), "hex");
+        assert_eq!(Command::SetNorm.arity(), 0);
+        assert_eq!(Command::SetFix(2).arity(), 0);
+        assert_eq!(Command::SetSci(3).arity(), 0);
+        assert_eq!(Command::SetEng(6).arity(), 0);
+        assert_eq!(Command::SetNorm.to_string(), "norm");
+        assert_eq!(Command::SetFix(2).to_string(), "fix 2");
+        assert_eq!(Command::SetSci(3).to_string(), "sci 3");
+        assert_eq!(Command::SetEng(6).to_string(), "eng 6");
+    }
+
+    #[test]
+    fn test_parse_display_format_commands() {
+        assert_eq!(parse(&["norm"]), Ok(Some((Command::SetNorm, 1))));
+        assert_eq!(parse(&["NORM"]), Ok(Some((Command::SetNorm, 1))));
+
+        assert_eq!(parse(&["fix", "2"]), Ok(Some((Command::SetFix(2), 2))));
+        assert_eq!(parse(&["FIX", "0"]), Ok(Some((Command::SetFix(0), 2))));
+        assert_eq!(parse(&["fix", "9"]), Ok(Some((Command::SetFix(9), 2))));
+
+        assert_eq!(parse(&["sci", "3"]), Ok(Some((Command::SetSci(3), 2))));
+        assert_eq!(parse(&["eng", "6"]), Ok(Some((Command::SetEng(6), 2))));
+
+        // Errori: senza argomento
+        assert_eq!(
+            parse(&["fix"]),
+            Err(RpnError::BadDecimals {
+                token: "fix".to_string()
+            })
+        );
+        assert_eq!(
+            parse(&["sci"]),
+            Err(RpnError::BadDecimals {
+                token: "sci".to_string()
+            })
+        );
+        assert_eq!(
+            parse(&["eng"]),
+            Err(RpnError::BadDecimals {
+                token: "eng".to_string()
+            })
+        );
+
+        // Errori: fuori scala o non numerici
+        assert_eq!(
+            parse(&["fix", "10"]),
+            Err(RpnError::BadDecimals {
+                token: "fix 10".to_string()
+            })
+        );
+        assert_eq!(
+            parse(&["sci", "-1"]),
+            Err(RpnError::BadDecimals {
+                token: "sci -1".to_string()
+            })
+        );
+        assert_eq!(
+            parse(&["eng", "abc"]),
+            Err(RpnError::BadDecimals {
+                token: "eng abc".to_string()
+            })
+        );
     }
 }
