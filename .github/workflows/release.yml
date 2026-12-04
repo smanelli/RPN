@@ -85,3 +85,60 @@ jobs:
           name: rpn-${{ matrix.os }}
           path: target/release/rpn
           if-no-files-found: error
+
+  # La pubblicazione è un job a sé perché la matrice costruisce su due sistemi: la release
+  # si crea quando ENTRAMBI hanno finito, con tutti e quattro i pacchetti.
+  #
+  # Perché esiste: fino alla 0.4.0 i pacchetti restavano artifact della run, scaricabili
+  # solo dalla pagina delle Actions. Per un repo pubblico è mezza opera: chi arriva sulla
+  # pagina delle release non trovava niente. Successo per v0.1.0, v0.2.0, v0.3.0 e v0.4.0 —
+  # la 0.4.0 è stata pubblicata a mano con `gh release create` prima di scrivere questo job.
+  publish:
+    name: pubblica la release
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: La versione del tag deve essere quella del workspace
+        # Lo stesso errore per cui la v0.2.0 aveva l'app a 0.1.0: si tagga senza alzare la
+        # versione. Qui si ferma la pubblicazione, non si scopre dopo aver scaricato.
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          echo "tag=$tag workspace=$ver"
+          test "$tag" = "$ver"
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacchetti
+      - name: Rinomina gli eseguibili della CLI
+        # Entrambi si chiamano `rpn`: con lo stesso nome la release non li distinguerebbe.
+        run: |
+          set -euo pipefail
+          cp pacchetti/rpn-macos-latest/rpn pacchetti/rpn-cli-macos-arm64
+          cp pacchetti/rpn-ubuntu-latest/rpn pacchetti/rpn-cli-linux-x86_64
+      - name: Pubblica la release con i pacchetti
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(
+            pacchetti/RPN-app-macos/RPN.app.zip
+            pacchetti/RPN-app-linux-gtk/RPN-linux-x86_64.tar.gz
+            pacchetti/rpn-cli-macos-arm64
+            pacchetti/rpn-cli-linux-x86_64
+          )
+          ls -l "${files[@]}"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Release già esistente (es. rilancio): si sostituiscono i pacchetti.
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "RPN $GITHUB_REF_NAME" \
+              --generate-notes \
+              "${files[@]}"
+          fi
