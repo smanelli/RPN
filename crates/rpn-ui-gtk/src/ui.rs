@@ -556,6 +556,7 @@ impl AppController {
             let next = match current {
                 AngleMode::Rad => AngleMode::Deg,
                 AngleMode::Deg => AngleMode::Rad,
+                _ => AngleMode::Deg,
             };
             engine.set_angle_mode(next);
         }

@@ -85,6 +85,13 @@ mod macos {
         measure_text_width("Prog", TOGGLE_BUTTON_FONT_SIZE)
     }
 
+    /// Larghezza misurata del testo «Grad» con font 11 pt.
+    #[cfg(test)]
+    #[must_use]
+    pub fn measured_grad_width() -> f64 {
+        measure_text_width("Grad", TOGGLE_BUTTON_FONT_SIZE)
+    }
+
     /// Larghezza del pulsante commutatore vista calcolata dinamicamente sulla larghezza di «Prog» più margine.
     #[must_use]
     pub fn toggle_button_width() -> f64 {
@@ -428,6 +435,7 @@ mod macos {
         match mode {
             AngleMode::Deg => "deg",
             AngleMode::Rad => "rad",
+            AngleMode::Grad => "grad",
         }
     }
 
@@ -435,6 +443,7 @@ mod macos {
     pub fn angle_mode_from_str_lossy(s: &str) -> AngleMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "rad" | "radianti" => AngleMode::Rad,
+            "grad" | "gradi centesimali" | "grd" => AngleMode::Grad,
             _ => AngleMode::Deg,
         }
     }
@@ -602,11 +611,12 @@ mod macos {
         }
     }
 
-    /// Stato di attesa per i comandi con argomento (STO e RCL) in due tempi.
+    /// Stato di attesa per i comandi con argomento (STO, STO+op e RCL).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum PendingState {
         None,
         Store,
+        StoreOp(Op),
         Recall,
     }
 
@@ -616,6 +626,7 @@ mod macos {
         Execute(Command),
         CancelAndClear,
         CancelAndIgnore,
+        Continue,
     }
 
     impl PendingState {
@@ -629,6 +640,21 @@ mod macos {
                         let reg = (action.as_bytes()[0] - b'0') as usize;
                         Some((
                             PendingOutcome::Execute(Command::Store(reg)),
+                            PendingState::None,
+                        ))
+                    }
+                    "+" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Add))),
+                    "-" | "−" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Sub))),
+                    "*" | "×" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Mul))),
+                    "/" | "÷" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Div))),
+                    "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                    _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
+                },
+                PendingState::StoreOp(op) => match action {
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                        let reg = (action.as_bytes()[0] - b'0') as usize;
+                        Some((
+                            PendingOutcome::Execute(Command::StoreOp { op, register: reg }),
                             PendingState::None,
                         ))
                     }
@@ -1034,13 +1060,13 @@ mod macos {
         }
     }
 
-    /// Specifica del tasto commutatore gradi/radianti (nel display a sinistra, y = 568).
+    /// Specifica del tasto commutatore gradi/radianti/gradi centesimali (nel display a sinistra, y = 568).
     #[must_use]
-    pub fn angle_button_spec(deg: bool) -> ButtonSpec {
-        let (title, tooltip) = if deg {
-            ("Deg", "unità degli angoli: gradi — ⌥A")
-        } else {
-            ("Rad", "unità degli angoli: radianti — ⌥A")
+    pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
+        let (title, tooltip) = match mode {
+            AngleMode::Deg => ("Deg", "passa a radianti — ⌥A"),
+            AngleMode::Rad => ("Rad", "passa a gradi centesimali — ⌥A"),
+            AngleMode::Grad => ("Grad", "passa a gradi — ⌥A"),
         };
         ButtonSpec {
             title,
@@ -1328,7 +1354,7 @@ mod macos {
             ("drop", "elimina la cima — ⇧D", "⇧D"),
             (
                 "STO",
-                "memorizza X in un registro: premi e poi la cifra — ⌥M",
+                "memorizza X in un registro (premi cifra, oppure operazione +, −, ×, ÷ e cifra) — ⌥M",
                 "⌥M",
             ),
             (
@@ -1987,6 +2013,32 @@ mod macos {
                 };
                 (x, y, z, t)
             }
+            PendingState::StoreOp(op) => {
+                let sym = match op {
+                    Op::Add => "+",
+                    Op::Sub => "-",
+                    Op::Mul => "*",
+                    Op::Div => "/",
+                    _ => "+",
+                };
+                let x = format!("STO{sym} _");
+                let y = if len >= 1 {
+                    format_value(&stack[len - 1], base)
+                } else {
+                    String::new()
+                };
+                let z = if len >= 2 {
+                    format_value(&stack[len - 2], base)
+                } else {
+                    String::new()
+                };
+                let t = if len >= 3 {
+                    format_value(&stack[len - 3], base)
+                } else {
+                    String::new()
+                };
+                (x, y, z, t)
+            }
             PendingState::Recall => {
                 let x = "RCL _".to_string();
                 let y = if len >= 1 {
@@ -2623,14 +2675,15 @@ mod macos {
             self.update_digit2_title(new_state);
         }
 
-        /// Commuta tra gradi (Deg) e radianti (Rad) nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
+        /// Commuta ciclicamente tra Deg, Rad e Grad nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
         fn toggle_angle_mode(&self) {
             let next_mode = {
                 let mut engine = self.ivars().engine.borrow_mut();
                 let current = engine.angle_mode();
                 let next = match current {
-                    AngleMode::Rad => AngleMode::Deg,
                     AngleMode::Deg => AngleMode::Rad,
+                    AngleMode::Rad => AngleMode::Grad,
+                    AngleMode::Grad => AngleMode::Deg,
                 };
                 engine.set_angle_mode(next);
                 next
@@ -2639,10 +2692,9 @@ mod macos {
             self.update_angle_button_display(next_mode);
         }
 
-        /// Aggiorna titolo e tooltip del tasto del commutatore gradi/radianti.
+        /// Aggiorna titolo e tooltip del tasto del commutatore gradi/radianti/gradi centesimali.
         fn update_angle_button_display(&self, mode: AngleMode) {
-            let is_deg = mode == AngleMode::Deg;
-            let spec = angle_button_spec(is_deg);
+            let spec = angle_button_spec(mode);
             if let Some(ref btn) = *self.ivars().angle_button.borrow() {
                 btn.setTitle(&NSString::from_str(spec.title));
                 btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
@@ -2754,6 +2806,9 @@ mod macos {
                     PendingOutcome::CancelAndIgnore => {
                         // Qualsiasi altro tasto durante l'attesa annulla l'attesa e viene ignorato.
                     }
+                    PendingOutcome::Continue => {
+                        // Transizione a uno stato di attesa intermedio (es. STO -> STO+).
+                    }
                 }
                 self.update_display_with(&engine, &buffer, *pending);
                 return;
@@ -2830,7 +2885,7 @@ mod macos {
                 "2º" => {
                     self.toggle_second_function();
                 }
-                "deg_rad_toggle" | "Deg" | "Rad" => {
+                "deg_rad_toggle" | "Deg" | "Rad" | "Grad" => {
                     self.toggle_angle_mode();
                 }
                 _ => {
@@ -3496,9 +3551,8 @@ mod macos {
             separators.push(sep);
         }
 
-        // Commutatore gradi/radianti (nel display, angolo in basso a sinistra)
-        let is_deg = saved_angle == AngleMode::Deg;
-        let angle_spec = angle_button_spec(is_deg);
+        // Commutatore gradi/radianti/gradi centesimali (nel display, angolo in basso a sinistra)
+        let angle_spec = angle_button_spec(saved_angle);
         let angle_btn_title = NSString::from_str(angle_spec.title);
         let angle_button = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -4334,27 +4388,51 @@ mod tests {
 
     #[test]
     fn test_angle_button_exists_and_tooltip() {
-        let deg_spec = angle_button_spec(true);
+        let deg_spec = angle_button_spec(AngleMode::Deg);
         assert_eq!(deg_spec.title, "Deg");
-        assert!(deg_spec.tooltip.contains("unità degli angoli: gradi — ⌥A"));
+        assert!(deg_spec.tooltip.contains("passa a radianti — ⌥A"));
         assert_eq!(deg_spec.shortcut, "⌥A");
         assert_eq!(deg_spec.x, 20.0);
         assert_eq!(deg_spec.y, 568.0);
         assert_eq!(deg_spec.width, 44.0);
         assert_eq!(deg_spec.height, 24.0);
 
-        let rad_spec = angle_button_spec(false);
+        let rad_spec = angle_button_spec(AngleMode::Rad);
         assert_eq!(rad_spec.title, "Rad");
-        assert!(
-            rad_spec
-                .tooltip
-                .contains("unità degli angoli: radianti — ⌥A")
-        );
+        assert!(rad_spec.tooltip.contains("passa a gradi centesimali — ⌥A"));
         assert_eq!(rad_spec.shortcut, "⌥A");
         assert_eq!(rad_spec.x, 20.0);
         assert_eq!(rad_spec.y, 568.0);
         assert_eq!(rad_spec.width, 44.0);
         assert_eq!(rad_spec.height, 24.0);
+
+        let grad_spec = angle_button_spec(AngleMode::Grad);
+        assert_eq!(grad_spec.title, "Grad");
+        assert!(grad_spec.tooltip.contains("passa a gradi — ⌥A"));
+        assert_eq!(grad_spec.shortcut, "⌥A");
+        assert_eq!(grad_spec.x, 20.0);
+        assert_eq!(grad_spec.y, 568.0);
+        assert_eq!(grad_spec.width, 44.0);
+        assert_eq!(grad_spec.height, 24.0);
+    }
+
+    #[test]
+    fn test_angle_button_fits_grad_text_width() {
+        let deg_w = measure_text_width("Deg", TOGGLE_BUTTON_FONT_SIZE);
+        let rad_w = measure_text_width("Rad", TOGGLE_BUTTON_FONT_SIZE);
+        let grad_w = measured_grad_width();
+        println!(
+            "Larghezze testo tasto angolo (11pt): Deg={deg_w:.2}, Rad={rad_w:.2}, Grad={grad_w:.2}"
+        );
+        assert!(
+            grad_w < ANGLE_BUTTON_WIDTH,
+            "Grad ({grad_w}) deve essere minore della larghezza del pulsante ({ANGLE_BUTTON_WIDTH})"
+        );
+        let margin = ANGLE_BUTTON_WIDTH - grad_w;
+        assert!(
+            margin >= 10.0,
+            "Margine bezel per Grad deve essere almeno 10pt (trovato {margin:.2}pt)"
+        );
     }
 
     #[test]
@@ -4741,7 +4819,7 @@ mod tests {
 
     #[test]
     fn test_pending_state_machine() {
-        // STO -> cifra -> Command::Store(n)
+        // 1. STO -> cifra -> Command::Store(n)
         for digit in 0..=9 {
             let key = digit.to_string();
             let (outcome, next) = PendingState::Store.handle_key(&key).expect("gestito");
@@ -4749,7 +4827,49 @@ mod tests {
             assert_eq!(outcome, PendingOutcome::Execute(Command::Store(digit)));
         }
 
-        // RCL -> cifra -> Command::Recall(n)
+        // 2. STO -> operazione (+, -, *, /) -> cifra -> Command::StoreOp { op, register }
+        let store_ops = [
+            ("+", Op::Add),
+            ("-", Op::Sub),
+            ("−", Op::Sub),
+            ("*", Op::Mul),
+            ("×", Op::Mul),
+            ("/", Op::Div),
+            ("÷", Op::Div),
+        ];
+        for (sym, op) in store_ops {
+            let (outcome, next) = PendingState::Store.handle_key(sym).expect("gestito");
+            assert_eq!(outcome, PendingOutcome::Continue);
+            assert_eq!(next, PendingState::StoreOp(op));
+
+            // Dallo stato StoreOp: cifra -> Command::StoreOp
+            for digit in 0..=9 {
+                let key = digit.to_string();
+                let (digit_outcome, digit_next) = next.handle_key(&key).expect("gestito");
+                assert_eq!(digit_next, PendingState::None);
+                assert_eq!(
+                    digit_outcome,
+                    PendingOutcome::Execute(Command::StoreOp {
+                        op,
+                        register: digit,
+                    })
+                );
+            }
+
+            // Dallo stato StoreOp: Esc ("C") -> annullata con azzeramento
+            let (c_outcome, c_next) = next.handle_key("C").expect("gestito");
+            assert_eq!(c_next, PendingState::None);
+            assert_eq!(c_outcome, PendingOutcome::CancelAndClear);
+
+            // Dallo stato StoreOp: altro tasto -> annullata e tasto ignorato
+            for other in &["enter", "x↔y", "dup", "drop", "+", "q", "invalid"] {
+                let (oth_outcome, oth_next) = next.handle_key(other).expect("gestito");
+                assert_eq!(oth_next, PendingState::None);
+                assert_eq!(oth_outcome, PendingOutcome::CancelAndIgnore);
+            }
+        }
+
+        // 3. RCL -> cifra -> Command::Recall(n)
         for digit in 0..=9 {
             let key = digit.to_string();
             let (outcome, next) = PendingState::Recall.handle_key(&key).expect("gestito");
@@ -4757,7 +4877,7 @@ mod tests {
             assert_eq!(outcome, PendingOutcome::Execute(Command::Recall(digit)));
         }
 
-        // STO -> Esc ("C") -> annullata con azzeramento
+        // 4. STO -> Esc ("C") -> annullata con azzeramento
         let (outcome, next) = PendingState::Store.handle_key("C").expect("gestito");
         assert_eq!(next, PendingState::None);
         assert_eq!(outcome, PendingOutcome::CancelAndClear);
@@ -4767,10 +4887,8 @@ mod tests {
         assert_eq!(next, PendingState::None);
         assert_eq!(outcome, PendingOutcome::CancelAndClear);
 
-        // STO -> altro tasto -> annullata e tasto ignorato
-        for other in &[
-            "+", "−", "×", "÷", "enter", "x↔y", "dup", "drop", "invalid", "q",
-        ] {
+        // 5. STO -> altro tasto non operazione -> annullata e tasto ignorato
+        for other in &["enter", "x↔y", "dup", "drop", "invalid", "q", "10"] {
             let (outcome, next) = PendingState::Store.handle_key(other).expect("gestito");
             assert_eq!(next, PendingState::None);
             assert_eq!(outcome, PendingOutcome::CancelAndIgnore);
@@ -5306,11 +5424,17 @@ mod tests {
     #[test]
     fn test_angle_mode_and_base_string_roundtrip_and_fallback() {
         // AngleMode roundtrip
-        for mode in [AngleMode::Deg, AngleMode::Rad] {
+        for mode in [AngleMode::Deg, AngleMode::Rad, AngleMode::Grad] {
             let s = angle_mode_as_str(mode);
             let parsed = angle_mode_from_str_lossy(s);
             assert_eq!(parsed, mode);
         }
+        assert_eq!(angle_mode_from_str_lossy("grad"), AngleMode::Grad);
+        assert_eq!(angle_mode_from_str_lossy("grd"), AngleMode::Grad);
+        assert_eq!(
+            angle_mode_from_str_lossy("gradi centesimali"),
+            AngleMode::Grad
+        );
         assert_eq!(angle_mode_from_str_lossy("unknown"), AngleMode::Deg);
         assert_eq!(angle_mode_from_str_lossy(""), AngleMode::Deg);
         assert_eq!(angle_mode_from_str_lossy("   "), AngleMode::Deg);
@@ -5452,7 +5576,7 @@ mod tests {
             }
 
             // Salva e rilegge AngleMode
-            for angle in [AngleMode::Deg, AngleMode::Rad] {
+            for angle in [AngleMode::Deg, AngleMode::Rad, AngleMode::Grad] {
                 save_pref_angle_mode(angle);
                 let loaded = load_pref_angle_mode();
                 assert_eq!(
@@ -5795,6 +5919,26 @@ mod tests {
         assert_eq!(y, "30");
         assert_eq!(z, "20");
         assert_eq!(t, "10");
+    }
+
+    #[test]
+    fn test_compute_display_rows_store_op() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 20 30").expect("setup");
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::StoreOp(Op::Add));
+        assert_eq!(x, "STO+ _");
+        assert_eq!(y, "30");
+        assert_eq!(z, "20");
+        assert_eq!(t, "10");
+
+        let (x, _, _, _) = compute_display_rows(&engine, "", PendingState::StoreOp(Op::Sub));
+        assert_eq!(x, "STO- _");
+
+        let (x, _, _, _) = compute_display_rows(&engine, "", PendingState::StoreOp(Op::Mul));
+        assert_eq!(x, "STO* _");
+
+        let (x, _, _, _) = compute_display_rows(&engine, "", PendingState::StoreOp(Op::Div));
+        assert_eq!(x, "STO/ _");
     }
 
     #[test]

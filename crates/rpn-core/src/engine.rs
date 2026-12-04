@@ -9,12 +9,13 @@ use crate::error::RpnError;
 use crate::op::Op;
 use crate::value::{Num, Value};
 
-/// Modalità d'angolo per le funzioni trigonometriche (gradi o radianti).
+/// Modalità d'angolo per le funzioni trigonometriche (gradi o radianti o gradi centesimali).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AngleMode {
     #[default]
     Rad,
     Deg,
+    Grad,
 }
 
 impl std::fmt::Display for AngleMode {
@@ -22,6 +23,7 @@ impl std::fmt::Display for AngleMode {
         match self {
             Self::Rad => write!(f, "rad"),
             Self::Deg => write!(f, "deg"),
+            Self::Grad => write!(f, "grad"),
         }
     }
 }
@@ -587,6 +589,8 @@ impl Engine {
                         let mut v = self.stack[last].as_f64();
                         if self.angle_mode == AngleMode::Deg {
                             v = v.to_radians();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            v *= std::f64::consts::PI / 200.0;
                         }
                         let res = Value::Real(v.sin());
                         self.stack[last] = res;
@@ -598,6 +602,8 @@ impl Engine {
                         let mut v = self.stack[last].as_f64();
                         if self.angle_mode == AngleMode::Deg {
                             v = v.to_radians();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            v *= std::f64::consts::PI / 200.0;
                         }
                         let res = Value::Real(v.cos());
                         self.stack[last] = res;
@@ -609,6 +615,8 @@ impl Engine {
                         let mut v = self.stack[last].as_f64();
                         if self.angle_mode == AngleMode::Deg {
                             v = v.to_radians();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            v *= std::f64::consts::PI / 200.0;
                         }
                         let res = Value::Real(v.tan());
                         self.stack[last] = res;
@@ -687,6 +695,8 @@ impl Engine {
                         let mut res = v.asin();
                         if self.angle_mode == AngleMode::Deg {
                             res = res.to_degrees();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            res *= 200.0 / std::f64::consts::PI;
                         }
                         let val = Value::Real(res);
                         self.stack[last] = val;
@@ -699,6 +709,8 @@ impl Engine {
                         let mut res = v.acos();
                         if self.angle_mode == AngleMode::Deg {
                             res = res.to_degrees();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            res *= 200.0 / std::f64::consts::PI;
                         }
                         let val = Value::Real(res);
                         self.stack[last] = val;
@@ -711,6 +723,8 @@ impl Engine {
                         let mut res = v.atan();
                         if self.angle_mode == AngleMode::Deg {
                             res = res.to_degrees();
+                        } else if self.angle_mode == AngleMode::Grad {
+                            res *= 200.0 / std::f64::consts::PI;
                         }
                         let val = Value::Real(res);
                         self.stack[last] = val;
@@ -1021,6 +1035,78 @@ impl Engine {
                     top: Some(val),
                 }
             }
+            Command::StoreOp { op, register } => {
+                if register >= REGISTERS {
+                    return Err(RpnError::BadRegister {
+                        token: format!(
+                            "sto{} {register}",
+                            match op {
+                                Op::Add => "+",
+                                Op::Sub => "-",
+                                Op::Mul => "*",
+                                Op::Div => "/",
+                                _ => op.symbol(),
+                            }
+                        ),
+                    });
+                }
+                let needed = 1;
+                let found = self.stack.len();
+                if found < needed {
+                    return Err(RpnError::CommandStackUnderflow {
+                        command,
+                        needed,
+                        found,
+                    });
+                }
+                let x = *self.stack.last().expect("stack has at least 1 element");
+                let reg_val = self.registers[register];
+                let res = match (reg_val, x) {
+                    (Value::Int(a), Value::Int(b)) => match op {
+                        Op::Add => Value::Int(a.wrapping_add(b)),
+                        Op::Sub => Value::Int(a.wrapping_sub(b)),
+                        Op::Mul => Value::Int(a.wrapping_mul(b)),
+                        Op::Div => {
+                            if b == 0 {
+                                return Err(RpnError::DivisionByZero);
+                            }
+                            Value::Int(a.wrapping_div(b))
+                        }
+                        _ => {
+                            return Err(RpnError::BadRegister {
+                                token: format!("sto{} {register}", op.symbol()),
+                            });
+                        }
+                    },
+                    _ => {
+                        let a = reg_val.as_f64();
+                        let b = x.as_f64();
+                        match op {
+                            Op::Add => Value::Real(a + b),
+                            Op::Sub => Value::Real(a - b),
+                            Op::Mul => Value::Real(a * b),
+                            Op::Div => {
+                                if b == 0.0 {
+                                    return Err(RpnError::DivisionByZero);
+                                }
+                                Value::Real(a / b)
+                            }
+                            _ => {
+                                return Err(RpnError::BadRegister {
+                                    token: format!("sto{} {register}", op.symbol()),
+                                });
+                            }
+                        }
+                    }
+                };
+                let prev_snapshot = self.snapshot();
+                self.registers[register] = res;
+                self.push_history(prev_snapshot);
+                Outcome::Stored {
+                    register,
+                    top: Some(x),
+                }
+            }
             Command::Recall(register) => {
                 if register >= REGISTERS {
                     return Err(RpnError::BadRegister {
@@ -1050,6 +1136,14 @@ impl Engine {
                 let top = self.top();
                 Outcome::AngleModeChanged {
                     mode: AngleMode::Rad,
+                    top,
+                }
+            }
+            Command::SetGrad => {
+                self.set_angle_mode(AngleMode::Grad);
+                let top = self.top();
+                Outcome::AngleModeChanged {
+                    mode: AngleMode::Grad,
                     top,
                 }
             }
@@ -3181,6 +3275,206 @@ mod tests {
     }
 
     #[test]
+    fn test_store_op_does_not_consume_x() {
+        let mut engine = Engine::new();
+        // Registro 1 inizializzato a 20.0, stack con [5.0, 10.0]
+        engine.eval_line("20 sto 1 drop 5 10").expect("setup");
+        assert_eq!(engine.stack(), &[r(5.0), r(10.0)]);
+        assert_eq!(engine.register(1), Some(r(20.0)));
+
+        // sto+ 1: register 1 = 20 + 10 = 30. X (10.0) NON si consuma!
+        engine.eval_line("sto+ 1").expect("sto+ 1");
+        assert_eq!(
+            engine.stack(),
+            &[r(5.0), r(10.0)],
+            "X non deve essere consumato da sto+"
+        );
+        assert_eq!(engine.top(), Some(r(10.0)));
+        assert_eq!(engine.register(1), Some(r(30.0)));
+    }
+
+    #[test]
+    fn test_store_op_does_not_touch_lastx() {
+        let mut engine = Engine::new();
+        // Operazione numerica: 2 3 + imposta LAST X a 3.0
+        engine.eval_line("2 3 +").expect("2 3 +");
+        assert_eq!(engine.stack(), &[r(5.0)]);
+        assert_eq!(engine.last_x(), r(3.0));
+
+        // Registro 2 ha 100.0, eseguiamo sto+ 2
+        engine.eval_line("100 sto 2 drop").expect("setup reg 2");
+        assert_eq!(engine.stack(), &[r(5.0)]);
+        assert_eq!(engine.last_x(), r(3.0));
+
+        engine.eval_line("sto+ 2").expect("sto+ 2");
+        assert_eq!(engine.register(2), Some(r(105.0)));
+        assert_eq!(
+            engine.last_x(),
+            r(3.0),
+            "LAST X non deve essere toccato da sto+"
+        );
+
+        // Verifica che richiamando lastx otteniamo ancora 3.0
+        engine.eval_line("lastx").expect("lastx");
+        assert_eq!(engine.stack(), &[r(5.0), r(3.0)]);
+    }
+
+    #[test]
+    fn test_store_op_enables_lift() {
+        let mut engine = Engine::new();
+        // 5 enter disabilita il sollevamento (regola 8l)
+        engine.eval_line("5 enter").expect("5 enter");
+        assert_eq!(engine.stack(), &[r(5.0), r(5.0)]);
+        assert!(
+            !engine.lift_enabled(),
+            "Dopo enter il sollevamento deve essere disabilitato"
+        );
+
+        // sto+ abilita il sollevamento come ogni comando (tranne enter e clx)
+        engine.eval_line("sto+ 0").expect("sto+ 0");
+        assert!(
+            engine.lift_enabled(),
+            "Dopo sto+ il sollevamento deve essere abilitato (regola 8l)"
+        );
+
+        // Digitando un numero successivo (es. 7), deve impilare e NON sovrascrivere
+        engine.eval_line("7").expect("7");
+        assert_eq!(
+            engine.stack(),
+            &[r(5.0), r(5.0), r(7.0)],
+            "Il sollevamento abilitato deve impilare 7"
+        );
+    }
+
+    #[test]
+    fn test_store_op_all_operations() {
+        let mut engine = Engine::new();
+
+        // 1. sto+ (reg = reg + X)
+        engine.eval_line("10 sto 1 5 sto+ 1").expect("sto+");
+        assert_eq!(engine.register(1), Some(r(15.0)));
+
+        // 2. sto- (reg = reg - X)
+        engine.eval_line("3 sto- 1").expect("sto-");
+        assert_eq!(engine.register(1), Some(r(12.0))); // 15 - 3 = 12
+
+        // 3. sto* (reg = reg * X)
+        engine.eval_line("2 sto* 1").expect("sto*");
+        assert_eq!(engine.register(1), Some(r(24.0))); // 12 * 2 = 24
+
+        // 4. sto/ (reg = reg / X)
+        engine.eval_line("4 sto/ 1").expect("sto/");
+        assert_eq!(engine.register(1), Some(r(6.0))); // 24 / 4 = 6
+    }
+
+    #[test]
+    fn test_store_op_integer_mode_wrapping_and_truncation() {
+        let mut engine = Engine::new();
+        engine.eval_line("int").expect("int");
+
+        // Avvolgimento con sto+
+        engine
+            .eval_line("9223372036854775807 sto 0")
+            .expect("i64::MAX in reg 0");
+        engine.eval_line("1 sto+ 0").expect("wrapping add");
+        assert_eq!(
+            engine.register(0),
+            Some(Value::Int(i64::MIN)),
+            "i64::MAX + 1 deve avvolgersi a i64::MIN"
+        );
+
+        // Avvolgimento con sto-
+        engine.eval_line("1 sto- 0").expect("wrapping sub");
+        assert_eq!(
+            engine.register(0),
+            Some(Value::Int(i64::MAX)),
+            "i64::MIN - 1 deve avvolgersi a i64::MAX"
+        );
+
+        // Divisione troncata verso zero (reg = reg / X)
+        engine.eval_line("7 sto 1 2 sto/ 1").expect("7 / 2");
+        assert_eq!(
+            engine.register(1),
+            Some(Value::Int(3)),
+            "7 / 2 deve troncare a 3 in modo intero"
+        );
+
+        engine.eval_line("-7 sto 2 2 sto/ 2").expect("-7 / 2");
+        assert_eq!(
+            engine.register(2),
+            Some(Value::Int(-3)),
+            "-7 / 2 deve troncare a -3 verso zero in modo intero"
+        );
+    }
+
+    #[test]
+    fn test_store_op_division_by_zero() {
+        let mut engine = Engine::new();
+
+        // Modo reale: divisione per zero restituisce DivisionByZero
+        engine.eval_line("10 sto 0 0").expect("setup");
+        let err = engine.eval_line("sto/ 0").unwrap_err();
+        assert_eq!(err, RpnError::DivisionByZero);
+        assert_eq!(
+            engine.register(0),
+            Some(r(10.0)),
+            "Il registro non deve cambiare dopo un errore"
+        );
+
+        // Modo intero: divisione per zero restituisce DivisionByZero
+        engine.eval_line("int 10 sto 1 0").expect("setup int");
+        let err_int = engine.eval_line("sto/ 1").unwrap_err();
+        assert_eq!(err_int, RpnError::DivisionByZero);
+        assert_eq!(
+            engine.register(1),
+            Some(Value::Int(10)),
+            "Il registro non deve cambiare dopo un errore"
+        );
+    }
+
+    #[test]
+    fn test_store_op_bad_register_and_underflow() {
+        let mut engine = Engine::new();
+        // Underflow: stack vuoto
+        let err = engine.eval_line("sto+ 0").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::CommandStackUnderflow {
+                command: Command::StoreOp {
+                    op: Op::Add,
+                    register: 0,
+                },
+                needed: 1,
+                found: 0,
+            }
+        );
+
+        // Bad register: registro 10 fuori scala
+        let err_bad = engine.eval_line("5 sto+ 10").unwrap_err();
+        assert_eq!(
+            err_bad,
+            RpnError::BadRegister {
+                token: "sto+ 10".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn test_store_op_undo() {
+        let mut engine = Engine::new();
+        engine.eval_line("10 sto 0 5 sto+ 0").expect("setup");
+        assert_eq!(engine.register(0), Some(r(15.0)));
+
+        // Annulla sto+ 0
+        assert!(engine.undo());
+        assert_eq!(
+            engine.register(0),
+            Some(r(10.0)),
+            "Undo deve ripristinare il valore precedente del registro"
+        );
+    }
+
+    #[test]
     fn test_transactionality_with_registers() {
         let mut engine = Engine::new();
         engine.push(r(42.0));
@@ -3567,6 +3861,101 @@ mod tests {
         assert_eq!(engine.angle_mode(), AngleMode::Deg);
         engine.set_angle_mode(AngleMode::Rad);
         assert_eq!(engine.angle_mode(), AngleMode::Rad);
+        engine.set_angle_mode(AngleMode::Grad);
+        assert_eq!(engine.angle_mode(), AngleMode::Grad);
+    }
+
+    #[test]
+    fn test_angle_mode_grad() {
+        let tol = 1e-12;
+        let mut engine = Engine::new();
+
+        // 1. grad 100 sin = 1
+        let outcomes = engine.eval_line("grad 100 sin").expect("grad 100 sin");
+        assert_eq!(engine.angle_mode(), AngleMode::Grad);
+        let val_100 = engine.top().expect("top").as_f64();
+        assert!(
+            (val_100 - 1.0).abs() < tol,
+            "grad 100 sin deve essere 1.0, ottenuto {val_100}"
+        );
+        assert_eq!(
+            outcomes,
+            vec![
+                Outcome::AngleModeChanged {
+                    mode: AngleMode::Grad,
+                    top: None,
+                },
+                Outcome::Pushed(r(100.0)),
+                Outcome::Applied {
+                    op: Op::Sin,
+                    top: Some(r(val_100)),
+                },
+            ]
+        );
+
+        // 2. grad 50 sin ≈ 0.7071067811865476
+        engine.clear();
+        engine.eval_line("50 sin").expect("50 sin in grad");
+        let val_50 = engine.top().expect("top").as_f64();
+        let expected_50 = std::f64::consts::FRAC_1_SQRT_2; // 0.7071067811865476
+        assert!(
+            (val_50 - expected_50).abs() < tol,
+            "grad 50 sin deve essere ≈ 0.7071067811865476, ottenuto {val_50}"
+        );
+
+        // 3. deg 90 sin = 1
+        engine.clear();
+        engine.eval_line("deg 90 sin").expect("deg 90 sin");
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+        let val_deg = engine.top().expect("top").as_f64();
+        assert!(
+            (val_deg - 1.0).abs() < tol,
+            "deg 90 sin deve essere 1.0, ottenuto {val_deg}"
+        );
+
+        // 4. rad 90 sin invariato
+        engine.clear();
+        engine.eval_line("rad 90 sin").expect("rad 90 sin");
+        assert_eq!(engine.angle_mode(), AngleMode::Rad);
+        let val_rad = engine.top().expect("top").as_f64();
+        assert!(
+            (val_rad - 90.0_f64.sin()).abs() < tol,
+            "rad 90 sin deve essere invariato"
+        );
+
+        // 5. Altre funzioni trigonometriche in Grad
+        engine.clear();
+        engine.eval_line("grad 200 cos").expect("200 cos in grad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - (-1.0)).abs() < tol);
+
+        engine.clear();
+        engine.eval_line("50 tan").expect("50 tan in grad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 1.0).abs() < tol);
+
+        // 6. Funzioni inverse in Grad
+        engine.clear();
+        engine.eval_line("1 asin").expect("1 asin in grad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 100.0).abs() < tol, "1 asin in grad deve dare 100.0");
+
+        engine.clear();
+        engine.eval_line("1 atan").expect("1 atan in grad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 50.0).abs() < tol, "1 atan in grad deve dare 50.0");
+
+        engine.clear();
+        engine.eval_line("0 acos").expect("0 acos in grad");
+        let val = engine.top().expect("top").as_f64();
+        assert!((val - 100.0).abs() < tol, "0 acos in grad deve dare 100.0");
+
+        // 7. Anche il token grd imposta Grad
+        engine.clear();
+        engine.eval_line("deg").expect("deg");
+        assert_eq!(engine.angle_mode(), AngleMode::Deg);
+        engine.eval_line("grd").expect("grd");
+        assert_eq!(engine.angle_mode(), AngleMode::Grad);
     }
 
     #[test]

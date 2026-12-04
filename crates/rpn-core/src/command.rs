@@ -13,11 +13,13 @@ pub const REGISTERS: usize = 10;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Op(Op),
-    Store(usize),  // STO n — copia X nel registro n, lo stack NON cambia
-    Recall(usize), // RCL n — impila il registro n
+    Store(usize), // STO n — copia X nel registro n, lo stack NON cambia
+    StoreOp { op: Op, register: usize }, // STO+, STO-, STO*, STO/ n — calcola registro = registro <op> X
+    Recall(usize),                       // RCL n — impila il registro n
     ToggleBit(u8), // bit n — capovolge il bit n (0..63) della cima dello stack
     SetDeg,        // DEG — imposta la modalità d'angolo in gradi
     SetRad,        // RAD — imposta la modalità d'angolo in radianti
+    SetGrad,       // GRAD — imposta la modalità d'angolo in gradi centesimali
     SetMode(NumberMode),
     SetBase(Base),
 }
@@ -28,10 +30,13 @@ impl Command {
     pub fn arity(self) -> usize {
         match self {
             Self::Op(op) => op.arity(),
-            Self::Store(_) | Self::ToggleBit(_) => 1,
-            Self::Recall(_) | Self::SetDeg | Self::SetRad | Self::SetMode(_) | Self::SetBase(_) => {
-                0
-            }
+            Self::Store(_) | Self::StoreOp { .. } | Self::ToggleBit(_) => 1,
+            Self::Recall(_)
+            | Self::SetDeg
+            | Self::SetRad
+            | Self::SetGrad
+            | Self::SetMode(_)
+            | Self::SetBase(_) => 0,
         }
     }
 }
@@ -41,10 +46,18 @@ impl std::fmt::Display for Command {
         match self {
             Self::Op(op) => write!(f, "{}", op.symbol()),
             Self::Store(n) => write!(f, "sto {n}"),
+            Self::StoreOp { op, register } => match op {
+                Op::Add => write!(f, "sto+ {register}"),
+                Op::Sub => write!(f, "sto- {register}"),
+                Op::Mul => write!(f, "sto* {register}"),
+                Op::Div => write!(f, "sto/ {register}"),
+                _ => write!(f, "sto{} {register}", op.symbol()),
+            },
             Self::Recall(n) => write!(f, "rcl {n}"),
             Self::ToggleBit(n) => write!(f, "bit {n}"),
             Self::SetDeg => write!(f, "deg"),
             Self::SetRad => write!(f, "rad"),
+            Self::SetGrad => write!(f, "grad"),
             Self::SetMode(NumberMode::Integer) => write!(f, "int"),
             Self::SetMode(NumberMode::Real) => write!(f, "real"),
             Self::SetBase(Base::Bin) => write!(f, "bin"),
@@ -79,6 +92,30 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
         return Ok(Some((Command::Store(reg), 2)));
     }
 
+    let store_op = if head.eq_ignore_ascii_case("sto+") {
+        Some(Op::Add)
+    } else if head.eq_ignore_ascii_case("sto-") || head.eq_ignore_ascii_case("sto\u{2212}") {
+        Some(Op::Sub)
+    } else if head.eq_ignore_ascii_case("sto*") || head.eq_ignore_ascii_case("sto\u{00d7}") {
+        Some(Op::Mul)
+    } else if head.eq_ignore_ascii_case("sto/") || head.eq_ignore_ascii_case("sto\u{00f7}") {
+        Some(Op::Div)
+    } else {
+        None
+    };
+
+    if let Some(op) = store_op {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadRegister {
+                token: head.to_string(),
+            });
+        }
+        let reg = parse_register(tokens[1]).ok_or_else(|| RpnError::BadRegister {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::StoreOp { op, register: reg }, 2)));
+    }
+
     if head.eq_ignore_ascii_case("rcl") {
         if tokens.len() < 2 {
             return Err(RpnError::BadRegister {
@@ -109,6 +146,10 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
 
     if head.eq_ignore_ascii_case("rad") {
         return Ok(Some((Command::SetRad, 1)));
+    }
+
+    if head.eq_ignore_ascii_case("grad") || head.eq_ignore_ascii_case("grd") {
+        return Ok(Some((Command::SetGrad, 1)));
     }
 
     if head.eq_ignore_ascii_case("int") {
@@ -179,6 +220,78 @@ mod tests {
         assert_eq!(parse(&["STO", "9"]), Ok(Some((Command::Store(9), 2))));
         assert_eq!(parse(&["rcl", "3"]), Ok(Some((Command::Recall(3), 2))));
         assert_eq!(parse(&["RcL", "7"]), Ok(Some((Command::Recall(7), 2))));
+
+        // Aritmetica sui registri (Fase 8r)
+        assert_eq!(
+            parse(&["sto+", "1"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Add,
+                    register: 1
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["STO-", "2"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Sub,
+                    register: 2
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["sto−", "2"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Sub,
+                    register: 2
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["sto*", "3"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Mul,
+                    register: 3
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["STO×", "3"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Mul,
+                    register: 3
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["sto/", "4"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Div,
+                    register: 4
+                },
+                2
+            )))
+        );
+        assert_eq!(
+            parse(&["STO÷", "4"]),
+            Ok(Some((
+                Command::StoreOp {
+                    op: Op::Div,
+                    register: 4
+                },
+                2
+            )))
+        );
     }
 
     #[test]
@@ -236,6 +349,10 @@ mod tests {
         assert_eq!(parse(&["rad"]), Ok(Some((Command::SetRad, 1))));
         assert_eq!(parse(&["RAD"]), Ok(Some((Command::SetRad, 1))));
         assert_eq!(parse(&["Rad", "pi"]), Ok(Some((Command::SetRad, 1))));
+        assert_eq!(parse(&["grad"]), Ok(Some((Command::SetGrad, 1))));
+        assert_eq!(parse(&["GRAD"]), Ok(Some((Command::SetGrad, 1))));
+        assert_eq!(parse(&["grd"]), Ok(Some((Command::SetGrad, 1))));
+        assert_eq!(parse(&["Grad", "100"]), Ok(Some((Command::SetGrad, 1))));
     }
 
     #[test]
@@ -298,6 +415,32 @@ mod tests {
                 token: "STO 10".to_string(),
             })
         );
+
+        // Bad register per store ops
+        assert_eq!(
+            parse(&["sto+"]),
+            Err(RpnError::BadRegister {
+                token: "sto+".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["sto+", "10"]),
+            Err(RpnError::BadRegister {
+                token: "sto+ 10".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["sto-", "x"]),
+            Err(RpnError::BadRegister {
+                token: "sto- x".to_string(),
+            })
+        );
+        assert_eq!(
+            parse(&["sto*", "-1"]),
+            Err(RpnError::BadRegister {
+                token: "sto* -1".to_string(),
+            })
+        );
     }
 
     #[test]
@@ -312,10 +455,19 @@ mod tests {
     fn test_command_arity_and_display() {
         assert_eq!(Command::Op(Op::Add).arity(), 2);
         assert_eq!(Command::Store(3).arity(), 1);
+        assert_eq!(
+            Command::StoreOp {
+                op: Op::Add,
+                register: 3
+            }
+            .arity(),
+            1
+        );
         assert_eq!(Command::Recall(3).arity(), 0);
         assert_eq!(Command::ToggleBit(7).arity(), 1);
         assert_eq!(Command::SetDeg.arity(), 0);
         assert_eq!(Command::SetRad.arity(), 0);
+        assert_eq!(Command::SetGrad.arity(), 0);
         assert_eq!(Command::SetMode(NumberMode::Integer).arity(), 0);
         assert_eq!(Command::SetMode(NumberMode::Real).arity(), 0);
         assert_eq!(Command::SetBase(Base::Bin).arity(), 0);
@@ -325,10 +477,43 @@ mod tests {
 
         assert_eq!(Command::Op(Op::Add).to_string(), "+");
         assert_eq!(Command::Store(3).to_string(), "sto 3");
+        assert_eq!(
+            Command::StoreOp {
+                op: Op::Add,
+                register: 3
+            }
+            .to_string(),
+            "sto+ 3"
+        );
+        assert_eq!(
+            Command::StoreOp {
+                op: Op::Sub,
+                register: 2
+            }
+            .to_string(),
+            "sto- 2"
+        );
+        assert_eq!(
+            Command::StoreOp {
+                op: Op::Mul,
+                register: 5
+            }
+            .to_string(),
+            "sto* 5"
+        );
+        assert_eq!(
+            Command::StoreOp {
+                op: Op::Div,
+                register: 7
+            }
+            .to_string(),
+            "sto/ 7"
+        );
         assert_eq!(Command::Recall(3).to_string(), "rcl 3");
         assert_eq!(Command::ToggleBit(7).to_string(), "bit 7");
         assert_eq!(Command::SetDeg.to_string(), "deg");
         assert_eq!(Command::SetRad.to_string(), "rad");
+        assert_eq!(Command::SetGrad.to_string(), "grad");
         assert_eq!(Command::SetMode(NumberMode::Integer).to_string(), "int");
         assert_eq!(Command::SetMode(NumberMode::Real).to_string(), "real");
         assert_eq!(Command::SetBase(Base::Bin).to_string(), "bin");

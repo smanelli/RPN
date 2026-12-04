@@ -736,3 +736,90 @@ fn test_cli_phase_8q_operations() {
     assert_eq!(stdout, "[10]\n[10, 2]\n[10]\n[5, 2]\n");
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn test_cli_phase_8r_grad_and_register_arithmetic() {
+    // 1. Gradi centesimali con -e e posizionali
+    let (code, stdout, stderr) = run_rpn(&["-e", "grad 100 sin"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "1\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["grad", "100", "sin"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "1\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "grad 50 sin"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "0.7071067811865476\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "deg 90 sin"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "1\n");
+    assert!(stderr.is_empty());
+
+    // 2. Aritmetica sui registri (sto+, sto-, sto*, sto/)
+    let cases: &[(&str, &str)] = &[
+        ("10 sto 0 5 sto+ 0 rcl 0", "15\n"),
+        ("10 sto 0 3 sto- 0 rcl 0", "7\n"),
+        ("10 sto 0 4 sto* 0 rcl 0", "40\n"),
+        ("20 sto 0 4 sto/ 0 rcl 0", "5\n"),
+    ];
+    for (expr, expected) in cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito per -e {}", expr);
+        assert_eq!(stdout, *expected, "Stdout errato per -e {}", expr);
+        assert!(stderr.is_empty());
+    }
+
+    // Posizionali per aritmetica registri
+    let (code, stdout, stderr) = run_rpn(&["10", "sto", "1", "5", "sto+", "1", "rcl", "1"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "15\n");
+    assert!(stderr.is_empty());
+
+    // 3. Modo intero: avvolgimento e divisione troncata
+    let (code, stdout, stderr) = run_rpn(&["-e", "int 9223372036854775807 sto 0 1 sto+ 0 rcl 0"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "-9223372036854775808\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "int 7 sto 0 2 sto/ 0 rcl 0"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "3\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "int -7 sto 0 2 sto/ 0 rcl 0"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "-3\n");
+    assert!(stderr.is_empty());
+
+    // 4. Errori: divisione per zero e bad register
+    let (code, stdout, stderr) = run_rpn(&["-e", "10 sto 0 0 sto/ 0"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("divisione per zero"),
+        "Atteso 'divisione per zero', trovato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "5 sto+ 10"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("registro non valido"),
+        "Atteso 'registro non valido', trovato: {stderr}"
+    );
+
+    // 5. REPL con stack e verifica non-consumo di X e undo
+    // 10 sto 0: stack [10], reg 0 = 10
+    // 5 sto+ 0: stack [10, 5], reg 0 = 15
+    // u: annulla sto+ 0 -> stack resta [10, 5], reg 0 torna a 10
+    // rcl 0: impila reg 0 -> stack [10, 5, 10]
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "10 sto 0\n5 sto+ 0\nu\nrcl 0\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[10]\n[10, 5]\n[10, 5]\n[10, 5, 10]\n");
+    assert!(stderr.is_empty());
+}
