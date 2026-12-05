@@ -1373,7 +1373,7 @@ mod macos {
                 },
                 KeyDef {
                     title: "%",
-                    tooltip: "percento: divide per 100 — %",
+                    tooltip: "percentuale di un valore — %",
                     shortcut: "%",
                     is_orange: false,
                     font_size: 24.0,
@@ -7500,6 +7500,76 @@ mod tests {
         assert_eq!(
             controller.ivars().display_x.stringValue().to_string(),
             "1.5"
+        );
+    }
+
+    #[test]
+    fn test_phase_8u_percent_button_tooltip_and_controller() {
+        // 1. Verifica specifiche tasto % nel tastierino standard
+        let std_keypad = keypad_button_specs(false);
+        let pct_btn = std_keypad
+            .iter()
+            .find(|b| b.title == "%")
+            .expect("Tasto % presente nel tastierino base");
+        assert_eq!(pct_btn.tooltip, "percentuale di un valore — %");
+        assert_eq!(pct_btn.shortcut, "%");
+        assert_eq!(pct_btn.title, "%");
+        assert_eq!(pct_btn.width, 76.0);
+        assert_eq!(pct_btn.height, 76.0);
+
+        // Verifica anche nel tastierino scientifico
+        let sci_keypad = keypad_button_specs(true);
+        let sci_pct_btn = sci_keypad
+            .iter()
+            .find(|b| b.title == "%")
+            .expect("Tasto % presente nel tastierino scientifico");
+        assert_eq!(sci_pct_btn.tooltip, "percentuale di un valore — %");
+        assert_eq!(sci_pct_btn.shortcut, "%");
+
+        // 2. Mappatura action e tastiera
+        assert_eq!(action_to_op("%"), Some(Op::Percent));
+        assert_eq!(key_to_action("%"), Some("%"));
+
+        // 3. Controller: 200 enter 10 % -> 20
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        // Digita 200
+        controller.handle_action("2");
+        controller.handle_action("0");
+        controller.handle_action("0");
+        controller.handle_action("enter");
+
+        // Digita 10
+        controller.handle_action("1");
+        controller.handle_action("0");
+
+        // Applica % (percentuale di: 200 * 10 / 100 = 20)
+        controller.handle_action("%");
+
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(20.0))
+        );
+        assert_eq!(controller.ivars().display_x.stringValue().to_string(), "20");
+        assert_eq!(
+            controller.ivars().engine.borrow().last_x(),
+            Value::Real(10.0)
         );
     }
 }

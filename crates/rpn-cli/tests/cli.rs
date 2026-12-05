@@ -1036,3 +1036,102 @@ fn test_cli_phase_8t_hms_and_h() {
     assert_eq!(stdout, "[1.3]\n[1.3, 1.5]\n[1.3]\n[1.5]\n");
     assert!(stderr.is_empty());
 }
+
+#[test]
+fn test_cli_phase_8u_percent() {
+    // 1. Operazioni esatte con flag -e
+    let cases: &[(&str, &str)] = &[
+        ("200 10 %", "20\n"),
+        ("50 10 %", "5\n"),
+        ("int 200 10 %", "20\n"),
+        ("int 7 50 %", "3\n"),
+        ("2 3 + 50 %", "2.5\n"),
+        ("200 10 % 5 %", "1\n"),
+        ("200 100 10 % +", "210\n"),
+        ("200 dup 5 % +", "210\n"),
+    ];
+
+    for (expr, expected) in cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito per -e {}", expr);
+        assert_eq!(stdout, *expected, "Stdout errato per -e {}", expr);
+        assert!(stderr.is_empty(), "Stderr non vuoto per -e {}", expr);
+    }
+
+    // 2. Argomenti posizionali
+    let (code, stdout, stderr) = run_rpn(&["200", "10", "%"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "20\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["50", "10", "%"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "5\n");
+    assert!(stderr.is_empty());
+
+    // 3. REPL con lastx, sollevamento e undo
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "2 3 + 50 %\nlastx\nu\nu\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[2.5]\n[2.5, 50]\n[2.5]\n[5, 50]\n");
+    assert!(stderr.is_empty());
+
+    // Verifica che dopo % il sollevamento sia abilitato (7 impila, non sovrascrive)
+    let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "200 10 %\n7\n");
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "[20]\n[20, 7]\n");
+    assert!(stderr.is_empty());
+
+    // 4. Underflow (arità 2: % consuma due operandi e ne lascia uno)
+    let (code, stdout, stderr) = run_rpn(&["-e", "%"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("richiesti 2, presenti 0"),
+        "Atteso errore stack insufficiente per %, trovato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "50 %"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("richiesti 2, presenti 1"),
+        "Atteso errore stack insufficiente per 50 %, trovato: {stderr}"
+    );
+
+    // '200 10 % +' da stack vuoto deve dare underflow su +: % consuma 200 e 10 lasciando solo 20
+    let (code, stdout, stderr) = run_rpn(&["-e", "200 10 % +"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("richiesti 2, presenti 1"),
+        "Atteso errore stack insufficiente per + dopo %, trovato: {stderr}"
+    );
+
+    // 5. Nessuna divisione per zero con %
+    let no_zero_cases: &[(&str, &str)] = &[
+        ("0 50 %", "0\n"),
+        ("50 0 %", "0\n"),
+        ("int 0 50 %", "0\n"),
+        ("int 50 0 %", "0\n"),
+    ];
+    for (expr, expected) in no_zero_cases {
+        let (code, stdout, stderr) = run_rpn(&["-e", expr]);
+        assert_eq!(code, Some(0), "Fallito per -e {}", expr);
+        assert_eq!(stdout, *expected, "Stdout errato per -e {}", expr);
+        assert!(stderr.is_empty(), "Stderr non vuoto per -e {}", expr);
+    }
+
+    // 6. MOD resta invariato
+    let (code, stdout, stderr) = run_rpn(&["-e", "-7 3 mod"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "2\n");
+    assert!(stderr.is_empty());
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "5 0 mod"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("divisione per zero"),
+        "Atteso divisione per zero per mod, trovato: {stderr}"
+    );
+}

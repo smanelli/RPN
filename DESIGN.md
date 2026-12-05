@@ -175,7 +175,7 @@ va aggiornato il test `test_empty_stack_output`.
 Serve alla UI stile Calcolatrice di macOS (fase 5c): `+/−`, `%`, `R↓`, `R↑`. Stanno **nel motore**,
 non nella UI, perché sono aritmetica (regola D3).
 
-- `neg` (arità 1): X ← −X · `%` (arità 1): X ← X/100.
+- `neg` (arità 1): X ← −X · `%` (arità 2, Fase 8u): percentuale di un valore (Y × X / 100); scrive LAST X e abilita il sollevamento.
 - `rd` (R↓) e `ru` (R↑), arità 1 ma **almeno 2 elementi** (`StackUnderflow { needed: 2 }`: ruotare un
   solo elemento sarebbe un no-op silenzioso, e un errore esplicito è meglio).
 - **Regola della rotazione**: la pila del motore è illimitata, ma R↓/R↑ sono gesti della calcolatrice a

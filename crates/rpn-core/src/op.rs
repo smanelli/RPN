@@ -94,11 +94,11 @@ impl Op {
             | Op::Comb
             | Op::Perm
             | Op::Mod
-            | Op::PercentChange => 2,
+            | Op::PercentChange
+            | Op::Percent => 2,
             Op::Dup
             | Op::Drop
             | Op::Neg
-            | Op::Percent
             | Op::Sqrt
             | Op::Ln
             | Op::Log10
@@ -293,7 +293,7 @@ mod tests {
         assert_eq!(Op::Dup.arity(), 1);
         assert_eq!(Op::Drop.arity(), 1);
         assert_eq!(Op::Neg.arity(), 1);
-        assert_eq!(Op::Percent.arity(), 1);
+        assert_eq!(Op::Percent.arity(), 2);
         assert_eq!(Op::RollDown.arity(), 2);
         assert_eq!(Op::RollUp.arity(), 2);
         assert_eq!(Op::Clear.arity(), 0);
