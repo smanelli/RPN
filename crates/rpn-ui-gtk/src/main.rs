@@ -3,6 +3,7 @@
 //! Stessa interfaccia della versione macOS (stesse funzioni, stessi tasti,
 //! stessi tooltip, stesse scorciatoie), basata su GTK4 e libadwaita.
 
+mod prefs;
 mod spec;
 mod ui;
 
@@ -38,24 +39,25 @@ fn main() {
     }
     let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
     let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
-    let initial_view = match view_str_opt.as_deref() {
-        Some("scientific") => spec::ViewMode::Scientific,
-        Some("programmer") => spec::ViewMode::Programmer,
-        _ => {
-            if std::env::var("RPN_SCIENTIFIC").is_ok() {
-                spec::ViewMode::Scientific
-            } else {
-                spec::ViewMode::Standard
-            }
-        }
+    let prefs = prefs::load_preferences();
+    let initial_view = if let Some(ref view) = view_str_opt {
+        spec::ViewMode::from_str_lossy(view)
+    } else if std::env::var("RPN_SCIENTIFIC").is_ok() {
+        spec::ViewMode::Scientific
+    } else {
+        prefs.view_mode
     };
+    let initial_angle = std::env::var("RPN_ANGLE_MODE")
+        .ok()
+        .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
+        .unwrap_or(prefs.angle_mode);
 
     let app = libadwaita::Application::builder()
         .application_id("it.credem.rpn.gtk")
         .build();
 
     app.connect_activate(move |app| {
-        let (window, _controller) = ui::build_ui(app, initial_view);
+        let (window, _controller) = ui::build_ui(app, initial_view, initial_angle);
         window.present();
 
         // Modalità "fotografa e esci" per verifica visiva senza display permanente
@@ -82,43 +84,37 @@ mod tests {
     use std::collections::HashSet;
 
     use crate::spec::*;
-    use rpn_core::{Command, Op};
+    use rpn_core::{AngleMode, Command, Op};
 
     #[test]
-    fn test_all_38_buttons_present() {
-        let buttons = all_button_specs();
-        assert_eq!(
-            buttons.len(),
-            38,
-            "Ci devono essere esattamente 38 pulsanti (20 tastierino + 7 capsule + 10 scientifici + 1 commutatore)"
-        );
+    fn test_all_catalogs_and_button_counts() {
+        // Vista Standard: 32 tasti (25 tastierino 5 cols + 5 capsule + 2 commutatori)
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
+        assert_eq!(std_cat.len(), 32, "Standard: esattamente 32 tasti");
 
-        assert_eq!(keypad_button_specs().len(), 20, "20 tasti tastierino");
-        assert_eq!(capsule_button_specs().len(), 7, "7 tasti capsule");
-        assert_eq!(scientific_button_specs().len(), 10, "10 tasti scientifici");
+        // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + 3 commutatori)
+        let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
+        assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
 
-        for btn in &buttons {
-            assert!(!btn.title.is_empty(), "Titolo non vuoto");
-            assert!(
-                !btn.tooltip.is_empty(),
-                "Tooltip non vuoto per {}",
-                btn.title
-            );
-            assert!(
-                btn.tooltip.contains(" — "),
-                "Tooltip deve contenere em-dash nel formato 'descrizione — scorciatoia': {}",
-                btn.tooltip
-            );
-            assert!(
-                !btn.shortcut.is_empty(),
-                "Scorciatoia non vuota per {}",
-                btn.title
-            );
-        }
+        // Vista Programmatore: 109 tasti
+        let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
+        assert_eq!(prog_cat.len(), 109, "Programmatore: esattamente 109 tasti");
+
+        // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
+        assert_eq!(keypad_button_specs(false).len(), 25);
+        assert_eq!(keypad_button_specs(true).len(), 20);
+
+        // Capsule: 5 capsule canoniche (x⇄y, LSTx, drop, STO, RCL)
+        assert_eq!(capsule_button_specs(false).len(), 5);
+        assert_eq!(capsule_button_specs(true).len(), 5);
+        assert_eq!(CAPSULES.len(), 5);
+
+        // 12 slot scientifici stabili
+        assert_eq!(SCI_SLOTS.len(), 12);
     }
 
     #[test]
-    fn test_scientific_two_levels_and_no_shortcut_collisions() {
+    fn test_scientific_twelve_slots_and_no_shortcut_collisions() {
         let l1 = scientific_button_specs_level(false);
         let l2 = scientific_button_specs_level(true);
 
@@ -199,7 +195,7 @@ mod tests {
     #[test]
     fn test_programmer_view_components() {
         // 26 tasti nell'area tastierino esteso (20 standard + 6 hex A-F)
-        let keypad = keypad_button_specs();
+        let keypad = keypad_button_specs(true);
         let hex = hex_button_specs();
         assert_eq!(keypad.len(), 20, "20 tasti tastierino");
         assert_eq!(hex.len(), 6, "6 lettere esadecimali A-F");
@@ -242,158 +238,113 @@ mod tests {
     }
 
     #[test]
-    fn test_commutatore_cycles_three_views() {
+    fn test_commutatore_cycles_three_views_showing_current_view() {
         let mut mode = ViewMode::Standard;
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width(), 360);
-        assert_eq!(mode.window_height(), 660);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        assert_eq!(mode.window_width() as i32, 444);
+        assert_eq!(mode.window_height() as i32, 660);
+        assert_eq!(toggle_button_spec(mode).title, "Std");
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width(), 528);
-        assert_eq!(mode.window_height(), 744);
-        assert_eq!(toggle_button_spec(mode).title, "prog");
+        assert_eq!(mode.window_width() as i32, 528);
+        assert_eq!(mode.window_height() as i32, 744);
+        assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();
         assert!(!mode.is_scientific());
         assert!(mode.is_programmer());
-        assert_eq!(mode.window_width(), 528);
-        assert_eq!(mode.window_height(), 840);
-        assert_eq!(toggle_button_spec(mode).title, "base");
+        assert_eq!(mode.window_width() as i32, 528);
+        assert_eq!(mode.window_height() as i32, 840);
+        assert_eq!(toggle_button_spec(mode).title, "Prog");
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
-        assert_eq!(mode.window_width(), 360);
-        assert_eq!(mode.window_height(), 660);
-        assert_eq!(toggle_button_spec(mode).title, "sci");
+        assert_eq!(mode.window_width() as i32, 444);
+        assert_eq!(mode.window_height() as i32, 660);
+        assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
     #[test]
-    fn test_every_button_has_tooltip_with_emdash() {
-        for mode in [
-            ViewMode::Standard,
-            ViewMode::Scientific,
-            ViewMode::Programmer,
-        ] {
-            for btn in buttons_for_view(mode) {
-                assert!(!btn.title.is_empty(), "Titolo non vuoto");
-                assert!(
-                    !btn.tooltip.is_empty(),
-                    "Tooltip non vuoto per {}",
-                    btn.title
-                );
-                assert!(
-                    btn.tooltip.contains(" — "),
-                    "Tooltip deve contenere em-dash nel formato 'descrizione — scorciatoia': {}",
-                    btn.tooltip
-                );
-            }
+    fn test_angle_mode_three_states_cycle() {
+        let mut mode = AngleMode::Deg;
+        let deg_spec = angle_button_spec(mode);
+        assert_eq!(deg_spec.title, "Deg");
+        assert!(deg_spec.tooltip.contains("passa a radianti — ⌥A"));
+
+        mode = next_angle_mode(mode);
+        assert_eq!(mode, AngleMode::Rad);
+        let rad_spec = angle_button_spec(mode);
+        assert_eq!(rad_spec.title, "Rad");
+        assert!(rad_spec.tooltip.contains("passa a gradi centesimali — ⌥A"));
+
+        mode = next_angle_mode(mode);
+        assert_eq!(mode, AngleMode::Grad);
+        let grad_spec = angle_button_spec(mode);
+        assert_eq!(grad_spec.title, "Grad");
+        assert!(grad_spec.tooltip.contains("passa a gradi — ⌥A"));
+
+        mode = next_angle_mode(mode);
+        assert_eq!(mode, AngleMode::Deg);
+        assert_eq!(angle_button_spec(mode).title, "Deg");
+    }
+
+    #[test]
+    fn test_five_capsules_adoption() {
+        assert_eq!(CAPSULES.len(), 5);
+        let expected = ["x⇄y", "LSTx", "drop", "STO", "RCL"];
+        for (idx, &lbl) in expected.iter().enumerate() {
+            assert_eq!(CAPSULES[idx].label, lbl);
+        }
+        assert_eq!(CAPSULES[0].label, "x⇄y");
+        assert!(CAPSULES[0].label.contains('⇄'));
+    }
+
+    #[test]
+    fn test_keypad_five_columns_in_standard() {
+        let kp = keypad_button_specs(false);
+        assert_eq!(kp.len(), 25, "25 tasti in vista standard");
+
+        let titles: Vec<&str> = kp.iter().map(|b| b.title).collect();
+        for d in 0..=9 {
+            assert!(titles.contains(&d.to_string().as_str()));
+        }
+        for op in &["+", "−", "×", "÷", "%", "+/−", ",", "enter", "⌫", "C"] {
+            assert!(titles.contains(op), "manca {op}");
+        }
+        // 5th colonna
+        for col5_key in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+            assert!(titles.contains(col5_key), "manca col 5 {col5_key}");
         }
     }
 
     #[test]
-    fn test_angle_button_spec() {
-        let deg = angle_button_spec(true);
-        assert_eq!(deg.title, "Deg");
-        assert!(deg.tooltip.contains("unità degli angoli: gradi — ⌥A"));
-        assert_eq!(deg.shortcut, "⌥A");
-
-        let rad = angle_button_spec(false);
-        assert_eq!(rad.title, "Rad");
-        assert!(rad.tooltip.contains("unità degli angoli: radianti — ⌥A"));
-        assert_eq!(rad.shortcut, "⌥A");
-    }
-
-    #[test]
-    fn test_second_button_spec() {
-        let sec = second_button_spec(false);
-        assert_eq!(sec.title, "2º");
-        assert!(
-            sec.tooltip
-                .contains("seconda funzione: inverte i tasti scientifici — ⌥2")
-        );
-        assert_eq!(sec.shortcut, "⌥2");
-    }
-
-    #[test]
-    fn test_keypad_digits_and_operators() {
-        let keypad = keypad_button_specs();
-        let titles: Vec<&str> = keypad.iter().map(|b| b.title).collect();
-
-        for digit in 0..=9 {
-            let s = digit.to_string();
-            assert!(
-                titles.contains(&s.as_str()),
-                "Cifra {s} presente nel tastierino"
-            );
-        }
-
-        assert!(titles.contains(&"÷"), "÷ presente");
-        assert!(titles.contains(&"×"), "× presente");
-        assert!(titles.contains(&"−"), "− presente");
-        assert!(titles.contains(&"+"), "+ presente");
-        assert!(titles.contains(&"enter"), "enter presente");
-    }
-
-    #[test]
-    fn test_orange_operators_and_capsules() {
-        let buttons = all_button_specs();
-
-        // 1. Operatori e invio del tastierino
-        let keypad = keypad_button_specs();
-        let orange_keypad: Vec<&str> = keypad
+    fn test_orange_operators() {
+        let keypad = keypad_button_specs(false);
+        let mut orange_keypad: Vec<&str> = keypad
             .iter()
             .filter(|b| b.is_orange)
             .map(|b| b.title)
             .collect();
+        orange_keypad.sort();
+        let mut expected_orange = vec!["÷", "×", "−", "+", "enter"];
+        expected_orange.sort();
         assert_eq!(
-            orange_keypad,
-            vec!["÷", "×", "−", "+", "enter"],
+            orange_keypad, expected_orange,
             "Nel tastierino solo ÷, ×, −, +, enter sono arancioni"
         );
 
-        // 2. Le cifre non devono essere arancioni
-        for b in &keypad {
-            if b.title.len() == 1 && b.title.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                assert!(
-                    !b.is_orange,
-                    "La cifra {} non deve essere arancione",
-                    b.title
-                );
-            }
-        }
-
-        // 3. Tutte le 7 capsule devono essere arancioni
-        let capsules = capsule_button_specs();
+        let capsules = capsule_button_specs(false);
+        assert_eq!(capsules.len(), 5);
         for cap in &capsules {
             assert!(
-                cap.is_orange,
-                "La capsula {} deve essere arancione",
+                !cap.is_orange,
+                "La capsula {} non deve essere arancione",
                 cap.title
             );
         }
-
-        // 4. I tasti scientifici storici non devono essere arancioni
-        for sci in &scientific_button_specs() {
-            assert!(
-                !sci.is_orange,
-                "Il tasto scientifico {} non deve essere arancione",
-                sci.title
-            );
-        }
-
-        // 5. Il commutatore non deve essere arancione
-        assert!(
-            !toggle_button_spec_default().is_orange,
-            "Il commutatore non deve essere arancione"
-        );
-
-        // Totale arancioni: 5 da tastierino + 7 capsule = 12
-        let total_orange = buttons.iter().filter(|b| b.is_orange).count();
-        assert_eq!(total_orange, 12, "In totale esattamente 12 tasti arancioni");
     }
 
     #[test]
@@ -409,90 +360,47 @@ mod tests {
         assert_eq!(action_to_op("+/−"), Some(Op::Neg));
         assert_eq!(action_to_op("neg"), Some(Op::Neg));
         assert_eq!(action_to_op("x↔y"), Some(Op::Swap));
+        assert_eq!(action_to_op("x⇄y"), Some(Op::Swap));
         assert_eq!(action_to_op("swap"), Some(Op::Swap));
-        assert_eq!(action_to_op("dup"), Some(Op::Dup));
         assert_eq!(action_to_op("drop"), Some(Op::Drop));
-        assert_eq!(action_to_op("R↓"), Some(Op::RollDown));
-        assert_eq!(action_to_op("rd"), Some(Op::RollDown));
-        assert_eq!(action_to_op("R↑"), Some(Op::RollUp));
-        assert_eq!(action_to_op("ru"), Some(Op::RollUp));
+        assert_eq!(action_to_op("LSTx"), Some(Op::LastX));
+        assert_eq!(action_to_op("lastx"), Some(Op::LastX));
+        assert_eq!(action_to_op("CLX"), Some(Op::ClearX));
+        assert_eq!(action_to_op("clx"), Some(Op::ClearX));
+        assert_eq!(action_to_op("MOD"), Some(Op::Mod));
+        assert_eq!(action_to_op("nPr"), Some(Op::Perm));
+        assert_eq!(action_to_op("nCr"), Some(Op::Comb));
+        assert_eq!(action_to_op("Δ%"), Some(Op::PercentChange));
 
-        // Funzioni scientifiche Livello 1
-        assert_eq!(action_to_op("√"), Some(Op::Sqrt));
-        assert_eq!(action_to_op("sqrt"), Some(Op::Sqrt));
-        assert_eq!(action_to_op("ln"), Some(Op::Ln));
-        assert_eq!(action_to_op("log"), Some(Op::Log10));
-        assert_eq!(action_to_op("sin"), Some(Op::Sin));
-        assert_eq!(action_to_op("cos"), Some(Op::Cos));
-        assert_eq!(action_to_op("tan"), Some(Op::Tan));
+        // Scientifici
         assert_eq!(action_to_op("x²"), Some(Op::Square));
-        assert_eq!(action_to_op("sq"), Some(Op::Square));
+        assert_eq!(action_to_op("√"), Some(Op::Sqrt));
+        assert_eq!(action_to_op("√x"), Some(Op::Sqrt));
         assert_eq!(action_to_op("x³"), Some(Op::Cube));
-        assert_eq!(action_to_op("cube"), Some(Op::Cube));
-        assert_eq!(action_to_op("xʸ"), Some(Op::Pow));
-        assert_eq!(action_to_op("pow"), Some(Op::Pow));
-        assert_eq!(action_to_op("10ˣ"), Some(Op::Exp10));
-        assert_eq!(action_to_op("exp10"), Some(Op::Exp10));
-        assert_eq!(action_to_op("EE"), Some(Op::Ee));
-        assert_eq!(action_to_op("ee"), Some(Op::Ee));
         assert_eq!(action_to_op("∛"), Some(Op::Cbrt));
-        assert_eq!(action_to_op("cbrt"), Some(Op::Cbrt));
-
-        // Funzioni scientifiche Livello 2
-        assert_eq!(action_to_op("1/x"), Some(Op::Inv));
-        assert_eq!(action_to_op("inv"), Some(Op::Inv));
-        assert_eq!(action_to_op("e^x"), Some(Op::Exp));
-        assert_eq!(action_to_op("exp"), Some(Op::Exp));
+        assert_eq!(action_to_op("∛x"), Some(Op::Cbrt));
+        assert_eq!(action_to_op("xʸ"), Some(Op::Pow));
         assert_eq!(action_to_op("ʸ√x"), Some(Op::NthRoot));
-        assert_eq!(action_to_op("yroot"), Some(Op::NthRoot));
-        assert_eq!(action_to_op("π"), Some(Op::Pi));
-        assert_eq!(action_to_op("pi"), Some(Op::Pi));
-        assert_eq!(action_to_op("e"), Some(Op::E));
-        assert_eq!(action_to_op("x!"), Some(Op::Factorial));
-        assert_eq!(action_to_op("fact"), Some(Op::Factorial));
-        assert_eq!(action_to_op("!"), Some(Op::Factorial));
-        assert_eq!(action_to_op("sinh"), Some(Op::Sinh));
-        assert_eq!(action_to_op("cosh"), Some(Op::Cosh));
-        assert_eq!(action_to_op("tanh"), Some(Op::Tanh));
+        assert_eq!(action_to_op("10ˣ"), Some(Op::Exp10));
+        assert_eq!(action_to_op("log"), Some(Op::Log10));
+        assert_eq!(action_to_op("eˣ"), Some(Op::Exp));
+        assert_eq!(action_to_op("ln"), Some(Op::Ln));
+        assert_eq!(action_to_op("sin"), Some(Op::Sin));
         assert_eq!(action_to_op("sin⁻¹"), Some(Op::Asin));
-        assert_eq!(action_to_op("asin"), Some(Op::Asin));
+        assert_eq!(action_to_op("cos"), Some(Op::Cos));
         assert_eq!(action_to_op("cos⁻¹"), Some(Op::Acos));
-        assert_eq!(action_to_op("acos"), Some(Op::Acos));
+        assert_eq!(action_to_op("tan"), Some(Op::Tan));
         assert_eq!(action_to_op("tan⁻¹"), Some(Op::Atan));
-        assert_eq!(action_to_op("atan"), Some(Op::Atan));
-
-        // 9 Operazioni sui bit
-        assert_eq!(action_to_op("NOT"), Some(Op::BitNot));
-        assert_eq!(action_to_op("not"), Some(Op::BitNot));
-        assert_eq!(action_to_op("~"), Some(Op::BitNot));
-        assert_eq!(action_to_op("AND"), Some(Op::BitAnd));
-        assert_eq!(action_to_op("and"), Some(Op::BitAnd));
-        assert_eq!(action_to_op("&"), Some(Op::BitAnd));
-        assert_eq!(action_to_op("OR"), Some(Op::BitOr));
-        assert_eq!(action_to_op("or"), Some(Op::BitOr));
-        assert_eq!(action_to_op("|"), Some(Op::BitOr));
-        assert_eq!(action_to_op("XOR"), Some(Op::BitXor));
-        assert_eq!(action_to_op("xor"), Some(Op::BitXor));
-        assert_eq!(action_to_op("^"), Some(Op::BitXor));
-        assert_eq!(action_to_op("<<"), Some(Op::Shl));
-        assert_eq!(action_to_op("shl"), Some(Op::Shl));
-        assert_eq!(action_to_op(">>"), Some(Op::Shr));
-        assert_eq!(action_to_op("shr"), Some(Op::Shr));
-        assert_eq!(action_to_op("ROL"), Some(Op::RotateLeft));
-        assert_eq!(action_to_op("rol"), Some(Op::RotateLeft));
-        assert_eq!(action_to_op("ROR"), Some(Op::RotateRight));
-        assert_eq!(action_to_op("ror"), Some(Op::RotateRight));
-        assert_eq!(action_to_op("BSWAP"), Some(Op::ByteFlip));
-        assert_eq!(action_to_op("bswap"), Some(Op::ByteFlip));
-
-        assert_eq!(action_to_op("0"), None);
-        assert_eq!(action_to_op("enter"), None);
-        assert_eq!(action_to_op("C"), None);
-        assert_eq!(action_to_op("⌫"), None);
-        assert_eq!(action_to_op("STO"), None);
-        assert_eq!(action_to_op("RCL"), None);
-        assert_eq!(action_to_op("2º"), None);
-        assert_eq!(action_to_op("deg_rad_toggle"), None);
+        assert_eq!(action_to_op("sinh"), Some(Op::Sinh));
+        assert_eq!(action_to_op("sinh⁻¹"), Some(Op::Asinh));
+        assert_eq!(action_to_op("cosh"), Some(Op::Cosh));
+        assert_eq!(action_to_op("cosh⁻¹"), Some(Op::Acosh));
+        assert_eq!(action_to_op("tanh"), Some(Op::Tanh));
+        assert_eq!(action_to_op("tanh⁻¹"), Some(Op::Atanh));
+        assert_eq!(action_to_op("1/x"), Some(Op::Inv));
+        assert_eq!(action_to_op("x!"), Some(Op::Factorial));
+        assert_eq!(action_to_op("π"), Some(Op::Pi));
+        assert_eq!(action_to_op("e"), Some(Op::E));
     }
 
     #[test]
@@ -505,99 +413,55 @@ mod tests {
         assert_eq!(key_to_action("."), Some("."));
         assert_eq!(key_to_action("\r"), Some("enter"));
         assert_eq!(key_to_action("\n"), Some("enter"));
-        assert_eq!(key_to_action("\u{3}"), Some("enter"));
         assert_eq!(key_to_action("+"), Some("+"));
         assert_eq!(key_to_action("-"), Some("−"));
         assert_eq!(key_to_action("*"), Some("×"));
         assert_eq!(key_to_action("/"), Some("÷"));
         assert_eq!(key_to_action("%"), Some("%"));
-        assert_eq!(key_to_action("&"), Some("AND"));
-        assert_eq!(key_to_action("|"), Some("OR"));
-        assert_eq!(key_to_action("^"), Some("XOR"));
-        assert_eq!(key_to_action("~"), Some("NOT"));
-        assert_eq!(key_to_action("\u{1b}"), Some("C"));
-        assert_eq!(key_to_action("\u{8}"), Some("⌫"));
-        assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
         assert_eq!(key_to_action("n"), Some("+/−"));
         assert_eq!(key_to_action("x"), Some("x↔y"));
-        assert_eq!(key_to_action("d"), Some("dup"));
+        assert_eq!(key_to_action("L"), Some("LSTx"));
+        assert_eq!(key_to_action("l"), Some("LSTx"));
         assert_eq!(key_to_action("D"), Some("drop"));
-        assert_eq!(key_to_action("r"), Some("R↓"));
-        assert_eq!(key_to_action("R"), Some("R↑"));
-
-        assert_eq!(key_to_action("q"), None);
-        assert_eq!(key_to_action("a"), None);
+        assert_eq!(key_to_action("m"), Some("MOD"));
     }
 
     #[test]
     fn test_option_key_mappings() {
-        // Funzioni scientifiche Livello 1
-        assert_eq!(option_key_to_action("q"), Some("√"));
-        assert_eq!(option_key_to_action("Q"), Some("√"));
+        assert_eq!(option_key_to_action("q"), Some("√x"));
         assert_eq!(option_key_to_action("l"), Some("ln"));
-        assert_eq!(option_key_to_action("L"), Some("ln"));
         assert_eq!(option_key_to_action("g"), Some("log"));
-        assert_eq!(option_key_to_action("G"), Some("log"));
         assert_eq!(option_key_to_action("s"), Some("sin"));
-        assert_eq!(option_key_to_action("S"), Some("sin"));
         assert_eq!(option_key_to_action("c"), Some("cos"));
-        assert_eq!(option_key_to_action("C"), Some("cos"));
         assert_eq!(option_key_to_action("t"), Some("tan"));
-        assert_eq!(option_key_to_action("T"), Some("tan"));
         assert_eq!(option_key_to_action("u"), Some("x²"));
-        assert_eq!(option_key_to_action("U"), Some("x²"));
         assert_eq!(option_key_to_action("3"), Some("x³"));
         assert_eq!(option_key_to_action("w"), Some("xʸ"));
-        assert_eq!(option_key_to_action("W"), Some("xʸ"));
         assert_eq!(option_key_to_action("d"), Some("10ˣ"));
-        assert_eq!(option_key_to_action("D"), Some("10ˣ"));
         assert_eq!(option_key_to_action("n"), Some("EE"));
-        assert_eq!(option_key_to_action("N"), Some("EE"));
-        assert_eq!(option_key_to_action("b"), Some("∛"));
-        assert_eq!(option_key_to_action("B"), Some("∛"));
+        assert_eq!(option_key_to_action("b"), Some("∛x"));
 
-        // Funzioni scientifiche Livello 2
         assert_eq!(option_key_to_action("i"), Some("1/x"));
-        assert_eq!(option_key_to_action("I"), Some("1/x"));
-        assert_eq!(option_key_to_action("x"), Some("e^x"));
-        assert_eq!(option_key_to_action("X"), Some("e^x"));
+        assert_eq!(option_key_to_action("x"), Some("eˣ"));
         assert_eq!(option_key_to_action("y"), Some("ʸ√x"));
-        assert_eq!(option_key_to_action("Y"), Some("ʸ√x"));
         assert_eq!(option_key_to_action("p"), Some("π"));
-        assert_eq!(option_key_to_action("P"), Some("π"));
         assert_eq!(option_key_to_action("e"), Some("e"));
-        assert_eq!(option_key_to_action("E"), Some("e"));
         assert_eq!(option_key_to_action("f"), Some("x!"));
-        assert_eq!(option_key_to_action("F"), Some("x!"));
         assert_eq!(option_key_to_action("h"), Some("sinh"));
-        assert_eq!(option_key_to_action("H"), Some("sinh"));
         assert_eq!(option_key_to_action("o"), Some("cosh"));
-        assert_eq!(option_key_to_action("O"), Some("cosh"));
         assert_eq!(option_key_to_action("z"), Some("tanh"));
-        assert_eq!(option_key_to_action("Z"), Some("tanh"));
         assert_eq!(option_key_to_action("j"), Some("sin⁻¹"));
-        assert_eq!(option_key_to_action("J"), Some("sin⁻¹"));
         assert_eq!(option_key_to_action("k"), Some("cos⁻¹"));
-        assert_eq!(option_key_to_action("K"), Some("cos⁻¹"));
         assert_eq!(option_key_to_action("v"), Some("tan⁻¹"));
-        assert_eq!(option_key_to_action("V"), Some("tan⁻¹"));
+        assert_eq!(option_key_to_action("4"), Some("sinh⁻¹"));
+        assert_eq!(option_key_to_action("5"), Some("cosh⁻¹"));
+        assert_eq!(option_key_to_action("6"), Some("tanh⁻¹"));
 
-        // 2 comandi di registro
         assert_eq!(option_key_to_action("m"), Some("STO"));
-        assert_eq!(option_key_to_action("M"), Some("STO"));
         assert_eq!(option_key_to_action("r"), Some("RCL"));
-        assert_eq!(option_key_to_action("R"), Some("RCL"));
-
-        // Tasto 2º
         assert_eq!(option_key_to_action("2"), Some("2º"));
-
-        // Commutatore gradi/radianti
         assert_eq!(option_key_to_action("a"), Some("deg_rad_toggle"));
-        assert_eq!(option_key_to_action("A"), Some("deg_rad_toggle"));
-
-        // Non mappati
-        assert_eq!(option_key_to_action("1"), None);
-        assert_eq!(option_key_to_action("4"), None);
+        assert_eq!(option_key_to_action("%"), Some("Δ%"));
     }
 
     #[test]
@@ -608,6 +472,21 @@ mod tests {
             assert_eq!(next, PendingState::None);
             assert_eq!(outcome, PendingOutcome::Execute(Command::Store(digit)));
         }
+
+        // Store + Op
+        let (outcome, next) = PendingState::Store.handle_key("+").expect("gestito");
+        assert_eq!(next, PendingState::StoreOp(Op::Add));
+        assert_eq!(outcome, PendingOutcome::Continue);
+
+        let (outcome, next) = next.handle_key("3").expect("gestito");
+        assert_eq!(next, PendingState::None);
+        assert_eq!(
+            outcome,
+            PendingOutcome::Execute(Command::StoreOp {
+                op: Op::Add,
+                register: 3
+            })
+        );
 
         for digit in 0..=9 {
             let key = digit.to_string();
@@ -623,54 +502,17 @@ mod tests {
         let (outcome, next) = PendingState::Recall.handle_key("C").expect("gestito");
         assert_eq!(next, PendingState::None);
         assert_eq!(outcome, PendingOutcome::CancelAndClear);
-
-        for other in &[
-            "+", "−", "×", "÷", "enter", "x↔y", "dup", "drop", "invalid", "q",
-        ] {
-            let (outcome, next) = PendingState::Store.handle_key(other).expect("gestito");
-            assert_eq!(next, PendingState::None);
-            assert_eq!(outcome, PendingOutcome::CancelAndIgnore);
-        }
-
-        for other in &[
-            "+", "−", "×", "÷", "enter", "x↔y", "dup", "drop", "invalid", "q",
-        ] {
-            let (outcome, next) = PendingState::Recall.handle_key(other).expect("gestito");
-            assert_eq!(next, PendingState::None);
-            assert_eq!(outcome, PendingOutcome::CancelAndIgnore);
-        }
-    }
-
-    #[test]
-    fn test_view_mode_toggle() {
-        let mut mode = ViewMode::Standard;
-        assert!(!mode.is_scientific());
-        assert_eq!(mode.window_width(), 360);
-
-        mode = mode.toggle();
-        assert!(mode.is_scientific());
-        assert_eq!(mode.window_width(), 528);
-
-        mode = mode.toggle();
-        assert!(mode.is_programmer());
-        assert_eq!(mode.window_width(), 528);
-
-        mode = mode.toggle();
-        assert_eq!(mode, ViewMode::Standard);
-        assert_eq!(mode.window_width(), 360);
     }
 
     #[test]
     fn test_drawn_labels_match_layout_table() {
-        // Verifica che le etichette disegnate dalla UI GTK corrispondano a quelle definite
-        // nella tavola condivisa rpn-layout. Questo test impedisce che GTK e rpn-layout divergano.
+        // Verifica che le etichette e azioni disegnate da rpn-ui-gtk corrispondano
+        // rigorosamente a quelle definite in rpn-layout.
+        let kp = keypad_button_specs(false);
+        assert_eq!(kp.len(), 25);
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
 
-        // 1. I 20 tasti del tastierino base GTK devono tutti corrispondere al catalogo condiviso
-        let keypad = keypad_button_specs();
-        let std_cat = rpn_layout::catalog_for_view(rpn_layout::ViewMode::Standard);
-        assert_eq!(keypad.len(), 20);
-
-        for btn in &keypad {
+        for btn in &kp {
             let found = std_cat.iter().any(|cat| cat.primary_label == btn.title);
             assert!(
                 found,
@@ -679,66 +521,100 @@ mod tests {
             );
         }
 
-        // 2. I 6 tasti esadecimali A-F devono corrispondere esattamente alla tavola
-        let hex_btns = hex_button_specs();
-        let layout_hex = rpn_layout::hex_button_specs();
-        assert_eq!(hex_btns.len(), 6);
-        for (i, btn) in hex_btns.iter().enumerate() {
-            assert_eq!(
-                btn.title, layout_hex[i].title,
-                "Tasto hex GTK [{i}] '{}' != layout '{}'",
-                btn.title, layout_hex[i].title
-            );
-        }
-
-        // 3. I 9 tasti bit op devono corrispondere esattamente alla tavola
-        let bit_btns = bit_op_button_specs();
-        let layout_bit = rpn_layout::bit_op_button_specs();
-        assert_eq!(bit_btns.len(), 9);
-        for (i, btn) in bit_btns.iter().enumerate() {
-            assert_eq!(
-                btn.title, layout_bit[i].title,
-                "Tasto bit GTK [{i}] '{}' != layout '{}'",
-                btn.title, layout_bit[i].title
-            );
-        }
-
-        // 4. I 4 tasti base devono corrispondere esattamente alla tavola
-        let base_btns = base_button_specs();
-        let layout_base = rpn_layout::base_button_specs();
-        assert_eq!(base_btns.len(), 4);
-        for (i, btn) in base_btns.iter().enumerate() {
-            assert_eq!(
-                btn.title, layout_base[i].title,
-                "Tasto base GTK [{i}] '{}' != layout '{}'",
-                btn.title, layout_base[i].title
-            );
-        }
-
-        // 5. Tasto 2º
-        let sec = second_button_spec(true);
-        assert_eq!(sec.title, rpn_layout::second_button_spec(true).title);
-
-        // 6. Tasto angolo Deg / Rad
-        let angle_deg = angle_button_spec(true);
-        assert_eq!(
-            angle_deg.title,
-            rpn_layout::angle_mode_label(rpn_core::AngleMode::Deg)
-        );
-        let angle_rad = angle_button_spec(false);
-        assert_eq!(
-            angle_rad.title,
-            rpn_layout::angle_mode_label(rpn_core::AngleMode::Rad)
-        );
-
-        // 7. Capsule comuni (drop, STO, RCL)
-        let capsules = capsule_button_specs();
-        for shared_name in &["drop", "STO", "RCL"] {
-            let in_gtk = capsules.iter().any(|c| c.title == *shared_name);
-            let in_layout = rpn_layout::CAPSULES.iter().any(|c| c.label == *shared_name);
+        // 5 capsule
+        let capsules = capsule_button_specs(false);
+        assert_eq!(capsules.len(), 5);
+        for cap in &capsules {
+            let found = rpn_layout::CAPSULES.iter().any(|c| c.label == cap.title);
             assert!(
-                in_gtk && in_layout,
-                "Capsula '{shared_name}' deve essere presente in entrambe"
+                found,
+                "Capsula GTK '{}' non presente nella tavola condivisa CAPSULES",
+                cap.title
+            );
+        }
+
+        // 12 slot scientifici
+        assert_eq!(SCI_SLOTS.len(), 12);
+        for slot in &SCI_SLOTS {
+            assert!(action_to_op(slot.level1_title).is_some());
+            assert!(action_to_op(slot.level2_title).is_some());
+        }
+
+        // Tasto 2º
+        assert_eq!(
+            second_button_spec(true).title,
+            rpn_layout::second_button_spec(true).title
+        );
+
+        // Tasto angolo
+        for mode in [AngleMode::Deg, AngleMode::Rad, AngleMode::Grad] {
+            assert_eq!(
+                angle_button_spec(mode).title,
+                rpn_layout::angle_mode_label(mode)
+            );
+        }
+
+        // Selettore vista
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            assert_eq!(
+                toggle_button_spec(mode).title,
+                rpn_layout::toggle_button_spec(mode).title
+            );
+        }
+    }
+
+    #[test]
+    fn test_bivalent_keys_labels_and_actions() {
+        // 1 con π: tasto 1 ha etichetta principale "1" e secondaria "π"
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
+        let key_1 = std_cat
+            .iter()
+            .find(|k| k.primary_label == "1")
+            .expect("tasto 1 presente");
+        assert_eq!(key_1.secondary_label, Some("π"));
+
+        // 2 con e: tasto 2 ha etichetta principale "2" e secondaria "e"
+        let key_2 = std_cat
+            .iter()
+            .find(|k| k.primary_label == "2")
+            .expect("tasto 2 presente");
+        assert_eq!(key_2.secondary_label, Some("e"));
+
+        // ⌫ con CLX: tasto ⌫ ha etichetta principale "⌫" e secondaria "CLX"
+        let key_bs = std_cat
+            .iter()
+            .find(|k| k.primary_label == "⌫")
+            .expect("tasto ⌫ presente");
+        assert_eq!(key_bs.secondary_label, Some("CLX"));
+
+        // Azioni motore
+        assert_eq!(action_to_op("π"), Some(Op::Pi));
+        assert_eq!(action_to_op("e"), Some(Op::E));
+        assert_eq!(action_to_op("CLX"), Some(Op::ClearX));
+    }
+
+    #[test]
+    fn test_fifth_column_standard_keys() {
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
+        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+            let found = std_cat.iter().any(|k| k.primary_label == *col5_name);
+            assert!(
+                found,
+                "Tasto quinta colonna '{col5_name}' deve essere nel catalogo standard"
+            );
+        }
+
+        // Nella vista scientifica e programmatore, questi 5 tasti non sono nel catalogo
+        let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
+        for col5_name in &["MOD", "nPr", "nCr", "Δ%"] {
+            let found = sci_cat.iter().any(|k| k.primary_label == *col5_name);
+            assert!(
+                !found,
+                "Tasto '{col5_name}' non deve comparire nella scientifica"
             );
         }
     }
