@@ -27,13 +27,42 @@ fn print_usage(to_stderr: bool) {
             -s, --stack     In modalità REPL, stampa l'intero stack dopo ogni riga\n    \
             -e <ESPR>       Valuta l'espressione fornita come stringa\n    \
             -h, --help      Mostra questo messaggio di aiuto\n    \
-            -V, --version   Mostra la versione del programma",
+            -V, --version   Mostra la versione del programma\n\n\
+        COMANDI SPECIALI:\n    \
+            conv            Elenca tutte le conversioni disponibili\n    \
+            const           Elenca tutte le costanti fisiche disponibili",
         env!("CARGO_PKG_VERSION")
     );
     if to_stderr {
         eprintln!("{text}");
     } else {
         println!("{text}");
+    }
+}
+
+fn print_conversions() {
+    for family in rpn_catalog::FAMILIES {
+        for c in family.conversions {
+            println!(
+                "[{}] {} → {} ({} → {})",
+                family.name, c.symbol_from, c.symbol_to, c.from, c.to
+            );
+        }
+    }
+}
+
+fn format_constant_value(val: f64) -> String {
+    if val.abs() >= 1e-3 && val.abs() < 1e9 {
+        format!("{val}")
+    } else {
+        format!("{val:e}")
+    }
+}
+
+fn print_constants() {
+    for c in rpn_catalog::CONSTANTS {
+        let val_str = format_constant_value(c.value);
+        println!("{:<6} = {:<18} {} ({})", c.symbol, val_str, c.unit, c.name);
     }
 }
 
@@ -48,6 +77,11 @@ fn print_repl_help() {
             dup             Duplica la cima dello stack\n    \
             swap            Scambia i due elementi in cima allo stack\n    \
             drop            Elimina la cima dello stack\n\n    \
+        Conversioni e costanti:\n    \
+            conv <da> <a>   Converte X tra unità di misura (es. conv m ft)\n    \
+            conv            Elenca tutte le conversioni disponibili\n    \
+            const <simbolo> Impila una costante fisica (es. const c)\n    \
+            const           Elenca i simboli delle costanti disponibili\n\n\
         Formato numerico:\n    \
             norm            Formato standard\n    \
             fix <n>         Formato a virgola fissa con <n> decimali (0-9)\n    \
@@ -92,6 +126,16 @@ fn run_repl(show_stack: bool) -> i32 {
 
                 if trimmed == "?" {
                     print_repl_help();
+                    continue;
+                }
+
+                if trimmed.eq_ignore_ascii_case("conv") {
+                    print_conversions();
+                    continue;
+                }
+
+                if trimmed.eq_ignore_ascii_case("const") {
+                    print_constants();
                     continue;
                 }
 
@@ -163,6 +207,18 @@ fn main() {
         process::exit(0);
     }
 
+    // rpn conv -> elenca le conversioni disponibili
+    if args.len() == 2 && args[1].eq_ignore_ascii_case("conv") {
+        print_conversions();
+        process::exit(0);
+    }
+
+    // rpn const -> elenca le costanti fisiche disponibili
+    if args.len() == 2 && args[1].eq_ignore_ascii_case("const") {
+        print_constants();
+        process::exit(0);
+    }
+
     // rpn -s | --stack (senza altri argomenti) -> REPL con visualizzazione dello stack
     if args.len() == 2 && (args[1] == "-s" || args[1] == "--stack") {
         let code = run_repl(true);
@@ -189,6 +245,16 @@ fn main() {
     } else {
         args[1..].join(" ")
     };
+
+    if expr.trim().eq_ignore_ascii_case("conv") {
+        print_conversions();
+        process::exit(0);
+    }
+
+    if expr.trim().eq_ignore_ascii_case("const") {
+        print_constants();
+        process::exit(0);
+    }
 
     let mut engine = Engine::new();
     match engine.eval_line(&expr) {

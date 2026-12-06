@@ -1,0 +1,11 @@
+[package]
+name = "rpn-catalog"
+description = "Catalogo condiviso di conversioni di unità di misura e costanti fisiche per RPN."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Zero dipendenze esterne: catalogo dati puro.

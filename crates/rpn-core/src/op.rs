@@ -67,6 +67,9 @@ pub enum Op {
     // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
     ToHms,
     ToH,
+    // Conversioni di unità e costanti fisiche dal catalogo (Fase 9d)
+    Conv(u16),
+    Const(u16),
 }
 
 impl Op {
@@ -124,8 +127,9 @@ impl Op {
             | Op::BitNot
             | Op::ByteFlip
             | Op::ToHms
-            | Op::ToH => 1,
-            Op::Clear | Op::Pi | Op::E | Op::Enter | Op::LastX | Op::ClearX => 0,
+            | Op::ToH
+            | Op::Conv(_) => 1,
+            Op::Clear | Op::Pi | Op::E | Op::Enter | Op::LastX | Op::ClearX | Op::Const(_) => 0,
         }
     }
 
@@ -269,6 +273,8 @@ impl Op {
             Op::PercentChange => "Δ%",
             Op::ToHms => "→HMS",
             Op::ToH => "→H",
+            Op::Conv(_) => "conv",
+            Op::Const(_) => "const",
         }
     }
 }
@@ -348,6 +354,8 @@ mod tests {
         // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
         assert_eq!(Op::ToHms.arity(), 1);
         assert_eq!(Op::ToH.arity(), 1);
+        assert_eq!(Op::Conv(0).arity(), 1);
+        assert_eq!(Op::Const(0).arity(), 0);
     }
 
     #[test]
@@ -662,6 +670,8 @@ mod tests {
         assert_eq!(Op::PercentChange.symbol(), "Δ%");
         assert_eq!(Op::ToHms.symbol(), "→HMS");
         assert_eq!(Op::ToH.symbol(), "→H");
+        assert_eq!(Op::Conv(0).symbol(), "conv");
+        assert_eq!(Op::Const(0).symbol(), "const");
     }
 
     #[test]

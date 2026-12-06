@@ -1040,6 +1040,24 @@ impl Engine {
                         let top = Some(res);
                         Outcome::Applied { op, top }
                     }
+                    Op::Conv(idx) => {
+                        let conv = rpn_catalog::get_conversion(idx)
+                            .ok_or(RpnError::BadConversionIndex(idx))?;
+                        let last = found - 1;
+                        let v = self.stack[last].as_f64();
+                        let res = Value::Real(conv.kind.convert(v));
+                        self.stack[last] = res;
+                        let top = Some(res);
+                        Outcome::Applied { op, top }
+                    }
+                    Op::Const(idx) => {
+                        let c = rpn_catalog::get_constant(idx)
+                            .ok_or(RpnError::BadConstantIndex(idx))?;
+                        let val = Value::Real(c.value);
+                        self.stack.push(val);
+                        let top = Some(val);
+                        Outcome::Applied { op, top }
+                    }
                 };
 
                 if let Some(x) = x_before {
@@ -1399,6 +1417,7 @@ const fn is_numeric_op(op: Op) -> bool {
             | Op::PercentChange
             | Op::ToHms
             | Op::ToH
+            | Op::Conv(_)
     )
 }
 
@@ -6154,5 +6173,263 @@ mod tests {
         assert!(engine.undo());
         assert_eq!(engine.stack(), &[Value::Real(200.0), Value::Real(10.0)]);
         assert_eq!(engine.last_x(), Value::Real(0.0));
+    }
+
+    #[test]
+    fn test_phase_9d_linear_conversions() {
+        let mut engine = Engine::new();
+
+        // 1 m → ft (3,28084): valore atteso 1/0.3048 = 3.2808398950131233...
+        engine.eval_line("1 conv m ft").expect("1 conv m ft");
+        let ft = engine.top().unwrap().as_f64();
+        assert!((ft - (1.0 / 0.3048)).abs() < 1e-12);
+        assert!((ft - 3.280839895013123).abs() < 1e-12);
+
+        // Anche in forma postfissa: 1 m ft conv
+        engine.clear();
+        engine.eval_line("1 m ft conv").expect("1 m ft conv");
+        assert!((engine.top().unwrap().as_f64() - (1.0 / 0.3048)).abs() < 1e-12);
+
+        // 1 kg → lb (2,20462): valore atteso 1/0.45359237 = 2.2046226218487757...
+        engine.clear();
+        engine.eval_line("1 conv kg lb").expect("1 conv kg lb");
+        let lb = engine.top().unwrap().as_f64();
+        assert!((lb - (1.0 / 0.45359237)).abs() < 1e-12);
+        assert!((lb - 2.2046226218487757).abs() < 1e-12);
+
+        // 1 km/h → m/s (0,2777…): valore atteso 1/3.6 = 0.2777777777777778...
+        engine.clear();
+        engine
+            .eval_line("1 conv km/h m/s")
+            .expect("1 conv km/h m/s");
+        let ms = engine.top().unwrap().as_f64();
+        assert!((ms - (1.0 / 3.6)).abs() < 1e-12);
+
+        // 1 mi → km (1,609344): esatto per definizione internazionale
+        engine.clear();
+        engine.eval_line("1 conv mi km").expect("1 conv mi km");
+        assert_eq!(engine.top().unwrap().as_f64(), 1.609344);
+
+        // 1 in → cm (2,54): esatto per definizione (25.4 mm)
+        engine.clear();
+        engine.eval_line("1 conv in cm").expect("1 conv in cm");
+        assert_eq!(engine.top().unwrap().as_f64(), 2.54);
+
+        // 1 GB → MiB (953,674…): esatto 10^9 / 2^20 = 953.67431640625
+        engine.clear();
+        engine.eval_line("1 conv GB MiB").expect("1 conv GB MiB");
+        assert_eq!(engine.top().unwrap().as_f64(), 953.67431640625);
+    }
+
+    #[test]
+    fn test_phase_9d_temperature_fixed_points_and_roundtrip() {
+        let mut engine = Engine::new();
+
+        // 0 °C → 32 °F
+        engine.eval_line("0 conv °C °F").expect("0 °C -> °F");
+        assert_eq!(engine.top().unwrap().as_f64(), 32.0);
+
+        // 100 °C → 212 °F
+        engine.clear();
+        engine.eval_line("100 conv °C °F").expect("100 °C -> °F");
+        assert_eq!(engine.top().unwrap().as_f64(), 212.0);
+
+        // 0 °C → 273.15 K
+        engine.clear();
+        engine.eval_line("0 conv °C K").expect("0 °C -> K");
+        assert_eq!(engine.top().unwrap().as_f64(), 273.15);
+
+        // Giro completo °C → °F → °C con tolleranza dichiarata 1e-12
+        // Giustificazione tolleranza: 5/9 e 9/5 in virgola mobile binaria IEEE 754 accumulano ~1-2 ulp.
+        engine.clear();
+        engine.eval_line("37.0 conv °C °F").expect("37 °C -> °F");
+        let deg_f = engine.top().unwrap().as_f64();
+        assert!((deg_f - 98.6).abs() < 1e-12);
+        engine.eval_line("conv °F °C").expect("°F -> °C");
+        let deg_c_back = engine.top().unwrap().as_f64();
+        assert!((deg_c_back - 37.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_phase_9d_linear_roundtrip() {
+        let mut engine = Engine::new();
+
+        // Giro completo lineare: 1 m → ft → m
+        // Tolleranza dichiarata: 1e-14
+        // Giustificazione: precisione doppia IEEE 754 con epsilon 2.22e-16; una divisione
+        // per 0.3048 seguita da moltiplicazione per 0.3048 accumula al più 2 ulp (~4.4e-16).
+        engine.eval_line("1.0 conv m ft").expect("1 m -> ft");
+        engine.eval_line("conv ft m").expect("ft -> m");
+        let back = engine.top().unwrap().as_f64();
+        assert!((back - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn test_phase_9d_si_constants_exact() {
+        let mut engine = Engine::new();
+
+        // I primi 5 valori SI (2019) esatti bit a bit
+        engine.eval_line("const c").expect("const c");
+        assert_eq!(engine.top().unwrap().as_f64(), 299_792_458.0);
+
+        engine.clear();
+        engine.eval_line("const h").expect("const h");
+        assert_eq!(engine.top().unwrap().as_f64(), 6.626_070_15e-34);
+
+        engine.clear();
+        engine.eval_line("const e").expect("const e");
+        assert_eq!(engine.top().unwrap().as_f64(), 1.602_176_634e-19);
+
+        engine.clear();
+        engine.eval_line("const k_B").expect("const k_B");
+        assert_eq!(engine.top().unwrap().as_f64(), 1.380_649e-23);
+
+        engine.clear();
+        engine.eval_line("const N_A").expect("const N_A");
+        assert_eq!(engine.top().unwrap().as_f64(), 6.022_140_76e23);
+
+        // Altre costanti richieste
+        engine.clear();
+        engine.eval_line("const g").expect("const g");
+        assert_eq!(engine.top().unwrap().as_f64(), 9.80665);
+
+        engine.clear();
+        engine.eval_line("const G").expect("const G");
+        assert_eq!(engine.top().unwrap().as_f64(), 6.67430e-11);
+
+        engine.clear();
+        engine.eval_line("const m_e").expect("const m_e");
+        assert_eq!(engine.top().unwrap().as_f64(), 9.109_383_701_5e-31);
+
+        engine.clear();
+        engine.eval_line("const m_p").expect("const m_p");
+        assert_eq!(engine.top().unwrap().as_f64(), 1.672_621_923_69e-27);
+
+        engine.clear();
+        engine.eval_line("const R").expect("const R");
+        assert_eq!(engine.top().unwrap().as_f64(), 8.314_462_618_153_24);
+    }
+
+    #[test]
+    fn test_phase_9d_lastx_and_lifting() {
+        let mut engine = Engine::new();
+
+        // 1. LAST X e sollevamento dopo `conv`:
+        // La conversione consuma X, scrive LAST X, abilita il sollevamento e lascia il risultato in X.
+        engine.eval_line("100 50").expect("100 50");
+        assert_eq!(engine.stack(), &[Value::Real(100.0), Value::Real(50.0)]);
+
+        engine.eval_line("conv m ft").expect("conv m ft");
+        let ft = engine.top().unwrap().as_f64();
+        assert!((ft - (50.0 / 0.3048)).abs() < 1e-12);
+        // LAST X contiene il valore di X precedente alla conversione (50.0)
+        assert_eq!(engine.last_x(), Value::Real(50.0));
+
+        // Invocando lastx, 50.0 viene rimesso in cima
+        engine.eval_line("lastx").expect("lastx");
+        assert_eq!(engine.top(), Some(Value::Real(50.0)));
+        assert_eq!(engine.depth(), 3);
+
+        // Sollevamento abilitato dopo conv: inserire un nuovo numero NON sovrascrive X ma fa push
+        engine.clear();
+        engine.eval_line("10 conv m ft").expect("10 conv m ft");
+        assert_eq!(engine.depth(), 1);
+        engine.eval_line("42").expect("42");
+        assert_eq!(engine.depth(), 2);
+        assert_eq!(engine.top(), Some(Value::Real(42.0)));
+
+        // 2. LAST X e sollevamento dopo `const`:
+        // La costante impila (spinge il valore) e abilita il sollevamento; non tocca LAST X.
+        engine.clear();
+        engine.eval_line("10 20 +").expect("10 20 +");
+        assert_eq!(engine.last_x(), Value::Real(20.0));
+        assert_eq!(engine.depth(), 1);
+
+        engine.eval_line("const c").expect("const c");
+        assert_eq!(engine.depth(), 2);
+        assert_eq!(engine.top(), Some(Value::Real(299_792_458.0)));
+        // LAST X è inalterato (ancora 20.0)
+        assert_eq!(engine.last_x(), Value::Real(20.0));
+
+        // Sollevamento abilitato dopo const: nuovo numero fa push
+        engine.eval_line("7").expect("7");
+        assert_eq!(engine.depth(), 3);
+        assert_eq!(engine.top(), Some(Value::Real(7.0)));
+    }
+
+    #[test]
+    fn test_phase_9d_underflow_and_errors() {
+        let mut engine = Engine::new();
+
+        // Underflow per conv su stack vuoto
+        let err = engine.eval_line("conv m ft").unwrap_err();
+        match err {
+            RpnError::StackUnderflow { op, needed, found } => {
+                assert_eq!(op, Op::Conv(0));
+                assert_eq!(needed, 1);
+                assert_eq!(found, 0);
+            }
+            _ => panic!("atteso StackUnderflow, ottenuto {:?}", err),
+        }
+
+        // Unità sconosciuta
+        let err = engine.eval_line("1 conv nonesisto ft").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::UnknownUnit {
+                token: "nonesisto".to_string()
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "unità sconosciuta: 'nonesisto'. Usa 'conv' per l'elenco delle conversioni disponibili"
+        );
+
+        // Conversione non disponibile tra unità incompatibili
+        let err = engine.eval_line("1 conv m kg").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::UnknownConversion {
+                from: "m".to_string(),
+                to: "kg".to_string()
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "conversione non disponibile da 'm' a 'kg'. Usa 'conv' per l'elenco delle conversioni disponibili"
+        );
+
+        // Costante sconosciuta
+        let err = engine.eval_line("const nonesisto").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::UnknownConstant {
+                token: "nonesisto".to_string()
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            "costante sconosciuta: 'nonesisto'. Usa 'const' per l'elenco delle costanti disponibili"
+        );
+
+        // Indice fuori catalogo per Op::Conv e Op::Const non causa panico
+        let err = engine.apply(Op::Conv(9999)).unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::StackUnderflow {
+                op: Op::Conv(9999),
+                needed: 1,
+                found: 0
+            }
+        );
+
+        engine.eval_line("1").unwrap();
+        let err = engine.apply(Op::Conv(9999)).unwrap_err();
+        assert_eq!(err, RpnError::BadConversionIndex(9999));
+        assert_eq!(err.to_string(), "indice di conversione non valido: 9999");
+
+        let err = engine.apply(Op::Const(9999)).unwrap_err();
+        assert_eq!(err, RpnError::BadConstantIndex(9999));
+        assert_eq!(err.to_string(), "indice di costante non valido: 9999");
     }
 }

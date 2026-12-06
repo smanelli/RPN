@@ -51,6 +51,23 @@ pub enum RpnError {
     NotIntegerBit,
     /// Valore o argomenti fuori dominio per l'operazione.
     DomainError,
+    /// Unità di misura sconosciuta nel catalogo conversioni.
+    UnknownUnit {
+        token: String,
+    },
+    /// Conversione tra unità note ma non compatibili o non disponibile nel catalogo.
+    UnknownConversion {
+        from: String,
+        to: String,
+    },
+    /// Costante fisica sconosciuta nel catalogo.
+    UnknownConstant {
+        token: String,
+    },
+    /// Indice di conversione non valido.
+    BadConversionIndex(u16),
+    /// Indice di costante fisica non valido.
+    BadConstantIndex(u16),
 }
 
 impl std::fmt::Display for RpnError {
@@ -104,6 +121,30 @@ impl std::fmt::Display for RpnError {
             }
             Self::NotIntegerBit => {
                 write!(f, "operazione riservata agli interi: 'bit'")
+            }
+            Self::UnknownUnit { token } => {
+                write!(
+                    f,
+                    "unità sconosciuta: '{token}'. Usa 'conv' per l'elenco delle conversioni disponibili"
+                )
+            }
+            Self::UnknownConversion { from, to } => {
+                write!(
+                    f,
+                    "conversione non disponibile da '{from}' a '{to}'. Usa 'conv' per l'elenco delle conversioni disponibili"
+                )
+            }
+            Self::UnknownConstant { token } => {
+                write!(
+                    f,
+                    "costante sconosciuta: '{token}'. Usa 'const' per l'elenco delle costanti disponibili"
+                )
+            }
+            Self::BadConversionIndex(idx) => {
+                write!(f, "indice di conversione non valido: {idx}")
+            }
+            Self::BadConstantIndex(idx) => {
+                write!(f, "indice di costante non valido: {idx}")
             }
         }
     }

@@ -13,3 +13,4 @@ path = "src/main.rs"
 
 [dependencies]
 rpn-core.workspace = true
+rpn-catalog.workspace = true

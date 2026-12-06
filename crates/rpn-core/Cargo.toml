@@ -8,4 +8,5 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+rpn-catalog.workspace = true
 # Zero dipendenze: il motore usa solo la std (DESIGN.md, D8).

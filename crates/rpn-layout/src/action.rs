@@ -107,6 +107,8 @@ impl Action {
                 Op::Ee => "EE",
                 Op::Enter => "enter",
                 Op::Clear => "clear",
+                Op::Conv(_) => "conv",
+                Op::Const(_) => "const",
             },
             Self::Digit(d) => match d {
                 0 => "0",

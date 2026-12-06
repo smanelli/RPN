@@ -54,6 +54,20 @@ impl Command {
 impl std::fmt::Display for Command {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Op(Op::Conv(idx)) => {
+                if let Some(c) = rpn_catalog::get_conversion(*idx) {
+                    write!(f, "conv {} {}", c.symbol_from, c.symbol_to)
+                } else {
+                    write!(f, "conv {idx}")
+                }
+            }
+            Self::Op(Op::Const(idx)) => {
+                if let Some(c) = rpn_catalog::get_constant(*idx) {
+                    write!(f, "const {}", c.symbol)
+                } else {
+                    write!(f, "const {idx}")
+                }
+            }
             Self::Op(op) => write!(f, "{}", op.symbol()),
             Self::Store(n) => write!(f, "sto {n}"),
             Self::StoreOp { op, register } => match op {
@@ -241,6 +255,72 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
             token: format!("{head} {}", tokens[1]),
         })?;
         return Ok(Some((Command::SetFrac(den), 2)));
+    }
+
+    // Comandi di conversione: prefisso `conv <da> <a>`
+    if head.eq_ignore_ascii_case("conv") {
+        if tokens.len() < 3 {
+            return Err(RpnError::UnknownToken {
+                token:
+                    "conv richiede <da> <a>. Usa 'conv' per l'elenco delle conversioni disponibili"
+                        .to_string(),
+            });
+        }
+        let idx = match rpn_catalog::find_conversion(tokens[1], tokens[2]) {
+            Ok(i) => i,
+            Err(rpn_catalog::ConversionLookupError::UnknownFromUnit(u)) => {
+                return Err(RpnError::UnknownUnit { token: u });
+            }
+            Err(rpn_catalog::ConversionLookupError::UnknownToUnit(u)) => {
+                return Err(RpnError::UnknownUnit { token: u });
+            }
+            Err(rpn_catalog::ConversionLookupError::NoConversion { from, to }) => {
+                return Err(RpnError::UnknownConversion { from, to });
+            }
+        };
+        return Ok(Some((Command::Op(Op::Conv(idx)), 3)));
+    }
+
+    // Comandi di conversione: postfisso `<da> <a> conv`
+    if tokens.len() >= 3 && tokens[2].eq_ignore_ascii_case("conv") {
+        let idx = match rpn_catalog::find_conversion(tokens[0], tokens[1]) {
+            Ok(i) => i,
+            Err(rpn_catalog::ConversionLookupError::UnknownFromUnit(u)) => {
+                return Err(RpnError::UnknownUnit { token: u });
+            }
+            Err(rpn_catalog::ConversionLookupError::UnknownToUnit(u)) => {
+                return Err(RpnError::UnknownUnit { token: u });
+            }
+            Err(rpn_catalog::ConversionLookupError::NoConversion { from, to }) => {
+                return Err(RpnError::UnknownConversion { from, to });
+            }
+        };
+        return Ok(Some((Command::Op(Op::Conv(idx)), 3)));
+    }
+
+    // Costanti fisiche: prefisso `const <simbolo>`
+    if head.eq_ignore_ascii_case("const") {
+        if tokens.len() < 2 {
+            return Err(RpnError::UnknownToken {
+                token:
+                    "const richiede <simbolo>. Usa 'const' per l'elenco delle costanti disponibili"
+                        .to_string(),
+            });
+        }
+        let sym = tokens[1];
+        let idx = rpn_catalog::find_constant(sym).ok_or_else(|| RpnError::UnknownConstant {
+            token: sym.to_string(),
+        })?;
+        return Ok(Some((Command::Op(Op::Const(idx)), 2)));
+    }
+
+    // Costanti fisiche: postfisso `<simbolo> const`
+    if tokens.len() >= 2 && tokens[1].eq_ignore_ascii_case("const") {
+        let sym = tokens[0];
+        let idx = rpn_catalog::find_constant(sym).ok_or_else(|| RpnError::UnknownConstant {
+            token: sym.to_string(),
+        })?;
+        return Ok(Some((Command::Op(Op::Const(idx)), 2)));
     }
 
     if let Some(op) = Op::from_token(head) {

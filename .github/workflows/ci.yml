@@ -46,10 +46,10 @@ jobs:
         run: rustc --version && cargo --version
       - name: Verifica formattazione
         run: cargo fmt --all --check -- --config newline_style=Unix
-      - name: Clippy (rpn-core, rpn-cli, rpn-layout, rpn-prefs, rpn-ui-win32)
-        run: cargo clippy -p rpn-core -p rpn-cli -p rpn-layout -p rpn-prefs -p rpn-ui-win32 --all-targets -- -D warnings
-      - name: Test (rpn-core, rpn-cli, rpn-layout, rpn-prefs, rpn-ui-win32)
-        run: cargo test -p rpn-core -p rpn-cli -p rpn-layout -p rpn-prefs -p rpn-ui-win32
+      - name: Clippy (rpn-core, rpn-cli, rpn-catalog, rpn-layout, rpn-prefs, rpn-ui-win32)
+        run: cargo clippy -p rpn-core -p rpn-cli -p rpn-catalog -p rpn-layout -p rpn-prefs -p rpn-ui-win32 --all-targets -- -D warnings
+      - name: Test (rpn-core, rpn-cli, rpn-catalog, rpn-layout, rpn-prefs, rpn-ui-win32)
+        run: cargo test -p rpn-core -p rpn-cli -p rpn-catalog -p rpn-layout -p rpn-prefs -p rpn-ui-win32
       - name: Compilazione binario Windows (release)
         run: cargo build --release -p rpn-ui-win32
       - name: Cattura screenshot delle tre viste (WIC PNG)

@@ -12,6 +12,7 @@ pub use command::{Command, REGISTERS};
 pub use engine::{AngleMode, Base, Engine, MAX_UNDO_DEPTH, NumberMode, Outcome};
 pub use error::RpnError;
 pub use op::Op;
+pub use rpn_catalog;
 pub use value::{
     DisplayFormat, DisplayStyle, Num, Value, char_for, format_value, format_value_styled,
 };

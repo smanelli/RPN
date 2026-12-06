@@ -1143,3 +1143,125 @@ fn test_cli_phase_8u_percent() {
         "Atteso divisione per zero per mod, trovato: {stderr}"
     );
 }
+
+#[test]
+fn test_phase_9d_cli_conv_and_const() {
+    // 1. rpn conv: elenca le conversioni disponibili (famiglie comprese) in una riga per voce
+    let (code, stdout_conv, stderr) = run_rpn(&["conv"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert!(stdout_conv.contains("[lunghezza] m → ft"));
+    assert!(stdout_conv.contains("[temperatura] °C → °F"));
+    assert!(stdout_conv.contains("[dati] GB → MiB"));
+    // Tutte le 10 famiglie sono presenti nell'elenco
+    for fam in &[
+        "lunghezza",
+        "massa",
+        "temperatura",
+        "volume",
+        "velocità",
+        "pressione",
+        "energia",
+        "angolo",
+        "tempo",
+        "dati",
+    ] {
+        assert!(
+            stdout_conv.contains(&format!("[{fam}]")),
+            "Famiglia '{fam}' mancante nell'elenco conv"
+        );
+    }
+
+    // 2. rpn const: elenca i simboli delle costanti
+    let (code, stdout_const, stderr) = run_rpn(&["const"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert!(stdout_const.contains("c "));
+    assert!(stdout_const.contains("299792458"));
+    assert!(stdout_const.contains("h "));
+    assert!(stdout_const.contains("6.62607015e-34"));
+    assert!(stdout_const.contains("k_B"));
+    assert!(stdout_const.contains("N_A"));
+
+    // 3. rpn -e conv e rpn -e const
+    let (code, stdout_e_conv, stderr) = run_rpn(&["-e", "conv"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert_eq!(stdout_conv, stdout_e_conv);
+
+    let (code, stdout_e_const, stderr) = run_rpn(&["-e", "const"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert_eq!(stdout_const, stdout_e_const);
+
+    // 4. Espressioni di conversione
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 conv m ft"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    let val: f64 = stdout.trim().parse().expect("numero valido da stdout");
+    assert!((val - (1.0 / 0.3048)).abs() < 1e-12);
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 m ft conv"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    let val: f64 = stdout.trim().parse().expect("numero valido da stdout");
+    assert!((val - (1.0 / 0.3048)).abs() < 1e-12);
+
+    // 5. Espressioni con costanti
+    let (code, stdout, stderr) = run_rpn(&["-e", "const c"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert_eq!(stdout.trim(), "299792458");
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "const c 2 *"]);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert_eq!(stdout.trim(), "599584916");
+
+    // 6. Errori in italiano con suggerimento
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 conv foo ft"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains(
+            "unità sconosciuta: 'foo'. Usa 'conv' per l'elenco delle conversioni disponibili"
+        ),
+        "Messaggio d'errore errato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 conv m baz"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains(
+            "unità sconosciuta: 'baz'. Usa 'conv' per l'elenco delle conversioni disponibili"
+        ),
+        "Messaggio d'errore errato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "1 conv m kg"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("conversione non disponibile da 'm' a 'kg'. Usa 'conv' per l'elenco delle conversioni disponibili"),
+        "Messaggio d'errore errato: {stderr}"
+    );
+
+    let (code, stdout, stderr) = run_rpn(&["-e", "const foo"]);
+    assert_eq!(code, Some(1));
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains(
+            "costante sconosciuta: 'foo'. Usa 'const' per l'elenco delle costanti disponibili"
+        ),
+        "Messaggio d'errore errato: {stderr}"
+    );
+
+    // 7. Modalità REPL
+    let input = "conv\nconst\n1 conv m ft\nconst c\nq\n";
+    let (code, stdout, stderr) = run_rpn_with_stdin(&[], input);
+    assert_eq!(code, Some(0));
+    assert!(stderr.is_empty());
+    assert!(stdout.contains("[lunghezza] m → ft"));
+    assert!(stdout.contains("299792458"));
+}
