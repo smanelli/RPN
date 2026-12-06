@@ -31,3 +31,22 @@ jobs:
         run: bash scripts/check.sh
         env:
           RPN_SKIP_GTK: ${{ runner.os == 'Linux' && '0' || '1' }}
+
+  windows:
+    name: fmt + clippy + test (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Configura git (fine riga LF)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - name: Mostra la toolchain (pinnata da rust-toolchain.toml)
+        run: rustc --version && cargo --version
+      - name: Verifica formattazione
+        run: cargo fmt --all --check -- --config newline_style=Unix
+      - name: Clippy (rpn-core, rpn-cli, rpn-layout)
+        run: cargo clippy -p rpn-core -p rpn-cli -p rpn-layout --all-targets -- -D warnings
+      - name: Test (rpn-core, rpn-cli, rpn-layout)
+        run: cargo test -p rpn-core -p rpn-cli -p rpn-layout
