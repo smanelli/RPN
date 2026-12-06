@@ -281,22 +281,9 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
         return Ok(Some((Command::Op(Op::Conv(idx)), 3)));
     }
 
-    // Comandi di conversione: postfisso `<da> <a> conv`
-    if tokens.len() >= 3 && tokens[2].eq_ignore_ascii_case("conv") {
-        let idx = match rpn_catalog::find_conversion(tokens[0], tokens[1]) {
-            Ok(i) => i,
-            Err(rpn_catalog::ConversionLookupError::UnknownFromUnit(u)) => {
-                return Err(RpnError::UnknownUnit { token: u });
-            }
-            Err(rpn_catalog::ConversionLookupError::UnknownToUnit(u)) => {
-                return Err(RpnError::UnknownUnit { token: u });
-            }
-            Err(rpn_catalog::ConversionLookupError::NoConversion { from, to }) => {
-                return Err(RpnError::UnknownConversion { from, to });
-            }
-        };
-        return Ok(Some((Command::Op(Op::Conv(idx)), 3)));
-    }
+    // Nessuna forma postfissa `<da> <a> conv`: guardava `tokens[2]` senza sapere dove si trova la
+    // scansione, quindi qualunque espressione con due token prima di `conv` (es. `2 1 conv m ft`)
+    // veniva letta come conversione da `2` a `1`. La forma è `conv <da> <a>`, come `fix 2`.
 
     // Costanti fisiche: prefisso `const <simbolo>`
     if head.eq_ignore_ascii_case("const") {
@@ -314,14 +301,9 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
         return Ok(Some((Command::Op(Op::Const(idx)), 2)));
     }
 
-    // Costanti fisiche: postfisso `<simbolo> const`
-    if tokens.len() >= 2 && tokens[1].eq_ignore_ascii_case("const") {
-        let sym = tokens[0];
-        let idx = rpn_catalog::find_constant(sym).ok_or_else(|| RpnError::UnknownConstant {
-            token: sym.to_string(),
-        })?;
-        return Ok(Some((Command::Op(Op::Const(idx)), 2)));
-    }
+    // Nessuna forma postfissa `<simbolo> const`, per lo stesso motivo del `conv`: guardava
+    // `tokens[1]` senza sapere dove si trova la scansione, quindi `7 const c` (costante dopo un
+    // numero) veniva letto come «costante '7'». La forma è `const <simbolo>`.
 
     if let Some(op) = Op::from_token(head) {
         return Ok(Some((Command::Op(op), 1)));
@@ -610,6 +592,21 @@ mod tests {
         assert_eq!(parse(&["-0.5"]), Ok(None));
         assert_eq!(parse(&["foo"]), Ok(None));
         assert_eq!(parse(&[]), Ok(None));
+    }
+
+    /// La forma è `conv <da> <a>`; non esiste un postfisso `<da> <a> conv`.
+    ///
+    /// Con la scansione a metà riga, un ramo che guardava `tokens[2] == "conv"` leggeva
+    /// `2 1 conv m ft` come la conversione da `2` a `1` (misurato: «unità sconosciuta: '2'»).
+    #[test]
+    fn test_conv_only_prefix_form() {
+        // In testa alla riga non c'è nessun comando: sono due numeri.
+        assert_eq!(parse(&["2", "1", "conv", "m", "ft"]), Ok(None));
+        // Il prefisso resta: `conv m ft` è una conversione a tre token.
+        assert!(matches!(parse(&["conv", "m", "ft"]), Ok(Some((_, 3)))));
+        // Idem per le costanti: `7 const c` non è «costante 7».
+        assert_eq!(parse(&["7", "const", "c"]), Ok(None));
+        assert!(matches!(parse(&["const", "c"]), Ok(Some((_, 2)))));
     }
 
     #[test]

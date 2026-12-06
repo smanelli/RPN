@@ -6185,10 +6185,8 @@ mod tests {
         assert!((ft - (1.0 / 0.3048)).abs() < 1e-12);
         assert!((ft - 3.280839895013123).abs() < 1e-12);
 
-        // Anche in forma postfissa: 1 m ft conv
-        engine.clear();
-        engine.eval_line("1 m ft conv").expect("1 m ft conv");
-        assert!((engine.top().unwrap().as_f64() - (1.0 / 0.3048)).abs() < 1e-12);
+        // La forma è solo `conv <da> <a>`; il postfisso `1 m ft conv` non esiste
+        // (vedi `command::tests::test_conv_only_prefix_form`).
 
         // 1 kg → lb (2,20462): valore atteso 1/0.45359237 = 2.2046226218487757...
         engine.clear();

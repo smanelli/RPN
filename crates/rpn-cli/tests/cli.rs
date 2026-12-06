@@ -1201,11 +1201,11 @@ fn test_phase_9d_cli_conv_and_const() {
     let val: f64 = stdout.trim().parse().expect("numero valido da stdout");
     assert!((val - (1.0 / 0.3048)).abs() < 1e-12);
 
-    let (code, stdout, stderr) = run_rpn(&["-e", "1 m ft conv"]);
-    assert_eq!(code, Some(0));
-    assert!(stderr.is_empty());
-    let val: f64 = stdout.trim().parse().expect("numero valido da stdout");
-    assert!((val - (1.0 / 0.3048)).abs() < 1e-12);
+    // Il postfisso `1 m ft conv` non esiste: la forma è `conv <da> <a>`. Un ramo postfisso
+    // leggeva `tokens[2]` senza sapere dov'era la scansione e rompeva `2 1 conv m ft`.
+    let (code, _stdout, stderr) = run_rpn(&["-e", "1 m ft conv"]);
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("sconosciuto") || stderr.contains("sconosciuta"));
 
     // 5. Espressioni con costanti
     let (code, stdout, stderr) = run_rpn(&["-e", "const c"]);
