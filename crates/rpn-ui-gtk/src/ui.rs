@@ -13,8 +13,8 @@ use rpn_core::{
 };
 
 use crate::prefs::{
-    load_preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
-    save_pref_view_mode,
+    AppearanceMode, load_preferences, save_pref_angle_mode, save_pref_appearance,
+    save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
 };
 use crate::spec::{
     ButtonSpec, CAPSULES, DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, SCI_SLOTS, ViewMode,
@@ -25,8 +25,9 @@ use crate::spec::{
     option_key_to_action, scientific_action_for_slot, second_button_spec, toggle_button_spec,
 };
 
-/// Foglio di stile CSS dell'applicazione (tema scuro coerente, bordi arrotondati 12px, arancione #ff9f0a).
+/// Foglio di stile CSS dell'applicazione (supporto tema chiaro e scuro).
 const CSS_DATA: &str = r#"
+/* Stile base contenitore */
 window, .background {
     background-color: #1e1e1e;
     color: #ffffff;
@@ -128,24 +129,6 @@ button.calc-btn:active {
 }
 
 button.calc-btn label {
-    color: #ffffff;
-}
-
-/* Pulsanti arancioni: operatori ÷ × − + enter e capsule */
-button.calc-btn.orange-btn {
-    background-color: #ff9f0a;
-    color: #ffffff;
-}
-
-button.calc-btn.orange-btn:hover {
-    background-color: #ffb340;
-}
-
-button.calc-btn.orange-btn:active {
-    background-color: #c77700;
-}
-
-button.calc-btn.orange-btn label {
     color: #ffffff;
 }
 
@@ -258,6 +241,157 @@ button.calc-btn.hex-btn {
     border-radius: 12px;
 }
 
+/* ===== TEMA CHIARO (Applicato quando la finestra ha classe theme-light) ===== */
+window.theme-light, .theme-light .main-container, .theme-light.background {
+    background-color: #f2f2f7;
+    color: #000000;
+}
+
+.theme-light .display-label-prefix {
+    color: #6e6e73;
+}
+
+.theme-light .display-label-prefix.prefix-x {
+    color: #000000;
+}
+
+.theme-light .display-label {
+    color: #6e6e73;
+}
+
+.theme-light .display-label.display-label-x {
+    color: #000000;
+}
+
+.theme-light .stack-label {
+    color: #6e6e73;
+}
+
+.theme-light .format-indicator-label {
+    color: #6e6e73;
+}
+
+.theme-light .display-separator {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn.menu-btn {
+    background-color: #e5e5ea;
+    color: #000000;
+}
+
+.theme-light button.calc-btn.menu-btn:hover {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.theme-light button.calc-btn:hover {
+    background-color: #e5e5ea;
+}
+
+.theme-light button.calc-btn:active {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.toggle-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.toggle-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.angle-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.angle-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.capsule-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.capsule-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.base-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.base-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.bit-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.bit-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.second-btn {
+    background-color: #ffcc00;
+    color: #1e1e1e;
+    border: none;
+}
+
+.theme-light button.calc-btn.second-btn label {
+    color: #1e1e1e;
+}
+
+.theme-light button.calc-btn.second-btn.second-btn-active {
+    background-color: #424242;
+    border: 1px solid #ffcc00;
+    color: #ffcc00;
+}
+
+.theme-light button.calc-btn.second-btn.second-btn-active label {
+    color: #ffcc00;
+}
+
+/* Pulsanti arancioni: identici in entrambi i temi */
+button.calc-btn.orange-btn, .theme-light button.calc-btn.orange-btn {
+    background-color: #ff9f0a;
+    color: #ffffff;
+    border: none;
+}
+
+button.calc-btn.orange-btn:hover, .theme-light button.calc-btn.orange-btn:hover {
+    background-color: #ffb340;
+}
+
+button.calc-btn.orange-btn:active, .theme-light button.calc-btn.orange-btn:active {
+    background-color: #c77700;
+}
+
+button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label {
+    color: #ffffff;
+}
+
 /* Dimensioni del testo dei pulsanti */
 button.calc-btn.font-24 label {
     font-size: 24px;
@@ -302,15 +436,38 @@ button.calc-btn.font-9 label {
 
 /// Imposta o aggiorna la visualizzazione a due righe su un pulsante con Pango markup.
 pub fn update_dual_label(btn: &gtk4::Button, top_text: &str, bot_text: &str, is_second: bool) {
-    let markup = if is_second {
-        format!(
-            "<span size=\"12000\" color=\"#ffd60a\" weight=\"bold\">{top_text}</span>\n<span size=\"18000\" color=\"#8e8e93\">{bot_text}</span>"
-        )
+    let is_dark = libadwaita::StyleManager::default().is_dark();
+    update_dual_label_styled(btn, top_text, bot_text, is_second, is_dark);
+}
+
+/// Imposta o aggiorna la visualizzazione a due righe su un pulsante specificando esplicitamente se il tema è scuro.
+pub fn update_dual_label_styled(
+    btn: &gtk4::Button,
+    top_text: &str,
+    bot_text: &str,
+    is_second: bool,
+    is_dark: bool,
+) {
+    let top_color = if is_second {
+        "#ffd60a"
+    } else if is_dark {
+        "#e6c300"
     } else {
-        format!(
-            "<span size=\"12000\" color=\"#e6c300\">{top_text}</span>\n<span size=\"18000\" color=\"#ffffff\">{bot_text}</span>"
-        )
+        "#b27b00"
     };
+
+    let bot_color = if is_second {
+        if is_dark { "#8e8e93" } else { "#6e6e73" }
+    } else if is_dark {
+        "#ffffff"
+    } else {
+        "#000000"
+    };
+
+    let top_weight = if is_second { "weight=\"bold\"" } else { "" };
+    let markup = format!(
+        "<span size=\"12000\" color=\"{top_color}\" {top_weight}>{top_text}</span>\n<span size=\"18000\" color=\"{bot_color}\">{bot_text}</span>"
+    );
     if let Some(child) = btn.child()
         && let Ok(label) = child.downcast::<gtk4::Label>()
     {
@@ -339,6 +496,7 @@ pub struct UiWidgets {
     pub menu_button: gtk4::MenuButton,
     pub format_action: gio::SimpleAction,
     pub decimals_action: gio::SimpleAction,
+    pub appearance_action: gio::SimpleAction,
     pub angle_button: gtk4::Button,
     pub toggle_button: gtk4::Button,
     pub second_button: gtk4::Button,
@@ -359,6 +517,7 @@ pub struct AppState {
     pub buffer: RefCell<String>,
     pub pending: RefCell<PendingState>,
     pub view_mode: RefCell<ViewMode>,
+    pub appearance_mode: RefCell<AppearanceMode>,
     pub second_function: RefCell<bool>,
     pub widgets: UiWidgets,
     pub window: libadwaita::ApplicationWindow,
@@ -373,6 +532,7 @@ impl AppController {
         initial_view: ViewMode,
         initial_angle: AngleMode,
         initial_style: DisplayStyle,
+        initial_appearance: AppearanceMode,
         widgets: UiWidgets,
         window: libadwaita::ApplicationWindow,
     ) -> Self {
@@ -385,10 +545,47 @@ impl AppController {
             buffer: RefCell::new(String::new()),
             pending: RefCell::new(PendingState::None),
             view_mode: RefCell::new(initial_view),
+            appearance_mode: RefCell::new(initial_appearance),
             second_function: RefCell::new(false),
             widgets,
             window,
         }))
+    }
+
+    /// Restituisce la modalità dell'aspetto corrente.
+    #[must_use]
+    pub fn appearance_mode(&self) -> AppearanceMode {
+        *self.0.appearance_mode.borrow()
+    }
+
+    /// Imposta la modalità dell'aspetto (Sistema, Chiaro, Scuro) applicandola a libadwaita e salvandola.
+    pub fn set_appearance(&self, mode: AppearanceMode) {
+        *self.0.appearance_mode.borrow_mut() = mode;
+        let sm = libadwaita::StyleManager::default();
+        match mode {
+            AppearanceMode::System => sm.set_color_scheme(libadwaita::ColorScheme::Default),
+            AppearanceMode::Light => sm.set_color_scheme(libadwaita::ColorScheme::ForceLight),
+            AppearanceMode::Dark => sm.set_color_scheme(libadwaita::ColorScheme::ForceDark),
+        }
+        self.0
+            .widgets
+            .appearance_action
+            .set_state(&mode.as_str().to_variant());
+        save_pref_appearance(mode);
+        self.sync_theme_css_classes(sm.is_dark());
+    }
+
+    /// Sincronizza le classi CSS della finestra (`theme-light` o `theme-dark`) e aggiorna le etichette bivalenti.
+    pub fn sync_theme_css_classes(&self, is_dark: bool) {
+        let win = &self.0.window;
+        if is_dark {
+            win.remove_css_class("theme-light");
+            win.add_css_class("theme-dark");
+        } else {
+            win.remove_css_class("theme-dark");
+            win.add_css_class("theme-light");
+        }
+        self.update_second_function_appearance(*self.0.second_function.borrow());
     }
 
     /// Restituisce le 4 etichette dei registri (T:, Z:, Y:, X:).
@@ -1043,6 +1240,7 @@ pub fn build_ui(
     initial_view: ViewMode,
     initial_angle: AngleMode,
     initial_style: DisplayStyle,
+    initial_appearance: AppearanceMode,
 ) -> (libadwaita::ApplicationWindow, AppController) {
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
@@ -1069,7 +1267,7 @@ pub fn build_ui(
         .resizable(false)
         .build();
 
-    // Creazione delle azioni per il menu Formato numerico
+    // Creazione delle azioni per il menu Formato numerico e Aspetto
     let format_action = gio::SimpleAction::new_stateful(
         "display_format",
         Some(glib::VariantTy::STRING),
@@ -1080,11 +1278,17 @@ pub fn build_ui(
         Some(glib::VariantTy::INT32),
         &(initial_style.decimals as i32).to_variant(),
     );
+    let appearance_action = gio::SimpleAction::new_stateful(
+        "appearance",
+        Some(glib::VariantTy::STRING),
+        &initial_appearance.as_str().to_variant(),
+    );
 
     window.add_action(&format_action);
     window.add_action(&decimals_action);
+    window.add_action(&appearance_action);
 
-    // Modello di menu per le impostazioni di formato
+    // Modello di menu per le impostazioni di formato e aspetto
     let menu = gio::Menu::new();
 
     let format_section = gio::Menu::new();
@@ -1105,8 +1309,14 @@ pub fn build_ui(
     }
     menu.append_section(Some("Decimali"), &decimals_section);
 
+    let appearance_section = gio::Menu::new();
+    appearance_section.append(Some("Sistema"), Some("win.appearance::system"));
+    appearance_section.append(Some("Chiaro"), Some("win.appearance::light"));
+    appearance_section.append(Some("Scuro"), Some("win.appearance::dark"));
+    menu.append_section(Some("Aspetto"), &appearance_section);
+
     let menu_btn = gtk4::MenuButton::new();
-    menu_btn.set_tooltip_text(Some("Formato numerico e decimali"));
+    menu_btn.set_tooltip_text(Some("Formato numerico, decimali e aspetto"));
     menu_btn.set_menu_model(Some(&menu));
     menu_btn.add_css_class("calc-btn");
     menu_btn.add_css_class("menu-btn");
@@ -1329,6 +1539,7 @@ pub fn build_ui(
         menu_button: menu_btn,
         format_action: format_action.clone(),
         decimals_action: decimals_action.clone(),
+        appearance_action: appearance_action.clone(),
         angle_button: angle_button.clone(),
         toggle_button: toggle_btn.clone(),
         second_button: second_button.clone(),
@@ -1352,6 +1563,7 @@ pub fn build_ui(
         initial_view,
         initial_angle,
         initial_style,
+        initial_appearance,
         widgets,
         window.clone(),
     );
@@ -1373,6 +1585,16 @@ pub fn build_ui(
             act.set_state(&val.to_variant());
             let d = val.clamp(0, 9) as u8;
             ctrl_for_dec.select_decimals(d);
+        }
+    });
+
+    // Collega l'azione di cambio aspetto (Sistema, Chiaro, Scuro)
+    let ctrl_for_app = controller.clone();
+    appearance_action.connect_activate(move |act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<String>()) {
+            act.set_state(&val.to_variant());
+            let mode = crate::prefs::AppearanceMode::from_str_lossy(&val);
+            ctrl_for_app.set_appearance(mode);
         }
     });
 
@@ -1582,6 +1804,16 @@ pub fn build_ui(
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
 
+    // Configura l'aspetto iniziale
+    controller.set_appearance(initial_appearance);
+
+    // Ascolta notifiche di cambio tema scuro/chiaro dal sistema libadwaita
+    let ctrl_for_dark = controller.clone();
+    let sm = libadwaita::StyleManager::default();
+    sm.connect_dark_notify(move |sm| {
+        ctrl_for_dark.sync_theme_css_classes(sm.is_dark());
+    });
+
     // Controller per eventi da tastiera
     setup_keyboard_events(&window, &controller);
 
@@ -1597,6 +1829,18 @@ fn setup_keyboard_events(window: &libadwaita::ApplicationWindow, controller: &Ap
         let is_ctrl = state.contains(gdk::ModifierType::CONTROL_MASK)
             || state.contains(gdk::ModifierType::SUPER_MASK);
         let is_alt = state.contains(gdk::ModifierType::ALT_MASK);
+
+        // Ciclo aspetto con Ctrl+Shift+T
+        if is_ctrl && state.contains(gdk::ModifierType::SHIFT_MASK) {
+            match key {
+                gdk::Key::t | gdk::Key::T => {
+                    let next = ctrl.appearance_mode().cycle();
+                    ctrl.set_appearance(next);
+                    return glib::Propagation::Stop;
+                }
+                _ => {}
+            }
+        }
 
         // Scorciatoie con Ctrl (o Cmd)
         if is_ctrl {
@@ -1734,9 +1978,14 @@ pub fn dump_window_to_png(
     let width = window.width() as f64;
     let height = window.height() as f64;
 
-    // Riempie il rettangolo di sfondo con il colore scuro #1e1e1e (30/255) per solidità e contrasto
+    // Sfondo coerente con l'aspetto: scuro #1e1e1e o chiaro #f2f2f7
+    let is_dark = libadwaita::StyleManager::default().is_dark();
     let rect = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-    let bg_color = gdk::RGBA::new(30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 1.0);
+    let bg_color = if is_dark {
+        gdk::RGBA::new(30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 1.0)
+    } else {
+        gdk::RGBA::new(242.0 / 255.0, 242.0 / 255.0, 247.0 / 255.0, 1.0)
+    };
     snapshot.append_color(&bg_color, &rect);
 
     paintable.snapshot(&snapshot, width, height);
@@ -1754,4 +2003,49 @@ pub fn dump_window_to_png(
     texture.save_to_png(path).map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+/// Calcola la luminanza media (0.0..255.0) di un'immagine PNG.
+pub fn compute_average_luminance_png(path: &std::path::Path) -> Result<f64, String> {
+    let file = gio::File::for_path(path);
+    let texture = gtk4::gdk::Texture::from_file(&file)
+        .map_err(|e| format!("Impossibile caricare PNG '{}': {e}", path.display()))?;
+    let width = texture.width() as usize;
+    let height = texture.height() as usize;
+    if width == 0 || height == 0 {
+        return Err("Dimensioni immagine non valide".to_string());
+    }
+    let stride = width * 4;
+    let mut buffer = vec![0u8; stride * height];
+    texture.download(&mut buffer, stride);
+
+    let mut total_lum = 0.0f64;
+    let total_pixels = width * height;
+    for chunk in buffer.as_chunks::<4>().0 {
+        let r = chunk[0] as f64;
+        let g = chunk[1] as f64;
+        let b = chunk[2] as f64;
+        // Formula luminanza ITU-R BT.601
+        let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        total_lum += lum;
+    }
+    Ok(total_lum / (total_pixels as f64))
+}
+
+/// Confronta la luminanza media di due immagini PNG (Chiaro e Scuro) verificando che la differenza
+/// sia almeno pari alla soglia specificata (predefinito 40.0).
+pub fn verify_theme_contrast(
+    path_light: &std::path::Path,
+    path_dark: &std::path::Path,
+) -> Result<(f64, f64, f64), String> {
+    let lum_light = compute_average_luminance_png(path_light)?;
+    let lum_dark = compute_average_luminance_png(path_dark)?;
+    let diff = (lum_light - lum_dark).abs();
+    if diff < 40.0 {
+        return Err(format!(
+            "Differenza di luminanza insufficiente: {:.2} (Chiaro: {:.2}, Scuro: {:.2}) < soglia 40.0",
+            diff, lum_light, lum_dark
+        ));
+    }
+    Ok((lum_light, lum_dark, diff))
 }

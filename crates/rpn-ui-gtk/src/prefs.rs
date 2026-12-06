@@ -1,265 +1,15 @@
-//! Gestione delle preferenze dell'applicazione su file INI.
+//! Gestione delle preferenze dell'applicazione su file INI per Linux/GTK.
 //!
-//! Rispetta la decisione architetturale: niente GSettings.
-//! Le preferenze sono memorizzate in formato INI semplice:
-//! - `$RPN_CONFIG_DIR/prefs.ini` se `RPN_CONFIG_DIR` è impostata;
-//! - altrimenti `$XDG_CONFIG_HOME/rpn/prefs.ini`;
-//! - altrimenti `$HOME/.config/rpn/prefs.ini` (fallback su `.config/rpn/prefs.ini`).
-//!
-//! Nessuna operazione va mai in panico: valori mancanti o sconosciuti ripiegano
-//! silenziosamente sui valori predefiniti.
+//! Re-esporta l'implementazione condivisa da `rpn_prefs`.
+//! Rispetta la decisione architetturale: niente GSettings, formato INI semplice
+//! e nessuna operazione va mai in panico.
 
-use std::path::{Path, PathBuf};
-
-use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle};
-use rpn_layout::ViewMode;
-
-pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
-pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
-pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
-pub const PREF_KEY_APPEARANCE: &str = "appearance";
-pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
-pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
-
-/// Insieme delle preferenze persistite dell'applicazione.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Preferences {
-    pub view_mode: ViewMode,
-    pub angle_mode: AngleMode,
-    pub programmer_base: Base,
-    pub appearance: Option<String>,
-    pub display_style: DisplayStyle,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            view_mode: ViewMode::Standard,
-            angle_mode: AngleMode::Deg,
-            programmer_base: Base::Dec,
-            appearance: None,
-            display_style: DisplayStyle::default(),
-        }
-    }
-}
-
-#[must_use]
-pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
-    match format {
-        DisplayFormat::Norm => "norm",
-        DisplayFormat::Fix => "fix",
-        DisplayFormat::Sci => "sci",
-        DisplayFormat::Eng => "eng",
-    }
-}
-
-#[must_use]
-pub fn display_format_from_str_lossy(s: &str) -> DisplayFormat {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "fix" => DisplayFormat::Fix,
-        "sci" => DisplayFormat::Sci,
-        "eng" => DisplayFormat::Eng,
-        _ => DisplayFormat::Norm,
-    }
-}
-
-/// Determina la directory di configurazione da utilizzare.
-#[must_use]
-pub fn config_dir_path() -> PathBuf {
-    if let Ok(dir) = std::env::var("RPN_CONFIG_DIR")
-        && !dir.trim().is_empty()
-    {
-        return PathBuf::from(dir.trim());
-    }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
-        && !xdg.trim().is_empty()
-    {
-        return PathBuf::from(xdg.trim()).join("rpn");
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.trim().is_empty()
-    {
-        return PathBuf::from(home.trim()).join(".config").join("rpn");
-    }
-    PathBuf::from(".config").join("rpn")
-}
-
-/// Determina il percorso assoluto del file `prefs.ini`.
-#[must_use]
-pub fn config_file_path() -> PathBuf {
-    config_dir_path().join("prefs.ini")
-}
-
-/// Esegue il parsing di una stringa in formato INI estraendo le preferenze note.
-///
-/// Qualsiasi linea non valida, commento o valore sconosciuto viene ignorato
-/// senza generare errori o panico.
-#[must_use]
-pub fn parse_ini(content: &str) -> Preferences {
-    let mut prefs = Preferences::default();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with('#')
-            || trimmed.starts_with(';')
-            || trimmed.starts_with('[')
-        {
-            continue;
-        }
-        if let Some((raw_k, raw_v)) = trimmed.split_once('=') {
-            let key = raw_k.trim().to_ascii_lowercase();
-            let val = raw_v.trim();
-            match key.as_str() {
-                PREF_KEY_VIEW_MODE => {
-                    prefs.view_mode = ViewMode::from_str_lossy(val);
-                }
-                PREF_KEY_ANGLE_MODE => {
-                    prefs.angle_mode = rpn_layout::angle_mode_from_str_lossy(val);
-                }
-                PREF_KEY_PROGRAMMER_BASE => {
-                    prefs.programmer_base = rpn_layout::base_from_str_lossy(val);
-                }
-                PREF_KEY_APPEARANCE => {
-                    prefs.appearance = Some(val.to_string());
-                }
-                PREF_KEY_DISPLAY_FORMAT => {
-                    let tokens: Vec<&str> = val.split_whitespace().collect();
-                    if !tokens.is_empty() {
-                        prefs.display_style.format = display_format_from_str_lossy(tokens[0]);
-                        if tokens.len() >= 2
-                            && let Ok(d) = tokens[1].parse::<u8>()
-                            && d <= 9
-                        {
-                            prefs.display_style.decimals = d;
-                        }
-                    }
-                }
-                PREF_KEY_DISPLAY_DECIMALS => {
-                    if let Ok(d) = val.trim().parse::<u8>()
-                        && d <= 9
-                    {
-                        prefs.display_style.decimals = d;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    prefs
-}
-
-/// Serializza le preferenze correnti in una stringa INI leggibile.
-#[must_use]
-pub fn format_ini(prefs: &Preferences) -> String {
-    let mut out = String::from("[preferences]\n");
-    out.push_str(&format!(
-        "{PREF_KEY_VIEW_MODE} = {}\n",
-        prefs.view_mode.as_str()
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_ANGLE_MODE} = {}\n",
-        rpn_layout::angle_mode_as_str(prefs.angle_mode)
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_PROGRAMMER_BASE} = {}\n",
-        rpn_layout::base_as_str(prefs.programmer_base)
-    ));
-    if let Some(ref app) = prefs.appearance {
-        out.push_str(&format!("{PREF_KEY_APPEARANCE} = {app}\n"));
-    }
-    out.push_str(&format!(
-        "{PREF_KEY_DISPLAY_FORMAT} = {}\n",
-        display_format_as_str(prefs.display_style.format)
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_DISPLAY_DECIMALS} = {}\n",
-        prefs.display_style.decimals
-    ));
-    out
-}
-
-/// Carica le preferenze dal file indicato dal percorso.
-///
-/// Se il file non esiste o si verifica un errore di lettura, restituisce
-/// i valori predefiniti senza mai interrompere l'esecuzione.
-#[must_use]
-pub fn load_from_path(path: &Path) -> Preferences {
-    match std::fs::read_to_string(path) {
-        Ok(content) => parse_ini(&content),
-        Err(_) => Preferences::default(),
-    }
-}
-
-/// Salva le preferenze nel file indicato dal percorso.
-///
-/// Crea le directory genitrici necessarie se non ancora presenti.
-pub fn save_to_path(path: &Path, prefs: &Preferences) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let content = format_ini(prefs);
-    std::fs::write(path, content)
-}
-
-/// Carica le preferenze dall'ubicazione canonica (o da `RPN_CONFIG_DIR`).
-#[must_use]
-pub fn load_preferences() -> Preferences {
-    let path = config_file_path();
-    load_from_path(&path)
-}
-
-/// Salva le preferenze nell'ubicazione canonica (o in `RPN_CONFIG_DIR`).
-pub fn save_preferences(prefs: &Preferences) -> Result<(), std::io::Error> {
-    let path = config_file_path();
-    save_to_path(&path, prefs)
-}
-
-/// Salva la modalità della vista nelle preferenze.
-pub fn save_pref_view_mode(mode: ViewMode) {
-    let mut prefs = load_preferences();
-    prefs.view_mode = mode;
-    if let Err(err) = save_preferences(&prefs) {
-        eprintln!("rpn-ui-gtk: salvataggio preferenza vista fallito: {err}");
-    }
-}
-
-/// Salva l'unità angolare nelle preferenze.
-pub fn save_pref_angle_mode(mode: AngleMode) {
-    let mut prefs = load_preferences();
-    prefs.angle_mode = mode;
-    if let Err(err) = save_preferences(&prefs) {
-        eprintln!("rpn-ui-gtk: salvataggio preferenza angolo fallito: {err}");
-    }
-}
-
-/// Salva la base del programmatore nelle preferenze.
-pub fn save_pref_programmer_base(base: Base) {
-    let mut prefs = load_preferences();
-    prefs.programmer_base = base;
-    if let Err(err) = save_preferences(&prefs) {
-        eprintln!("rpn-ui-gtk: salvataggio preferenza base fallito: {err}");
-    }
-}
-
-/// Salva lo stile di visualizzazione nelle preferenze.
-pub fn save_pref_display_style(style: DisplayStyle) {
-    let mut prefs = load_preferences();
-    prefs.display_style = style;
-    if let Err(err) = save_preferences(&prefs) {
-        eprintln!("rpn-ui-gtk: salvataggio preferenza stile display fallito: {err}");
-    }
-}
-
-/// Rilegge lo stile di visualizzazione dalle preferenze.
-#[cfg_attr(not(test), allow(dead_code))]
-#[must_use]
-pub fn load_pref_display_style() -> DisplayStyle {
-    load_preferences().display_style
-}
+pub use rpn_prefs::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn test_missing_file_returns_defaults_without_panic() {
@@ -269,6 +19,7 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(prefs.appearance, AppearanceMode::System);
         assert_eq!(prefs.display_style, DisplayStyle::default());
     }
 
@@ -291,6 +42,7 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(prefs.appearance, AppearanceMode::System);
         assert_eq!(
             prefs.display_style,
             DisplayStyle {
@@ -313,7 +65,7 @@ mod tests {
             view_mode: ViewMode::Scientific,
             angle_mode: AngleMode::Grad,
             programmer_base: Base::Hex,
-            appearance: Some("dark".to_string()),
+            appearance: AppearanceMode::Dark,
             display_style: DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 5,
@@ -423,7 +175,7 @@ mod tests {
             view_mode: ViewMode::Programmer,
             angle_mode: AngleMode::Rad,
             programmer_base: Base::Bin,
-            appearance: None,
+            appearance: AppearanceMode::System,
             display_style: DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,

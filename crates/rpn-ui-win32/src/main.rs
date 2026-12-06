@@ -29,10 +29,12 @@ fn main() {
         DispatchMessageW, GetMessageW, MSG, TranslateMessage,
     };
 
-    // Lettura argomenti CLI (--dump-png, --verify-png, --view) o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW)
+    // Lettura argomenti CLI (--dump-png, --verify-png, --verify-themes, --view, --appearance) o variabili d'ambiente
     let mut dump_arg = None;
     let mut verify_arg = None;
+    let mut verify_themes_arg = None;
     let mut view_arg = None;
+    let mut appearance_arg = None;
     let args: Vec<String> = std::env::args().collect();
     let mut iter = args.into_iter().skip(1);
     while let Some(arg) = iter.next() {
@@ -48,12 +50,75 @@ fn main() {
             }
         } else if let Some(path) = arg.strip_prefix("--verify-png=") {
             verify_arg = Some(path.to_string());
+        } else if arg == "--verify-themes" || arg == "--verify-luminance" {
+            if let Some(val) = iter.next() {
+                verify_themes_arg = Some(val);
+            }
+        } else if let Some(pair) = arg
+            .strip_prefix("--verify-themes=")
+            .or_else(|| arg.strip_prefix("--verify-luminance="))
+        {
+            verify_themes_arg = Some(pair.to_string());
         } else if arg == "--view" {
             if let Some(val) = iter.next() {
                 view_arg = Some(val);
             }
         } else if let Some(view) = arg.strip_prefix("--view=") {
             view_arg = Some(view.to_string());
+        } else if arg == "--appearance" || arg == "--theme" {
+            if let Some(val) = iter.next() {
+                appearance_arg = Some(val);
+            }
+        } else if let Some(app_str) = arg
+            .strip_prefix("--appearance=")
+            .or_else(|| arg.strip_prefix("--theme="))
+        {
+            appearance_arg = Some(app_str.to_string());
+        }
+    }
+
+    // Modalità verifica contrasto tra screenshot Chiaro e Scuro
+    if let Some(verify_pair) = verify_themes_arg {
+        let parts: Vec<&str> = verify_pair.split(',').collect();
+        if parts.len() != 2 {
+            eprintln!(
+                "rpn-app-win32: formato --verify-themes non valido. Uso: --verify-themes=chiaro.png,scuro.png"
+            );
+            std::process::exit(1);
+        }
+        let p_light = PathBuf::from(parts[0]);
+        let p_dark = PathBuf::from(parts[1]);
+        match verify::compare_png_files_luminance(&p_light, &p_dark) {
+            Ok(report) => {
+                println!("=== VERIFICA CONTRASTO TEMI WIN32 ===");
+                println!(
+                    "Immagine Chiaro: {} (luminanza media: {:.2})",
+                    p_light.display(),
+                    report.luminance_light
+                );
+                println!(
+                    "Immagine Scuro:  {} (luminanza media: {:.2})",
+                    p_dark.display(),
+                    report.luminance_dark
+                );
+                println!(
+                    "Differenza: {:.2} (soglia richiesta: >= {:.2})",
+                    report.delta, report.threshold
+                );
+                if report.is_valid {
+                    println!("ESITO: OK (contrasto netto tra i due temi)");
+                    return;
+                }
+                eprintln!(
+                    "ESITO: FALLITO (differenza luminanza {:.2} < soglia {:.2})",
+                    report.delta, report.threshold
+                );
+                std::process::exit(1);
+            }
+            Err(err) => {
+                eprintln!("rpn-app-win32: errore verifica contrasto PNG: {err}");
+                std::process::exit(1);
+            }
         }
     }
 
@@ -96,6 +161,7 @@ fn main() {
 
     let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
     let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
+    let appearance_str_opt = appearance_arg.or_else(|| std::env::var("RPN_APPEARANCE").ok());
 
     let mut prefs = prefs::load_preferences();
     if let Some(ref view_str) = view_str_opt {
@@ -103,6 +169,9 @@ fn main() {
     }
     if let Ok(angle_str) = std::env::var("RPN_ANGLE_MODE") {
         prefs.angle_mode = rpn_layout::angle_mode_from_str_lossy(&angle_str);
+    }
+    if let Some(ref app_str) = appearance_str_opt {
+        prefs.appearance = prefs::AppearanceMode::from_str_lossy(app_str);
     }
 
     let hwnd = match ui::win::create_main_window(&prefs) {

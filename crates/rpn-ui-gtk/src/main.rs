@@ -13,10 +13,12 @@ use gtk4::glib;
 use gtk4::prelude::*;
 
 fn main() {
-    // Intercetta le opzioni --dump-png e --view prima di passarle a GApplication,
-    // oppure legge le variabili d'ambiente RPN_DUMP_PNG e RPN_VIEW.
+    // Intercetta opzioni CLI (--dump-png, --view, --appearance, --verify-themes)
+    // o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW, RPN_APPEARANCE).
     let mut dump_arg = None;
     let mut view_arg = None;
+    let mut appearance_arg = None;
+    let mut verify_themes_arg = None;
     let args: Vec<String> = std::env::args().collect();
     let mut filtered_args = Vec::with_capacity(args.len());
     let mut iter = args.into_iter();
@@ -33,12 +35,63 @@ fn main() {
             }
         } else if let Some(view) = arg.strip_prefix("--view=") {
             view_arg = Some(view.to_string());
+        } else if arg == "--appearance" || arg == "--theme" {
+            if let Some(val) = iter.next() {
+                appearance_arg = Some(val);
+            }
+        } else if let Some(app_str) = arg.strip_prefix("--appearance=") {
+            appearance_arg = Some(app_str.to_string());
+        } else if let Some(app_str) = arg.strip_prefix("--theme=") {
+            appearance_arg = Some(app_str.to_string());
+        } else if arg == "--verify-themes" {
+            if let Some(val) = iter.next() {
+                verify_themes_arg = Some(val);
+            }
+        } else if let Some(pair) = arg.strip_prefix("--verify-themes=") {
+            verify_themes_arg = Some(pair.to_string());
         } else {
             filtered_args.push(arg);
         }
     }
+
+    // Modalità verifica contrasto screenshot tra tema Chiaro e Scuro
+    if let Some(verify_pair) = verify_themes_arg {
+        let parts: Vec<&str> = verify_pair.split(',').collect();
+        if parts.len() != 2 {
+            eprintln!(
+                "rpn-app-gtk: formato --verify-themes non valido. Uso: --verify-themes=chiaro.png,scuro.png"
+            );
+            std::process::exit(1);
+        }
+        let p_light = std::path::Path::new(parts[0]);
+        let p_dark = std::path::Path::new(parts[1]);
+        match ui::verify_theme_contrast(p_light, p_dark) {
+            Ok((lum_light, lum_dark, diff)) => {
+                println!("=== VERIFICA CONTRASTO TEMI GTK ===");
+                println!(
+                    "Immagine Chiaro: {} (luminanza media: {:.2})",
+                    p_light.display(),
+                    lum_light
+                );
+                println!(
+                    "Immagine Scuro:  {} (luminanza media: {:.2})",
+                    p_dark.display(),
+                    lum_dark
+                );
+                println!("Differenza: {:.2} (soglia richiesta: >= 40.0)", diff);
+                println!("ESITO: OK (contrasto netto tra i due temi)");
+                return;
+            }
+            Err(err) => {
+                eprintln!("ESITO: FALLITO ({err})");
+                std::process::exit(1);
+            }
+        }
+    }
+
     let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
     let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
+    let appearance_str_opt = appearance_arg.or_else(|| std::env::var("RPN_APPEARANCE").ok());
     let prefs = prefs::load_preferences();
     let initial_view = if let Some(ref view) = view_str_opt {
         spec::ViewMode::from_str_lossy(view)
@@ -52,13 +105,24 @@ fn main() {
         .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
         .unwrap_or(prefs.angle_mode);
     let initial_style = prefs.display_style;
+    let initial_appearance = if let Some(ref app_str) = appearance_str_opt {
+        prefs::AppearanceMode::from_str_lossy(app_str)
+    } else {
+        prefs.appearance
+    };
 
     let app = libadwaita::Application::builder()
         .application_id("it.credem.rpn.gtk")
         .build();
 
     app.connect_activate(move |app| {
-        let (window, _controller) = ui::build_ui(app, initial_view, initial_angle, initial_style);
+        let (window, _controller) = ui::build_ui(
+            app,
+            initial_view,
+            initial_angle,
+            initial_style,
+            initial_appearance,
+        );
         window.present();
 
         // Modalità "fotografa e esci" per verifica visiva senza display permanente
@@ -792,5 +856,51 @@ mod tests {
         assert_eq!(y, "40");
         assert_eq!(z, "30");
         assert_eq!(t, "20");
+    }
+
+    #[test]
+    fn test_appearance_mode_cycle_and_mappings() {
+        use crate::prefs::AppearanceMode;
+
+        // Ciclo dei tre stati
+        assert_eq!(AppearanceMode::System.cycle(), AppearanceMode::Light);
+        assert_eq!(AppearanceMode::Light.cycle(), AppearanceMode::Dark);
+        assert_eq!(AppearanceMode::Dark.cycle(), AppearanceMode::System);
+
+        // Parsing tollerante con default Sistema
+        assert_eq!(
+            AppearanceMode::from_str_lossy("light"),
+            AppearanceMode::Light
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("chiaro"),
+            AppearanceMode::Light
+        );
+        assert_eq!(AppearanceMode::from_str_lossy("dark"), AppearanceMode::Dark);
+        assert_eq!(
+            AppearanceMode::from_str_lossy("scuro"),
+            AppearanceMode::Dark
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("system"),
+            AppearanceMode::System
+        );
+        assert_eq!(
+            AppearanceMode::from_str_lossy("alien_theme"),
+            AppearanceMode::System
+        );
+    }
+
+    #[test]
+    fn test_verify_theme_contrast_fails_on_identical_paths() {
+        let path = std::path::Path::new("screenshot-gtk-light.png");
+        if path.exists() {
+            // Verifica che il controllo fallisca se si confronta l'immagine con se stessa
+            let res = crate::ui::verify_theme_contrast(path, path);
+            assert!(
+                res.is_err(),
+                "Il controllo deve fallire su immagini identiche (delta 0 < 40)"
+            );
+        }
     }
 }

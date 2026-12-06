@@ -695,6 +695,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpn-prefs"
+version = "0.6.0"
+dependencies = [
+ "rpn-core",
+ "rpn-layout",
+]
+
+[[package]]
 name = "rpn-ui-gtk"
 version = "0.6.0"
 dependencies = [
@@ -702,6 +710,7 @@ dependencies = [
  "libadwaita",
  "rpn-core",
  "rpn-layout",
+ "rpn-prefs",
 ]
 
 [[package]]
@@ -721,6 +730,7 @@ version = "0.6.0"
 dependencies = [
  "rpn-core",
  "rpn-layout",
+ "rpn-prefs",
  "windows",
 ]
 

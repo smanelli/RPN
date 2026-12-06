@@ -18,6 +18,7 @@ pub mod win {
     use windows::Win32::Foundation::{
         COLORREF, E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
     };
+    use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CAPTUREBLT, COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT,
         COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWFRAME, COLOR_WINDOWTEXT,
@@ -34,6 +35,7 @@ pub mod win {
     };
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -44,19 +46,20 @@ pub mod win {
         MF_STRING, MSG, PM_REMOVE, PW_RENDERFULLCONTENT, PeekMessageW, PostQuitMessage,
         RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
         SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DRAWITEM,
-        WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-        WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
+        WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT,
+        WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX,
+        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
-    use windows::core::{PCWSTR, Result, w};
+    use windows::core::{PCSTR, PCWSTR, Result, w};
 
-    // Dichiarazione FFI con collegamento a user32.dll tramite la macro `windows::core::link!`
-    // fornita dalla versione in uso di `windows` (v0.101.0, che genera #[link(name = "user32.dll", kind = "raw-dylib")]).
+    // Dichiarazione FFI con collegamento a user32.dll e uxtheme.dll
     windows::core::link!("user32.dll" "system" fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL);
+    windows::core::link!("uxtheme.dll" "system" fn SetWindowTheme(hwnd: HWND, pszsubappname: PCWSTR, pszsubidlist: PCWSTR) -> windows::core::HRESULT);
 
     use crate::prefs::{
-        Preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
-        save_pref_view_mode,
+        AppearanceMode, Preferences, save_pref_angle_mode, save_pref_appearance,
+        save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
     };
     use crate::spec::{
         DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, compute_display_rows, to_win_x,
@@ -97,6 +100,137 @@ pub mod win {
 
     pub const IDM_DECIMALS_BASE: usize = 1040; // 1040..1049 per decimali 0..9
 
+    pub const IDM_APPEARANCE_SYSTEM: usize = 1050;
+    pub const IDM_APPEARANCE_LIGHT: usize = 1051;
+    pub const IDM_APPEARANCE_DARK: usize = 1052;
+
+    #[repr(i32)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[allow(dead_code)]
+    pub enum PreferredAppMode {
+        Default = 0,
+        AllowDark = 1,
+        ForceDark = 2,
+        ForceLight = 3,
+        Max = 4,
+    }
+
+    /// Rileva se il sistema operativo Windows è impostato in tema scuro tramite uxtheme.dll.
+    pub unsafe fn is_system_dark_mode() -> bool {
+        unsafe {
+            let uxtheme = LoadLibraryW(w!("uxtheme.dll")).unwrap_or_default();
+            if !uxtheme.is_invalid() {
+                // Ordinale 132: ShouldAppsUseDarkMode
+                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(132 as *const u8)) {
+                    let should_dark: unsafe extern "system" fn() -> windows::core::BOOL =
+                        std::mem::transmute(proc);
+                    return should_dark().as_bool();
+                }
+            }
+            false
+        }
+    }
+
+    /// Risolve se il tema effettivo deve essere scuro in base all'aspetto selezionato.
+    pub fn resolve_is_dark(mode: AppearanceMode) -> bool {
+        match mode {
+            AppearanceMode::Dark => true,
+            AppearanceMode::Light => false,
+            AppearanceMode::System => unsafe { is_system_dark_mode() },
+        }
+    }
+
+    /// Tavolozza dinamica dei colori e pennelli per tema chiaro e scuro.
+    #[derive(Debug, Clone)]
+    pub struct ThemePalette {
+        pub is_dark: bool,
+        pub brush_window: HBRUSH,
+        pub brush_display: HBRUSH,
+        pub brush_display_border: HBRUSH,
+        pub color_display_text_x: COLORREF,
+        pub color_display_text_other: COLORREF,
+        pub color_display_indicator: COLORREF,
+        pub brush_button_face: HBRUSH,
+        pub brush_button_border: HBRUSH,
+        pub color_button_primary: COLORREF,
+        pub color_button_secondary: COLORREF,
+        pub color_button_secondary_active: COLORREF,
+    }
+
+    impl ThemePalette {
+        pub fn new(is_dark: bool) -> Self {
+            if is_dark {
+                // Colori tema scuro (#1e1e1e)
+                let brush_window = unsafe { CreateSolidBrush(COLORREF(0x001E1E1E)) };
+                let brush_display = unsafe { CreateSolidBrush(COLORREF(0x001E1E1E)) };
+                let brush_display_border = unsafe { CreateSolidBrush(COLORREF(0x003A3838)) };
+                let color_display_text_x = COLORREF(0x00FFFFFF);
+                let color_display_text_other = COLORREF(0x00938E8E);
+                let color_display_indicator = COLORREF(0x002B94F5);
+                let brush_button_face = unsafe { CreateSolidBrush(COLORREF(0x003C3A3A)) };
+                let brush_button_border = unsafe { CreateSolidBrush(COLORREF(0x00555555)) };
+                let color_button_primary = COLORREF(0x00FFFFFF);
+                let color_button_secondary = COLORREF(0x00938E8E);
+                let color_button_secondary_active = COLORREF(0x002B94F5);
+
+                Self {
+                    is_dark: true,
+                    brush_window,
+                    brush_display,
+                    brush_display_border,
+                    color_display_text_x,
+                    color_display_text_other,
+                    color_display_indicator,
+                    brush_button_face,
+                    brush_button_border,
+                    color_button_primary,
+                    color_button_secondary,
+                    color_button_secondary_active,
+                }
+            } else {
+                // Colori tema chiaro standard Win32
+                let brush_window = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
+                let brush_display = unsafe { GetSysColorBrush(COLOR_WINDOW) };
+                let brush_display_border = unsafe { GetSysColorBrush(COLOR_WINDOWFRAME) };
+                let color_display_text_x = unsafe { COLORREF(GetSysColor(COLOR_WINDOWTEXT)) };
+                let color_display_text_other = unsafe { COLORREF(GetSysColor(COLOR_GRAYTEXT)) };
+                let color_display_indicator = COLORREF(0x002B94F5);
+                let brush_button_face = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
+                let brush_button_border = unsafe { GetSysColorBrush(COLOR_WINDOWFRAME) };
+                let color_button_primary = unsafe { COLORREF(GetSysColor(COLOR_BTNTEXT)) };
+                let color_button_secondary = unsafe { COLORREF(GetSysColor(COLOR_GRAYTEXT)) };
+                let color_button_secondary_active = COLORREF(0x002B94F5);
+
+                Self {
+                    is_dark: false,
+                    brush_window,
+                    brush_display,
+                    brush_display_border,
+                    color_display_text_x,
+                    color_display_text_other,
+                    color_display_indicator,
+                    brush_button_face,
+                    brush_button_border,
+                    color_button_primary,
+                    color_button_secondary,
+                    color_button_secondary_active,
+                }
+            }
+        }
+
+        pub unsafe fn cleanup(&self) {
+            if self.is_dark {
+                unsafe {
+                    let _ = DeleteObject(self.brush_window.into());
+                    let _ = DeleteObject(self.brush_display.into());
+                    let _ = DeleteObject(self.brush_display_border.into());
+                    let _ = DeleteObject(self.brush_button_face.into());
+                    let _ = DeleteObject(self.brush_button_border.into());
+                }
+            }
+        }
+    }
+
     // Base ID per controlli pulsante
     pub const IDC_BUTTON_BASE: usize = 2000;
     pub const IDC_SCI_SLOT_BASE: usize = 3000; // 3000..3011 per i 12 slot scientifici
@@ -127,6 +261,8 @@ pub mod win {
         pub buffer: String,
         pub pending: PendingState,
         pub view_mode: ViewMode,
+        pub appearance_mode: AppearanceMode,
+        pub palette: ThemePalette,
         pub is_second: bool,
         pub buttons: Vec<ButtonItem>,
         pub sci_buttons: [HWND; 12],
@@ -145,6 +281,7 @@ pub mod win {
         pub font_display_small: HFONT,
         #[allow(dead_code)]
         pub brush_bg: HBRUSH,
+        #[allow(dead_code)]
         pub brush_display: HBRUSH,
         pub brush_orange: HBRUSH,
     }
@@ -167,11 +304,17 @@ pub mod win {
             let brush_display = unsafe { GetSysColorBrush(COLOR_WINDOW) };
             let brush_orange = unsafe { CreateSolidBrush(COLORREF(0x002B94F5)) }; // arancio #F5942B in BGR
 
+            let appearance_mode = prefs.appearance;
+            let is_dark = resolve_is_dark(appearance_mode);
+            let palette = ThemePalette::new(is_dark);
+
             Self {
                 engine,
                 buffer: String::new(),
                 pending: PendingState::None,
                 view_mode: prefs.view_mode,
+                appearance_mode,
+                palette,
                 is_second: false,
                 buttons: Vec::new(),
                 sci_buttons: [HWND::default(); 12],
@@ -581,6 +724,28 @@ pub mod win {
             );
             let _ = AppendMenuW(menu_bar, MF_POPUP, menu_format.0 as usize, w!("&Formato"));
 
+            // 5. Menu Aspetto
+            let menu_appearance = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(
+                menu_appearance,
+                MF_STRING,
+                IDM_APPEARANCE_SYSTEM,
+                w!("Sistema\tCtrl+Shift+T"),
+            );
+            let _ = AppendMenuW(
+                menu_appearance,
+                MF_STRING,
+                IDM_APPEARANCE_LIGHT,
+                w!("Chiaro"),
+            );
+            let _ = AppendMenuW(menu_appearance, MF_STRING, IDM_APPEARANCE_DARK, w!("Scuro"));
+            let _ = AppendMenuW(
+                menu_bar,
+                MF_POPUP,
+                menu_appearance.0 as usize,
+                w!("&Aspetto"),
+            );
+
             let _ = SetMenu(hwnd, Some(menu_bar));
             sync_menu_checks(menu_bar, state);
 
@@ -645,6 +810,20 @@ pub mod win {
                 0,
             );
 
+            // Spunta Aspetto
+            let active_appearance_id = match state.appearance_mode {
+                AppearanceMode::System => IDM_APPEARANCE_SYSTEM,
+                AppearanceMode::Light => IDM_APPEARANCE_LIGHT,
+                AppearanceMode::Dark => IDM_APPEARANCE_DARK,
+            };
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_APPEARANCE_SYSTEM as u32,
+                IDM_APPEARANCE_DARK as u32,
+                active_appearance_id as u32,
+                0,
+            );
+
             let _ = DrawMenuBar(state.btn_toggle);
         }
     }
@@ -670,6 +849,7 @@ pub mod win {
                         state.menu_bar = build_menu_bar(hwnd, state);
                         init_child_controls(hwnd, state);
                         sync_view_controls(hwnd, state);
+                        set_appearance(hwnd, state, state.appearance_mode);
                     }
                 }
                 LRESULT(0)
@@ -726,6 +906,9 @@ pub mod win {
                     let mut ps = PAINTSTRUCT::default();
                     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
                     unsafe {
+                        let mut client_rc = RECT::default();
+                        let _ = GetClientRect(hwnd, &mut client_rc);
+                        let _ = FillRect(hdc, &client_rc, state.palette.brush_window);
                         paint_display(hwnd, hdc, state);
                         let _ = EndPaint(hwnd, &ps);
                     }
@@ -734,7 +917,33 @@ pub mod win {
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
             WM_ERASEBKGND => {
-                LRESULT(1) // Flicker-free: gestito in WM_PAINT
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &*state_ptr };
+                    let hdc = HDC(wparam.0 as *mut _);
+                    let mut client_rc = RECT::default();
+                    unsafe {
+                        let _ = GetClientRect(hwnd, &mut client_rc);
+                        let _ = FillRect(hdc, &client_rc, state.palette.brush_window);
+                    }
+                    return LRESULT(1);
+                }
+                LRESULT(1)
+            }
+            WM_CTLCOLORBTN | WM_CTLCOLORSTATIC | WM_CTLCOLORDLG => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &*state_ptr };
+                    let hdc = HDC(wparam.0 as *mut _);
+                    unsafe {
+                        let _ = SetBkMode(hdc, TRANSPARENT);
+                        if state.palette.is_dark {
+                            let _ = SetTextColor(hdc, state.palette.color_button_primary);
+                        }
+                    }
+                    return LRESULT(state.palette.brush_window.0 as isize);
+                }
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
             WM_DESTROY => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
@@ -748,6 +957,7 @@ pub mod win {
                         let _ = DeleteObject(state.font_display_mid.into());
                         let _ = DeleteObject(state.font_display_small.into());
                         let _ = DeleteObject(state.brush_orange.into());
+                        state.palette.cleanup();
                     }
                 }
                 unsafe {
@@ -1321,12 +1531,12 @@ pub mod win {
             let brush_bg = if is_pressed {
                 GetSysColorBrush(COLOR_HIGHLIGHT)
             } else {
-                GetSysColorBrush(COLOR_BTNFACE)
+                state.palette.brush_button_face
             };
             let _ = FillRect(hdc, &rc, brush_bg);
 
-            // Bordo standard Win32
-            let brush_frame = GetSysColorBrush(COLOR_WINDOWFRAME);
+            // Bordo
+            let brush_frame = state.palette.brush_button_border;
             let mut border_rc = rc;
             border_rc.bottom = border_rc.top + 1;
             let _ = FillRect(hdc, &border_rc, brush_frame);
@@ -1358,11 +1568,11 @@ pub mod win {
 
             let old_font = SelectObject(hdc, state.font_small.into());
             let color_level2 = if state.is_second {
-                COLORREF(0x002B94F5) // arancio evidenziato quando 2º è armato (#F5942B in BGR)
+                state.palette.color_button_secondary_active
             } else if is_pressed {
                 COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
             } else {
-                COLORREF(GetSysColor(COLOR_GRAYTEXT)) // colore nativo grigio leggibile di sistema
+                state.palette.color_button_secondary
             };
             let _ = SetTextColor(hdc, color_level2);
             let mut draw_rc_top = rc_top;
@@ -1388,7 +1598,7 @@ pub mod win {
             let color_level1 = if is_pressed {
                 COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
             } else {
-                COLORREF(GetSysColor(COLOR_BTNTEXT))
+                state.palette.color_button_primary
             };
             let _ = SetTextColor(hdc, color_level1);
             let mut draw_rc_bottom = rc_bottom;
@@ -1419,10 +1629,10 @@ pub mod win {
             };
 
             // Sfondo display
-            let _ = FillRect(hdc, &display_rc, state.brush_display);
+            let _ = FillRect(hdc, &display_rc, state.palette.brush_display);
 
             // Bordo display
-            let brush_frame = GetSysColorBrush(COLOR_WINDOWFRAME);
+            let brush_frame = state.palette.brush_display_border;
             let mut border_rc = display_rc;
             border_rc.bottom = border_rc.top + 1;
             let _ = FillRect(hdc, &border_rc, brush_frame);
@@ -1437,7 +1647,7 @@ pub mod win {
             let _ = FillRect(hdc, &border_rc, brush_frame);
 
             let _ = SetBkMode(hdc, TRANSPARENT);
-            let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+            let _ = SetTextColor(hdc, state.palette.color_display_text_other);
 
             use std::ffi::OsStr;
             use std::os::windows::ffi::OsStrExt;
@@ -1469,14 +1679,14 @@ pub mod win {
                 ind_rc.right -= 80;
                 let mut ind_wide: Vec<u16> = OsStr::new(&indicator).encode_wide().collect();
                 ind_wide.push(0);
-                let _ = SetTextColor(hdc, COLORREF(0x002B94F5)); // arancio
+                let _ = SetTextColor(hdc, state.palette.color_display_indicator);
                 let _ = DrawTextW(
                     hdc,
                     &mut ind_wide,
                     &mut ind_rc,
                     DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
                 );
-                let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                let _ = SetTextColor(hdc, state.palette.color_display_text_other);
             }
 
             // 4 righe T, Z, Y, X
@@ -1512,10 +1722,10 @@ pub mod win {
                 prefix_wide.push(0);
                 if *is_x {
                     let _ = SelectObject(hdc, state.font_bold.into());
-                    let _ = SetTextColor(hdc, COLORREF(0x002B94F5)); // arancio per X
+                    let _ = SetTextColor(hdc, state.palette.color_display_indicator);
                 } else {
                     let _ = SelectObject(hdc, state.font_display_small.into());
-                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_GRAYTEXT)));
+                    let _ = SetTextColor(hdc, state.palette.color_display_text_other);
                 }
                 let _ = DrawTextW(
                     hdc,
@@ -1529,10 +1739,10 @@ pub mod win {
                 val_wide.push(0);
                 if *is_x {
                     let _ = SelectObject(hdc, state.font_display_large.into());
-                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                    let _ = SetTextColor(hdc, state.palette.color_display_text_x);
                 } else {
                     let _ = SelectObject(hdc, state.font_display_mid.into());
-                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                    let _ = SetTextColor(hdc, state.palette.color_display_text_other);
                 }
                 let _ = DrawTextW(
                     hdc,
@@ -1543,6 +1753,109 @@ pub mod win {
             }
 
             let _ = SelectObject(hdc, old_font);
+        }
+    }
+
+    /// Applica le API di uxtheme (SetPreferredAppMode, AllowDarkModeForWindow, FlushMenuThemes)
+    /// e DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE).
+    pub unsafe fn apply_uxtheme_and_dwm(hwnd: HWND, mode: AppearanceMode, is_dark: bool) {
+        unsafe {
+            let uxtheme = LoadLibraryW(w!("uxtheme.dll")).unwrap_or_default();
+            if !uxtheme.is_invalid() {
+                // Ordinale 135: SetPreferredAppMode
+                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(135 as *const u8)) {
+                    let set_mode: unsafe extern "system" fn(PreferredAppMode) -> PreferredAppMode =
+                        std::mem::transmute(proc);
+                    let app_mode = match mode {
+                        AppearanceMode::System => PreferredAppMode::AllowDark,
+                        AppearanceMode::Light => PreferredAppMode::ForceLight,
+                        AppearanceMode::Dark => PreferredAppMode::ForceDark,
+                    };
+                    set_mode(app_mode);
+                } else {
+                    eprintln!(
+                        "rpn-app-win32: SetPreferredAppMode non esposta da uxtheme.dll su questa versione di Windows; ripiego sul tema di sistema."
+                    );
+                }
+
+                // Ordinale 133: AllowDarkModeForWindow
+                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(133 as *const u8)) {
+                    let allow_dark: unsafe extern "system" fn(
+                        HWND,
+                        windows::core::BOOL,
+                    )
+                        -> windows::core::BOOL = std::mem::transmute(proc);
+                    let allow = match mode {
+                        AppearanceMode::Light => windows::core::BOOL::from(false),
+                        _ => windows::core::BOOL::from(true),
+                    };
+                    let _ = allow_dark(hwnd, allow);
+                }
+
+                // Ordinale 136: FlushMenuThemes
+                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(136 as *const u8)) {
+                    let flush: unsafe extern "system" fn() = std::mem::transmute(proc);
+                    flush();
+                }
+            } else {
+                eprintln!(
+                    "rpn-app-win32: uxtheme.dll non disponibile su questa versione di Windows; ripiego sul tema di sistema."
+                );
+            }
+
+            // Barra del titolo con DwmSetWindowAttribute
+            let dark_val = windows::core::BOOL::from(is_dark);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_val as *const _ as *const _,
+                std::mem::size_of::<windows::core::BOOL>() as u32,
+            );
+        }
+    }
+
+    /// Aggiorna il tema visivo dei controlli standard pulsante figli della finestra.
+    pub unsafe fn update_child_controls_theme(state: &AppState, is_dark: bool) {
+        unsafe {
+            let theme_name = if is_dark {
+                w!("DarkMode_Explorer")
+            } else {
+                w!("Explorer")
+            };
+            for btn in &state.buttons {
+                let _ = SetWindowTheme(btn.hwnd, theme_name, PCWSTR::null());
+                let _ = InvalidateRect(Some(btn.hwnd), None, true);
+            }
+            if !state.btn_toggle.is_invalid() {
+                let _ = SetWindowTheme(state.btn_toggle, theme_name, PCWSTR::null());
+                let _ = InvalidateRect(Some(state.btn_toggle), None, true);
+            }
+            if !state.btn_second.is_invalid() {
+                let _ = SetWindowTheme(state.btn_second, theme_name, PCWSTR::null());
+                let _ = InvalidateRect(Some(state.btn_second), None, true);
+            }
+        }
+    }
+
+    /// Imposta e applica immediatamente la modalità dell'aspetto senza richiedere riavvio.
+    pub unsafe fn set_appearance(hwnd: HWND, state: &mut AppState, mode: AppearanceMode) {
+        unsafe {
+            state.appearance_mode = mode;
+            save_pref_appearance(mode);
+
+            let is_dark = resolve_is_dark(mode);
+            apply_uxtheme_and_dwm(hwnd, mode, is_dark);
+            state.palette.cleanup();
+            state.palette = ThemePalette::new(is_dark);
+            update_child_controls_theme(state, is_dark);
+
+            if !state.menu_bar.is_invalid() {
+                sync_menu_checks(state.menu_bar, state);
+                let _ = DrawMenuBar(hwnd);
+            }
+
+            let _ = InvalidateRect(Some(hwnd), None, true);
+            let _ = UpdateWindow(hwnd);
         }
     }
 
@@ -1560,6 +1873,15 @@ pub mod win {
             },
             IDM_VIEW_PROGRAMMER => unsafe {
                 switch_view(hwnd, state, ViewMode::Programmer);
+            },
+            IDM_APPEARANCE_SYSTEM => unsafe {
+                set_appearance(hwnd, state, AppearanceMode::System);
+            },
+            IDM_APPEARANCE_LIGHT => unsafe {
+                set_appearance(hwnd, state, AppearanceMode::Light);
+            },
+            IDM_APPEARANCE_DARK => unsafe {
+                set_appearance(hwnd, state, AppearanceMode::Dark);
             },
             IDM_ANGLE_DEG => {
                 state.engine.set_angle_mode(AngleMode::Deg);

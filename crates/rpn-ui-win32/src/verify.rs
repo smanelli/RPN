@@ -2,8 +2,8 @@
 //!
 //! Fornisce gli strumenti per verificare programmaticamente che l'immagine
 //! prodotta dalla cattura della finestra contenga i controlli della tastiera
-//! (pulsanti, etichette, bordi, colori) e non soltanto il display con uno
-//! sfondo uniforme.
+//! (pulsanti, etichette, bordi, colori) e per misurare il contrasto di luminanza
+//! tra il tema chiaro e il tema scuro.
 
 use std::collections::HashMap;
 
@@ -34,6 +34,82 @@ pub const MIN_KEYBOARD_NON_BG_PIXELS: usize = 1000;
 
 /// Soglia minima di colori distinti nella regione tastiera (bordi, testi, accenti, antialiasing).
 pub const MIN_KEYBOARD_UNIQUE_COLORS: usize = 10;
+
+/// Soglia minima di differenza di luminanza tra tema Chiaro e tema Scuro (su 255.0).
+pub const MIN_THEME_LUMINANCE_DELTA: f64 = 40.0;
+
+/// Risultato della misura di contrasto di luminanza tra due screenshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeContrastReport {
+    /// Luminanza media stimata dell'immagine in modalità chiara (0.0..255.0).
+    pub luminance_light: f64,
+    /// Luminanza media stimata dell'immagine in modalità scura (0.0..255.0).
+    pub luminance_dark: f64,
+    /// Differenza assoluta di luminanza (|luminance_light - luminance_dark|).
+    pub delta: f64,
+    /// Soglia minima richiesta per superare il controllo.
+    pub threshold: f64,
+    /// Esito della verifica: true se delta >= threshold.
+    pub is_valid: bool,
+}
+
+/// Calcola la luminanza media di un buffer di pixel BGRA (0.0..255.0).
+/// Formula ITU-R BT.601: `0.299 * R + 0.587 * G + 0.114 * B`.
+pub fn compute_average_luminance_bgra(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> Result<f64, String> {
+    if width == 0 || height == 0 {
+        return Err("Dimensioni immagine non valide (zero)".to_string());
+    }
+    let total_pixels = (width as usize) * (height as usize);
+    let expected_len = total_pixels
+        .checked_mul(4)
+        .ok_or_else(|| "Overflow nel calcolo dimensioni buffer".to_string())?;
+
+    if pixels.len() < expected_len {
+        return Err(format!(
+            "Buffer pixel incompleto: attesi {expected_len} byte, trovati {}",
+            pixels.len()
+        ));
+    }
+
+    let mut sum_lum = 0.0f64;
+    for chunk in pixels[..expected_len].as_chunks::<4>().0 {
+        let b = chunk[0] as f64;
+        let g = chunk[1] as f64;
+        let r = chunk[2] as f64;
+        let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        sum_lum += lum;
+    }
+
+    Ok(sum_lum / (total_pixels as f64))
+}
+
+/// Confronta la luminanza di due buffer di pixel (Chiaro e Scuro) e valida la soglia minima di contrasto.
+pub fn verify_theme_contrast_bgra(
+    pixels_light: &[u8],
+    w_light: u32,
+    h_light: u32,
+    pixels_dark: &[u8],
+    w_dark: u32,
+    h_dark: u32,
+    threshold: f64,
+) -> Result<ThemeContrastReport, String> {
+    let lum_light = compute_average_luminance_bgra(w_light, h_light, pixels_light)?;
+    let lum_dark = compute_average_luminance_bgra(w_dark, h_dark, pixels_dark)?;
+    let delta = (lum_light - lum_dark).abs();
+    let is_valid = delta >= threshold;
+
+    Ok(ThemeContrastReport {
+        luminance_light: lum_light,
+        luminance_dark: lum_dark,
+        delta,
+        threshold,
+        is_valid,
+    })
+}
 
 /// Analizza un buffer raw di pixel a 32 bit (BGRA o RGBA) nella regione della tastiera.
 ///
@@ -108,11 +184,7 @@ pub fn analyze_bgra_pixels(
     })
 }
 
-/// RAII guard per l'appartamento COM sul thread corrente.
-///
-/// Inizializza COM e ne garantisce la deinizializzazione tramite `CoUninitialize`
-/// al termine del ciclo di vita della guardia, DOPO che tutti gli oggetti COM e smart pointer
-/// WIC (IWICFormatConverter, IWICImagingFactory, ecc.) sono stati rilasciati (Drop/Release).
+/// Guardia RAII per l'inizializzazione COM sul thread corrente.
 #[cfg(windows)]
 pub(crate) struct ComScope {
     need_uninit: bool,
@@ -121,16 +193,16 @@ pub(crate) struct ComScope {
 #[cfg(windows)]
 impl ComScope {
     pub(crate) fn new() -> Result<Self, String> {
-        unsafe {
-            let hr = windows::Win32::System::Com::CoInitializeEx(
-                None,
-                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
-            );
-            let need_uninit = hr.is_ok();
-            if hr.is_err() && hr != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
-                return Err(format!("CoInitializeEx fallita: {hr}"));
-            }
-            Ok(Self { need_uninit })
+        use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE, S_OK};
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        if hr == S_OK || hr == S_FALSE {
+            Ok(Self { need_uninit: true })
+        } else if hr == RPC_E_CHANGED_MODE {
+            Ok(Self { need_uninit: false })
+        } else {
+            Err(format!("CoInitializeEx fallita con HRESULT: {hr:?}"))
         }
     }
 }
@@ -146,13 +218,9 @@ impl Drop for ComScope {
     }
 }
 
-/// Carica e analizza un file PNG tramite le API native WIC su Windows.
-///
-/// Questa funzione è autonoma e indipendente dalla finestra: esegue l'inizializzazione
-/// COM in un ambito protetto da `ComScope`, garantendo che tutti gli smart pointer WIC
-/// vengano deallocati prima di chiamare `CoUninitialize`.
+/// Carica i pixel BGRA di un file PNG tramite WIC.
 #[cfg(windows)]
-pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, String> {
+pub fn load_png_bgra_pixels(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Foundation::GENERIC_READ;
     use windows::Win32::Graphics::Imaging::{
@@ -163,71 +231,81 @@ pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, Str
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::core::PCWSTR;
 
-    let (width, height, pixels) = {
-        let _com = ComScope::new()?;
+    let _com = ComScope::new()?;
 
-        unsafe {
-            let factory: IWICImagingFactory =
-                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
-                    .map_err(|e| format!("WIC factory fallita: {e}"))?;
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| format!("WIC factory fallita: {e}"))?;
 
-            let mut path_wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-            path_wide.push(0);
+        let mut path_wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        path_wide.push(0);
 
-            let decoder = factory
-                .CreateDecoderFromFilename(
-                    PCWSTR(path_wide.as_ptr()),
-                    None,
-                    GENERIC_READ,
-                    WICDecodeMetadataCacheOnDemand,
-                )
-                .map_err(|e| format!("Impossibile aprire file PNG '{}': {e}", path.display()))?;
+        let decoder = factory
+            .CreateDecoderFromFilename(
+                PCWSTR(path_wide.as_ptr()),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .map_err(|e| format!("Impossibile aprire file PNG '{}': {e}", path.display()))?;
 
-            let frame = decoder
-                .GetFrame(0)
-                .map_err(|e| format!("GetFrame(0) fallita: {e}"))?;
+        let frame = decoder
+            .GetFrame(0)
+            .map_err(|e| format!("GetFrame(0) fallita: {e}"))?;
 
-            let mut width = 0u32;
-            let mut height = 0u32;
-            frame
-                .GetSize(&mut width, &mut height)
-                .map_err(|e| format!("GetSize fallita: {e}"))?;
+        let mut width = 0u32;
+        let mut height = 0u32;
+        frame
+            .GetSize(&mut width, &mut height)
+            .map_err(|e| format!("GetSize fallita: {e}"))?;
 
-            let converter: IWICFormatConverter = factory
-                .CreateFormatConverter()
-                .map_err(|e| format!("CreateFormatConverter fallita: {e}"))?;
+        let converter: IWICFormatConverter = factory
+            .CreateFormatConverter()
+            .map_err(|e| format!("CreateFormatConverter fallita: {e}"))?;
 
-            converter
-                .Initialize(
-                    &frame,
-                    &GUID_WICPixelFormat32bppBGRA,
-                    WICBitmapDitherTypeNone,
-                    None,
-                    0.0,
-                    WICBitmapPaletteTypeCustom,
-                )
-                .map_err(|e| format!("Initialize converter fallita: {e}"))?;
+        converter
+            .Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .map_err(|e| format!("Initialize converter fallita: {e}"))?;
 
-            let buffer_size = (width as usize)
-                .checked_mul(height as usize)
-                .and_then(|wh| wh.checked_mul(4))
-                .ok_or_else(|| "Dimensioni immagine fuori scala".to_string())?;
+        let buffer_size = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|wh| wh.checked_mul(4))
+            .ok_or_else(|| "Dimensioni immagine fuori scala".to_string())?;
 
-            let mut pixels = vec![0u8; buffer_size];
-            converter
-                .CopyPixels(std::ptr::null(), width * 4, &mut pixels)
-                .map_err(|e| format!("CopyPixels fallita: {e}"))?;
+        let mut pixels = vec![0u8; buffer_size];
+        converter
+            .CopyPixels(std::ptr::null(), width * 4, &mut pixels)
+            .map_err(|e| format!("CopyPixels fallita: {e}"))?;
 
-            // converter, frame, decoder, factory escono dallo scope qui e chiamano Release
-            // PRIMA che `_com` chiami CoUninitialize()
-            Ok::<(u32, u32, Vec<u8>), String>((width, height, pixels))
-        }
-    }?;
+        Ok((width, height, pixels))
+    }
+}
 
-    // La tastiera occupa la porzione inferiore sotto il display:
-    // isoliamo la regione a partire dal 35% dell'altezza (y >= (height * 35) / 100).
+/// Carica e analizza un file PNG tramite le API native WIC su Windows.
+#[cfg(windows)]
+pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, String> {
+    let (width, height, pixels) = load_png_bgra_pixels(path)?;
     let keyboard_y_start = (height * 35) / 100;
     analyze_bgra_pixels(width, height, &pixels, keyboard_y_start)
+}
+
+/// Confronta la luminanza di due file PNG tramite WIC su Windows.
+#[cfg(windows)]
+pub fn compare_png_files_luminance(
+    path_light: &std::path::Path,
+    path_dark: &std::path::Path,
+) -> Result<ThemeContrastReport, String> {
+    let (w1, h1, pix1) = load_png_bgra_pixels(path_light)?;
+    let (w2, h2, pix2) = load_png_bgra_pixels(path_dark)?;
+    verify_theme_contrast_bgra(&pix1, w1, h1, &pix2, w2, h2, MIN_THEME_LUMINANCE_DELTA)
 }
 
 #[cfg(test)]
@@ -240,11 +318,7 @@ mod tests {
         let height = 621u32;
         let y_start = 180u32;
 
-        // Immagine con display fittizio in alto e sotto SOLO sfondo uniforme BTNFACE (240, 240, 240)
-        // Questo riproduce esattamente la situazione dello screenshot difettoso della cattura vecchia.
         let mut pixels = vec![0u8; (width * height * 4) as usize];
-
-        // Riempi la regione sotto y_start con colore uniforme (240, 240, 240)
         for y in y_start..height {
             let row_start = (y as usize) * (width as usize) * 4;
             for x in 0..width {
@@ -282,17 +356,13 @@ mod tests {
         let height = 621u32;
         let y_start = 180u32;
 
-        // Immagine con sfondo BTNFACE e 30 pulsanti disegnati con bordi neri, facce bianche e testi
         let mut pixels = vec![240u8; (width * height * 4) as usize];
-
-        // Disegna 30 pulsanti fittizi (5 colonne x 6 righe) con colori variabili
         let btn_w = 60usize;
         let btn_h = 35usize;
         for row in 0..6 {
             for col in 0..5 {
                 let start_x = 20 + col * 75;
                 let start_y = (y_start as usize) + 20 + row * 60;
-                // Variazione di colore per categoria (arancio, blu, grigio, etc.)
                 let color_tag = (row * 5 + col) as u8;
 
                 for by in 0..btn_h {
@@ -304,16 +374,14 @@ mod tests {
                             let is_border =
                                 bx == 0 || bx == btn_w - 1 || by == 0 || by == btn_h - 1;
                             if is_border {
-                                pixels[idx] = 80 + (color_tag % 4) * 10; // bordo B
-                                pixels[idx + 1] = 80; // G
-                                pixels[idx + 2] = 80; // R
+                                pixels[idx] = 80 + (color_tag % 4) * 10;
+                                pixels[idx + 1] = 80;
+                                pixels[idx + 2] = 80;
                             } else if (25..=35).contains(&bx) && (15..=20).contains(&by) {
-                                // Testo interno con variazioni
                                 pixels[idx] = color_tag % 5;
                                 pixels[idx + 1] = 10;
                                 pixels[idx + 2] = 20;
                             } else {
-                                // Faccia pulsante con colori per riga
                                 pixels[idx] = 200 + (row as u8) * 8;
                                 pixels[idx + 1] = 210 + (col as u8) * 6;
                                 pixels[idx + 2] = 220;
@@ -348,7 +416,58 @@ mod tests {
         let buf = vec![0u8; 100];
         assert!(analyze_bgra_pixels(0, 100, &buf, 10).is_err());
         assert!(analyze_bgra_pixels(100, 0, &buf, 10).is_err());
-        assert!(analyze_bgra_pixels(10, 10, &buf, 20).is_err()); // y_start >= height
-        assert!(analyze_bgra_pixels(100, 100, &buf, 10).is_err()); // buffer troppo corto
+        assert!(analyze_bgra_pixels(10, 10, &buf, 20).is_err());
+        assert!(analyze_bgra_pixels(100, 100, &buf, 10).is_err());
+    }
+
+    #[test]
+    fn test_theme_contrast_passes_on_light_and_dark() {
+        let width = 100u32;
+        let height = 100u32;
+
+        // Immagine chiara: pixel quasi bianchi (240, 240, 240) -> lum ~ 240
+        let pixels_light = vec![240u8; (width * height * 4) as usize];
+
+        // Immagine scura: pixel scuri (30, 30, 30) -> lum ~ 30
+        let pixels_dark = vec![30u8; (width * height * 4) as usize];
+
+        let report = verify_theme_contrast_bgra(
+            &pixels_light,
+            width,
+            height,
+            &pixels_dark,
+            width,
+            height,
+            40.0,
+        )
+        .expect("confronto contrasto riuscito");
+
+        assert!(report.is_valid);
+        assert!(
+            report.delta >= 40.0,
+            "Delta {} deve superare la soglia 40.0",
+            report.delta
+        );
+        assert!((report.luminance_light - 240.0).abs() < 1.0);
+        assert!((report.luminance_dark - 30.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_theme_contrast_fails_on_identical_images() {
+        let width = 100u32;
+        let height = 100u32;
+
+        // Immagine confrontata con se stessa: delta deve essere 0.0 < 40.0
+        let pixels = vec![200u8; (width * height * 4) as usize];
+
+        let report =
+            verify_theme_contrast_bgra(&pixels, width, height, &pixels, width, height, 40.0)
+                .expect("confronto riuscito");
+
+        assert!(
+            !report.is_valid,
+            "Il controllo contrasto DEVE fallire quando le immagini sono identiche!"
+        );
+        assert_eq!(report.delta, 0.0);
     }
 }

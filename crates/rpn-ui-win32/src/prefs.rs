@@ -1,260 +1,13 @@
 //! Gestione delle preferenze dell'applicazione su file INI per Windows.
 //!
-//! Le preferenze sono memorizzate in formato INI semplice:
-//! - `$RPN_CONFIG_DIR/prefs.ini` se `RPN_CONFIG_DIR` è impostata;
-//! - altrimenti `%APPDATA%\RPN\prefs.ini`;
-//! - altrimenti `%USERPROFILE%\.config\rpn\prefs.ini` (fallback su `.config/rpn/prefs.ini`).
-//!
-//! Nessuna operazione va mai in panico: valori mancanti o sconosciuti ripiegano
-//! silenziosamente sui valori predefiniti.
+//! Re-esporta l'implementazione condivisa da `rpn_prefs`.
 
-use std::path::{Path, PathBuf};
-
-use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle};
-use rpn_layout::ViewMode;
-
-pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
-pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
-pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
-pub const PREF_KEY_APPEARANCE: &str = "appearance";
-pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
-pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
-
-/// Insieme delle preferenze persistite dell'applicazione.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Preferences {
-    pub view_mode: ViewMode,
-    pub angle_mode: AngleMode,
-    pub programmer_base: Base,
-    pub appearance: Option<String>,
-    pub display_style: DisplayStyle,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            view_mode: ViewMode::Standard,
-            angle_mode: AngleMode::Deg,
-            programmer_base: Base::Dec,
-            appearance: None,
-            display_style: DisplayStyle::default(),
-        }
-    }
-}
-
-#[must_use]
-pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
-    match format {
-        DisplayFormat::Norm => "norm",
-        DisplayFormat::Fix => "fix",
-        DisplayFormat::Sci => "sci",
-        DisplayFormat::Eng => "eng",
-    }
-}
-
-#[must_use]
-pub fn display_format_from_str_lossy(s: &str) -> DisplayFormat {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "fix" => DisplayFormat::Fix,
-        "sci" => DisplayFormat::Sci,
-        "eng" => DisplayFormat::Eng,
-        _ => DisplayFormat::Norm,
-    }
-}
-
-/// Determina la directory di configurazione da utilizzare per Windows.
-#[must_use]
-pub fn config_dir_path() -> PathBuf {
-    if let Ok(dir) = std::env::var("RPN_CONFIG_DIR")
-        && !dir.trim().is_empty()
-    {
-        return PathBuf::from(dir.trim());
-    }
-    if let Ok(appdata) = std::env::var("APPDATA")
-        && !appdata.trim().is_empty()
-    {
-        return PathBuf::from(appdata.trim()).join("RPN");
-    }
-    if let Ok(userprofile) = std::env::var("USERPROFILE")
-        && !userprofile.trim().is_empty()
-    {
-        return PathBuf::from(userprofile.trim())
-            .join(".config")
-            .join("rpn");
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.trim().is_empty()
-    {
-        return PathBuf::from(home.trim()).join(".config").join("rpn");
-    }
-    PathBuf::from(".config").join("rpn")
-}
-
-/// Determina il percorso assoluto del file `prefs.ini`.
-#[must_use]
-pub fn config_file_path() -> PathBuf {
-    config_dir_path().join("prefs.ini")
-}
-
-/// Esegue il parsing di una stringa in formato INI estraendo le preferenze note.
-///
-/// Qualsiasi linea non valida, commento o valore sconosciuto viene ignorato
-/// senza generare errori o panico.
-#[must_use]
-pub fn parse_ini(content: &str) -> Preferences {
-    let mut prefs = Preferences::default();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
-            continue;
-        }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            continue;
-        }
-
-        let Some((key, val)) = trimmed.split_once('=') else {
-            continue;
-        };
-        let key = key.trim().to_ascii_lowercase();
-        let val = val.trim();
-
-        match key.as_str() {
-            PREF_KEY_VIEW_MODE => {
-                prefs.view_mode = ViewMode::from_str_lossy(val);
-            }
-            PREF_KEY_ANGLE_MODE => {
-                prefs.angle_mode = rpn_layout::angle_mode_from_str_lossy(val);
-            }
-            PREF_KEY_PROGRAMMER_BASE => {
-                prefs.programmer_base = rpn_layout::base_from_str_lossy(val);
-            }
-            PREF_KEY_APPEARANCE => {
-                let lower = val.to_ascii_lowercase();
-                if matches!(lower.as_str(), "light" | "dark" | "system") {
-                    prefs.appearance = Some(lower);
-                }
-            }
-            PREF_KEY_DISPLAY_FORMAT => {
-                let parts: Vec<&str> = val.split_whitespace().collect();
-                if parts.len() >= 2 {
-                    let fmt = display_format_from_str_lossy(parts[0]);
-                    let dec = parts[1]
-                        .parse::<u8>()
-                        .unwrap_or(prefs.display_style.decimals);
-                    prefs.display_style = DisplayStyle {
-                        format: fmt,
-                        decimals: dec.min(9),
-                    };
-                } else if !parts.is_empty() {
-                    let fmt = display_format_from_str_lossy(parts[0]);
-                    prefs.display_style.format = fmt;
-                }
-            }
-            PREF_KEY_DISPLAY_DECIMALS => {
-                if let Ok(dec) = val.parse::<u8>() {
-                    prefs.display_style.decimals = dec.min(9);
-                }
-            }
-            _ => {}
-        }
-    }
-    prefs
-}
-
-/// Formatta la struttura `Preferences` come file INI.
-#[must_use]
-pub fn format_ini(prefs: &Preferences) -> String {
-    let mut out = String::from("[preferences]\n");
-    out.push_str(&format!(
-        "{PREF_KEY_VIEW_MODE} = {}\n",
-        prefs.view_mode.as_str()
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_ANGLE_MODE} = {}\n",
-        rpn_layout::angle_mode_as_str(prefs.angle_mode)
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_PROGRAMMER_BASE} = {}\n",
-        rpn_layout::base_as_str(prefs.programmer_base)
-    ));
-    if let Some(ref app) = prefs.appearance {
-        out.push_str(&format!("{PREF_KEY_APPEARANCE} = {app}\n"));
-    }
-    out.push_str(&format!(
-        "{PREF_KEY_DISPLAY_FORMAT} = {}\n",
-        display_format_as_str(prefs.display_style.format)
-    ));
-    out.push_str(&format!(
-        "{PREF_KEY_DISPLAY_DECIMALS} = {}\n",
-        prefs.display_style.decimals
-    ));
-    out
-}
-
-/// Carica le preferenze dal file `prefs.ini` o restituisce il default.
-#[must_use]
-pub fn load_preferences() -> Preferences {
-    load_from_path(&config_file_path())
-}
-
-/// Carica le preferenze da un percorso specificato.
-#[must_use]
-pub fn load_from_path(path: &Path) -> Preferences {
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Preferences::default();
-    };
-    parse_ini(&content)
-}
-
-/// Salva le preferenze nel percorso standard `prefs.ini`.
-pub fn save_preferences(prefs: &Preferences) -> Result<(), String> {
-    save_to_path(&config_file_path(), prefs)
-}
-
-/// Salva le preferenze in un percorso specifico creando le cartelle mancanti.
-pub fn save_to_path(path: &Path, prefs: &Preferences) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let content = format_ini(prefs);
-    std::fs::write(path, content).map_err(|e| e.to_string())
-}
-
-/// Salva la modalità di visualizzazione nelle preferenze.
-#[allow(dead_code)]
-pub fn save_pref_view_mode(mode: ViewMode) {
-    let mut prefs = load_preferences();
-    prefs.view_mode = mode;
-    let _ = save_preferences(&prefs);
-}
-
-/// Salva la modalità angolare nelle preferenze.
-#[allow(dead_code)]
-pub fn save_pref_angle_mode(mode: AngleMode) {
-    let mut prefs = load_preferences();
-    prefs.angle_mode = mode;
-    let _ = save_preferences(&prefs);
-}
-
-/// Salva la base del programmatore nelle preferenze.
-#[allow(dead_code)]
-pub fn save_pref_programmer_base(base: Base) {
-    let mut prefs = load_preferences();
-    prefs.programmer_base = base;
-    let _ = save_preferences(&prefs);
-}
-
-/// Salva lo stile di visualizzazione nelle preferenze.
-#[allow(dead_code)]
-pub fn save_pref_display_style(style: DisplayStyle) {
-    let mut prefs = load_preferences();
-    prefs.display_style = style;
-    let _ = save_preferences(&prefs);
-}
+pub use rpn_prefs::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn test_missing_file_returns_defaults_without_panic() {
@@ -264,6 +17,7 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(prefs.appearance, AppearanceMode::System);
         assert_eq!(prefs.display_style, DisplayStyle::default());
     }
 
@@ -286,6 +40,7 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(prefs.appearance, AppearanceMode::System);
         assert_eq!(
             prefs.display_style,
             DisplayStyle {
@@ -308,7 +63,7 @@ mod tests {
             view_mode: ViewMode::Scientific,
             angle_mode: AngleMode::Grad,
             programmer_base: Base::Hex,
-            appearance: Some("dark".to_string()),
+            appearance: AppearanceMode::Dark,
             display_style: DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 5,
@@ -436,11 +191,11 @@ mod tests {
             view_mode: ViewMode::Programmer,
             angle_mode: AngleMode::Rad,
             programmer_base: Base::Bin,
+            appearance: AppearanceMode::System,
             display_style: DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 3,
             },
-            ..Default::default()
         };
 
         save_preferences(&test_prefs).expect("salvataggio in temp_dir");

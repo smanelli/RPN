@@ -11,7 +11,7 @@
 # senza Cargo.toml non rompe il workspace.
 
 [workspace]
-members = ["crates/rpn-core", "crates/rpn-layout", "crates/rpn-cli", "crates/rpn-ui-macos", "crates/rpn-ui-gtk", "crates/rpn-ui-win32"]
+members = ["crates/rpn-core", "crates/rpn-layout", "crates/rpn-prefs", "crates/rpn-cli", "crates/rpn-ui-macos", "crates/rpn-ui-gtk", "crates/rpn-ui-win32"]
 resolver = "3"
 
 [workspace.package]
@@ -24,6 +24,7 @@ repository = "https://github.com/smanelli/RPN"
 [workspace.dependencies]
 rpn-core = { path = "crates/rpn-core" }
 rpn-layout = { path = "crates/rpn-layout" }
+rpn-prefs = { path = "crates/rpn-prefs" }
 
 [profile.release]
 lto = true
