@@ -889,10 +889,15 @@ pub mod win {
                     }
                     if let Some(btn_item) =
                         state.buttons.iter().find(|b| b.id == dis.CtlID as usize)
-                        && let Some(sec_label) = btn_item.secondary_label
                     {
-                        unsafe {
-                            draw_dual_label_button(dis, state, btn_item.title, sec_label);
+                        if let Some(sec_label) = btn_item.secondary_label {
+                            unsafe {
+                                draw_dual_label_button(dis, state, btn_item.title, sec_label);
+                            }
+                        } else {
+                            unsafe {
+                                draw_single_label_button(dis, state, btn_item.title);
+                            }
                         }
                         return LRESULT(1);
                     }
@@ -1237,14 +1242,14 @@ pub mod win {
             // Giro della tavola condivisa: cerca se il tasto ha una seconda funzione
             let (sec_label, sec_action) = crate::spec::button_dual_info_for_title(spec.title);
 
-            let (style, title_text) = if sec_label.is_some() {
-                // Tasto bivalente: owner-drawn a due livelli
+            let (style, title_text) = if sec_label.is_some() || state.palette.is_dark {
+                // Tasto bivalente o tema scuro: owner-drawn
                 (
                     WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_OWNERDRAW as u32 | WS_TABSTOP.0),
                     "",
                 )
             } else {
-                // Tasto monovalente: push button standard
+                // Tasto monovalente in tema chiaro: push button standard
                 (
                     WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
                     spec.title,
@@ -1512,6 +1517,68 @@ pub mod win {
             unsafe {
                 let _ = SetWindowTextW(*btn, PCWSTR(text_w.as_ptr()));
             }
+        }
+    }
+
+    /// Disegna un pulsante a funzione singola (owner-drawn).
+    unsafe fn draw_single_label_button(dis: &DRAWITEMSTRUCT, state: &AppState, title: &str) {
+        let hdc = dis.hDC;
+        let rc = dis.rcItem;
+        let is_pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
+
+        unsafe {
+            // Sfondo
+            let brush_bg = if is_pressed {
+                GetSysColorBrush(COLOR_HIGHLIGHT)
+            } else {
+                state.palette.brush_button_face
+            };
+            let _ = FillRect(hdc, &rc, brush_bg);
+
+            // Bordo
+            let brush_frame = state.palette.brush_button_border;
+            let mut border_rc = rc;
+            border_rc.bottom = border_rc.top + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.top = border_rc.bottom - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.right = border_rc.left + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.left = border_rc.right - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+
+            let _ = SetBkMode(hdc, TRANSPARENT);
+
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+
+            let mut text_wide: Vec<u16> = OsStr::new(title).encode_wide().collect();
+            text_wide.push(0);
+
+            let mut draw_rc = rc;
+            if is_pressed {
+                draw_rc.left += 1;
+                draw_rc.top += 1;
+            }
+
+            let old_font = SelectObject(hdc, state.font_normal.into());
+            let color = if is_pressed {
+                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
+            } else {
+                state.palette.color_button_primary
+            };
+            let _ = SetTextColor(hdc, color);
+            let _ = DrawTextW(
+                hdc,
+                &mut text_wide,
+                &mut draw_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            let _ = SelectObject(hdc, old_font);
         }
     }
 
@@ -2131,17 +2198,23 @@ pub mod win {
             let old_bmp = SelectObject(hdc_mem, hbmp.into());
 
             // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
-            let _ = BitBlt(
-                hdc_mem,
-                0,
-                0,
-                width,
-                height,
-                Some(hdc_screen),
-                rc.left,
-                rc.top,
-                ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
-            );
+            // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
+            let res = PrintWindow(hwnd, hdc_mem, 0x2); // PW_RENDERFULLCONTENT
+
+            // Se PrintWindow fallisce, fallback su BitBlt
+            if !res.as_bool() {
+                let _ = BitBlt(
+                    hdc_mem,
+                    0,
+                    0,
+                    width,
+                    height,
+                    Some(hdc_screen),
+                    rc.left,
+                    rc.top,
+                    ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
+                );
+            }
 
             let factory: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
