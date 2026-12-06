@@ -1,0 +1,1689 @@
+//! Interfaccia grafica nativa Win32 basata su `windows-rs`.
+//!
+//! Realizza la finestra principale della calcolatrice RPN con:
+//! - Finestra nativa Win32 (classe registrata a mano, frame di sistema, messaggio loop);
+//! - Pulsanti nativi Win32 (classe BUTTON);
+//! - Pulsanti owner-drawn (BS_OWNERDRAW) per gli slot scientifici a doppia funzione;
+//! - Display con le 4 righe (T, Z, Y, X), contatore STACK: n e indicatore di formato;
+//! - Menu nativo (Vista, Angolo, Formato numerico con decimali, Modifica);
+//! - Cattura della finestra e codifica PNG tramite WIC (Windows Imaging Component).
+
+#[cfg(windows)]
+pub mod win {
+    use std::ffi::c_void;
+    use std::path::Path;
+
+    use rpn_core::{AngleMode, Base, Command, DisplayFormat, Engine, Op, Value};
+    use rpn_layout::*;
+    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, BitBlt, COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT,
+        COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWFRAME, COLOR_WINDOWTEXT,
+        CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DT_CENTER,
+        DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
+        DrawTextW, EndPaint, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD,
+        FW_NORMAL, FillRect, GetDC, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
+        InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
+        TRANSPARENT, UpdateWindow,
+    };
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatPng, IWICImagingFactory,
+        WICBitmapEncoderNoCache, WICBitmapUseAlpha,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    };
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
+    use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AdjustWindowRectEx, AppendMenuW, BS_OWNERDRAW, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
+        CW_USEDEFAULT, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
+        DefWindowProcW, DestroyWindow, DrawMenuBar, GWLP_USERDATA, GetClientRect,
+        GetWindowLongPtrW, HMENU, IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING,
+        PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
+        SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+        WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT,
+        WM_SETFONT, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX,
+        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    };
+    use windows::core::{PCWSTR, Result, w};
+
+    use crate::prefs::{
+        Preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
+        save_pref_view_mode,
+    };
+    use crate::spec::{
+        DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, WINDOW_HEIGHT_PROGRAMMER_I32,
+        WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
+        WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, compute_display_rows, to_win_x,
+        to_win_y,
+    };
+
+    // ID comandi di menu
+    pub const IDM_FILE_EXIT: usize = 1001;
+    pub const IDM_EDIT_UNDO: usize = 1002;
+    pub const IDM_EDIT_COPY: usize = 1003;
+    pub const IDM_EDIT_PASTE: usize = 1004;
+
+    pub const IDM_VIEW_STANDARD: usize = 1010;
+    pub const IDM_VIEW_SCIENTIFIC: usize = 1011;
+    pub const IDM_VIEW_PROGRAMMER: usize = 1012;
+
+    pub const IDM_ANGLE_DEG: usize = 1020;
+    pub const IDM_ANGLE_RAD: usize = 1021;
+    pub const IDM_ANGLE_GRAD: usize = 1022;
+
+    pub const IDM_FORMAT_NORM: usize = 1030;
+    pub const IDM_FORMAT_FIX: usize = 1031;
+    pub const IDM_FORMAT_SCI: usize = 1032;
+    pub const IDM_FORMAT_ENG: usize = 1033;
+
+    pub const IDM_DECIMALS_BASE: usize = 1040; // 1040..1049 per decimali 0..9
+
+    // Base ID per controlli pulsante
+    pub const IDC_BUTTON_BASE: usize = 2000;
+    pub const IDC_SCI_SLOT_BASE: usize = 3000; // 3000..3011 per i 12 slot scientifici
+    pub const IDC_HEX_BASE: usize = 4000; // 4000..4005 per A-F
+    pub const IDC_BIT_OP_BASE: usize = 5000; // 5000..5008 per operazioni bit
+    pub const IDC_BASE_BTN_BASE: usize = 6000; // 6000..6003 per HEX, DEC, OCT, BIN
+    pub const IDC_BIT_BTN_BASE: usize = 7000; // 7000..7063 per i 64 bit
+
+    pub const IDC_BTN_TOGGLE: usize = 8001;
+    pub const IDC_BTN_SECOND: usize = 8002;
+
+    /// Informazioni associate a un controllo pulsante.
+    #[derive(Debug, Clone)]
+    #[allow(dead_code)]
+    pub struct ButtonItem {
+        pub hwnd: HWND,
+        pub id: usize,
+        pub title: &'static str,
+        pub action_str: &'static str,
+        pub spec: ButtonSpec,
+    }
+
+    /// Stato interno del controller applicativo Win32.
+    pub struct AppState {
+        pub engine: Engine,
+        pub buffer: String,
+        pub pending: PendingState,
+        pub view_mode: ViewMode,
+        pub is_second: bool,
+        pub buttons: Vec<ButtonItem>,
+        pub sci_buttons: [HWND; 12],
+        pub hex_buttons: [HWND; 6],
+        pub bit_op_buttons: [HWND; 9],
+        pub base_buttons: [HWND; 4],
+        pub bit_buttons: [HWND; 64],
+        pub btn_toggle: HWND,
+        pub btn_second: HWND,
+        pub btn_backspace: HWND,
+        pub btn_one: HWND,
+        pub btn_two: HWND,
+        pub menu_bar: HMENU,
+        pub font_normal: HFONT,
+        pub font_bold: HFONT,
+        pub font_small: HFONT,
+        pub font_display_large: HFONT,
+        pub font_display_mid: HFONT,
+        pub font_display_small: HFONT,
+        #[allow(dead_code)]
+        pub brush_bg: HBRUSH,
+        pub brush_display: HBRUSH,
+        pub brush_orange: HBRUSH,
+    }
+
+    impl AppState {
+        pub fn new(prefs: &Preferences) -> Self {
+            let mut engine = Engine::new();
+            engine.set_angle_mode(prefs.angle_mode);
+            engine.set_base(prefs.programmer_base);
+            engine.set_display_style(prefs.display_style);
+
+            let font_normal = unsafe { create_font("Segoe UI", 16, FW_NORMAL.0 as i32) };
+            let font_bold = unsafe { create_font("Segoe UI", 16, FW_BOLD.0 as i32) };
+            let font_small = unsafe { create_font("Segoe UI", 12, FW_NORMAL.0 as i32) };
+            let font_display_large = unsafe { create_font("Segoe UI", 24, FW_BOLD.0 as i32) };
+            let font_display_mid = unsafe { create_font("Segoe UI", 14, FW_NORMAL.0 as i32) };
+            let font_display_small = unsafe { create_font("Segoe UI", 11, FW_NORMAL.0 as i32) };
+
+            let brush_bg = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
+            let brush_display = unsafe { GetSysColorBrush(COLOR_WINDOW) };
+            let brush_orange = unsafe { CreateSolidBrush(COLORREF(0x002B94F5)) }; // arancio #F5942B in BGR
+
+            Self {
+                engine,
+                buffer: String::new(),
+                pending: PendingState::None,
+                view_mode: prefs.view_mode,
+                is_second: false,
+                buttons: Vec::new(),
+                sci_buttons: [HWND::default(); 12],
+                hex_buttons: [HWND::default(); 6],
+                bit_op_buttons: [HWND::default(); 9],
+                base_buttons: [HWND::default(); 4],
+                bit_buttons: [HWND::default(); 64],
+                btn_toggle: HWND::default(),
+                btn_second: HWND::default(),
+                btn_backspace: HWND::default(),
+                btn_one: HWND::default(),
+                btn_two: HWND::default(),
+                menu_bar: HMENU::default(),
+                font_normal,
+                font_bold,
+                font_small,
+                font_display_large,
+                font_display_mid,
+                font_display_small,
+                brush_bg,
+                brush_display,
+                brush_orange,
+            }
+        }
+
+        pub fn handle_action(&mut self, hwnd: HWND, action_str: &str) {
+            // 1. Se siamo in attesa (STO, STO+op o RCL), gestisci l'esito della macchina a stati
+            if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
+                self.pending = next_state;
+                match outcome {
+                    PendingOutcome::Execute(cmd) => {
+                        let _ = self.engine.apply_command(cmd);
+                    }
+                    PendingOutcome::CancelAndClear => {
+                        self.engine.clear();
+                        self.buffer.clear();
+                    }
+                    PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
+                }
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+                return;
+            }
+
+            // 2. Azioni standard a riposo
+            match action_str {
+                "1" => {
+                    if self.is_second {
+                        self.push_number();
+                        let _ = self.engine.apply(Op::Pi);
+                        self.is_second = false;
+                        self.sync_dual_labels();
+                    } else {
+                        self.buffer.push('1');
+                    }
+                }
+                "2" => {
+                    if self.is_second {
+                        self.push_number();
+                        let _ = self.engine.apply(Op::E);
+                        self.is_second = false;
+                        self.sync_dual_labels();
+                    } else {
+                        self.buffer.push('2');
+                    }
+                }
+                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F"
+                | "," | "." => {
+                    self.buffer.push_str(action_str);
+                }
+                "C_hex" => {
+                    self.buffer.push('C');
+                }
+                "enter" | "Enter" | "ENTER↑" => {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::Enter);
+                }
+                "C" => {
+                    self.engine.clear();
+                    self.buffer.clear();
+                }
+                "⌫" | "Backspace" => {
+                    if self.is_second {
+                        self.buffer.clear();
+                        let _ = self.engine.apply(Op::ClearX);
+                        self.is_second = false;
+                        self.sync_dual_labels();
+                    } else if !self.buffer.is_empty() {
+                        self.buffer.pop();
+                    } else {
+                        let _ = self.engine.apply(Op::ClearX);
+                    }
+                }
+                "CLX" | "clx" | "CLx" => {
+                    self.buffer.clear();
+                    let _ = self.engine.apply(Op::ClearX);
+                }
+                "+/−" | "+/-" | "n" => {
+                    if !self.buffer.is_empty() {
+                        if self.buffer.starts_with('-') {
+                            self.buffer.remove(0);
+                        } else {
+                            self.buffer.insert(0, '-');
+                        }
+                    } else {
+                        let _ = self.engine.apply(Op::Neg);
+                    }
+                }
+                "STO" => {
+                    self.push_number();
+                    self.pending = PendingState::Store;
+                }
+                "RCL" => {
+                    self.push_number();
+                    self.pending = PendingState::Recall;
+                }
+                "2º" => {
+                    self.is_second = !self.is_second;
+                    self.sync_dual_labels();
+                }
+                "x⇄y" | "swap" => {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::Swap);
+                }
+                "LSTx" | "lastx" => {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::LastX);
+                }
+                "drop" => {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::Drop);
+                }
+                _ => {
+                    if let Some(op) = action_to_op(action_str) {
+                        self.push_number();
+                        let _ = self.engine.apply(op);
+                    }
+                }
+            }
+
+            unsafe {
+                let _ = InvalidateRect(Some(hwnd), None, true);
+            }
+        }
+
+        fn push_number(&mut self) {
+            if !self.buffer.is_empty() {
+                let normalized = self.buffer.replace(',', ".");
+                let _ = self.engine.eval_line(&normalized);
+                self.buffer.clear();
+            }
+        }
+
+        fn sync_dual_labels(&self) {
+            unsafe {
+                use std::ffi::OsStr;
+                use std::os::windows::ffi::OsStrExt;
+
+                // Aggiorna etichette dei 3 tasti bivalenti
+                let (bk_text, one_text, two_text) = if self.is_second {
+                    ("CLX", "π", "e")
+                } else {
+                    ("⌫", "1", "2")
+                };
+
+                let mut bk_w: Vec<u16> = OsStr::new(bk_text).encode_wide().collect();
+                bk_w.push(0);
+                let _ = SetWindowTextW(self.btn_backspace, PCWSTR(bk_w.as_ptr()));
+
+                let mut one_w: Vec<u16> = OsStr::new(one_text).encode_wide().collect();
+                one_w.push(0);
+                let _ = SetWindowTextW(self.btn_one, PCWSTR(one_w.as_ptr()));
+
+                let mut two_w: Vec<u16> = OsStr::new(two_text).encode_wide().collect();
+                two_w.push(0);
+                let _ = SetWindowTextW(self.btn_two, PCWSTR(two_w.as_ptr()));
+
+                for btn in &self.sci_buttons {
+                    let _ = InvalidateRect(Some(*btn), None, true);
+                }
+            }
+        }
+    }
+
+    unsafe fn create_font(name: &str, height: i32, weight: i32) -> HFONT {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        let mut name_wide: Vec<u16> = OsStr::new(name).encode_wide().collect();
+        name_wide.push(0);
+
+        unsafe {
+            CreateFontW(
+                height,
+                0,
+                0,
+                0,
+                weight,
+                0,
+                0,
+                0,
+                windows::Win32::Graphics::Gdi::FONT_CHARSET(0),
+                FONT_OUTPUT_PRECISION(0),
+                FONT_CLIP_PRECISION(0),
+                FONT_QUALITY(0),
+                0,
+                PCWSTR(name_wide.as_ptr()),
+            )
+        }
+    }
+
+    /// Crea e visualizza la finestra principale Win32.
+    pub fn create_main_window(prefs: &Preferences) -> Result<HWND> {
+        unsafe {
+            let instance = HINSTANCE(GetModuleHandleW(None)?.0);
+
+            let class_name = w!("RPNCalculatorWin32");
+            let wnd_class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(wnd_proc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: instance,
+                hIcon: windows::Win32::UI::WindowsAndMessaging::HICON::default(),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                hbrBackground: GetSysColorBrush(COLOR_BTNFACE),
+                lpszMenuName: PCWSTR::null(),
+                lpszClassName: class_name,
+                hIconSm: windows::Win32::UI::WindowsAndMessaging::HICON::default(),
+            };
+
+            let _ = RegisterClassExW(&wnd_class);
+
+            let (win_w, win_h) = window_dimensions_for_view(prefs.view_mode);
+            let style =
+                WS_OVERLAPPED | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: win_w,
+                bottom: win_h,
+            };
+            let _ = AdjustWindowRectEx(
+                &mut rc,
+                style,
+                true,
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+            );
+
+            let app_state = Box::into_raw(Box::new(AppState::new(prefs)));
+
+            let hwnd = CreateWindowExW(
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                class_name,
+                w!("RPN"),
+                style,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                None,
+                None,
+                Some(instance),
+                Some(app_state as *const c_void),
+            )?;
+
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = UpdateWindow(hwnd);
+
+            Ok(hwnd)
+        }
+    }
+
+    /// Restituisce la dimensione del client per una vista data.
+    #[must_use]
+    pub fn window_dimensions_for_view(mode: ViewMode) -> (i32, i32) {
+        match mode {
+            ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
+            ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
+            ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
+        }
+    }
+
+    /// Costruisce la barra dei menu Win32 nativa.
+    unsafe fn build_menu_bar(hwnd: HWND, state: &AppState) -> HMENU {
+        unsafe {
+            let menu_bar = CreateMenu().unwrap_or_default();
+
+            // 1. Menu Modifica
+            let menu_edit = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(menu_edit, MF_STRING, IDM_EDIT_UNDO, w!("Annulla\tCtrl+Z"));
+            let _ = AppendMenuW(menu_edit, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(menu_edit, MF_STRING, IDM_EDIT_COPY, w!("Copia X\tCtrl+C"));
+            let _ = AppendMenuW(
+                menu_edit,
+                MF_STRING,
+                IDM_EDIT_PASTE,
+                w!("Incolla in X\tCtrl+V"),
+            );
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_edit.0 as usize, w!("&Modifica"));
+
+            // 2. Menu Vista
+            let menu_view = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(
+                menu_view,
+                MF_STRING,
+                IDM_VIEW_STANDARD,
+                w!("Standard\tCtrl+1"),
+            );
+            let _ = AppendMenuW(
+                menu_view,
+                MF_STRING,
+                IDM_VIEW_SCIENTIFIC,
+                w!("Scientifica\tCtrl+2"),
+            );
+            let _ = AppendMenuW(
+                menu_view,
+                MF_STRING,
+                IDM_VIEW_PROGRAMMER,
+                w!("Programmatore\tCtrl+3"),
+            );
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_view.0 as usize, w!("&Vista"));
+
+            // 3. Menu Angolo
+            let menu_angle = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(menu_angle, MF_STRING, IDM_ANGLE_DEG, w!("Gradi (Deg)"));
+            let _ = AppendMenuW(menu_angle, MF_STRING, IDM_ANGLE_RAD, w!("Radianti (Rad)"));
+            let _ = AppendMenuW(
+                menu_angle,
+                MF_STRING,
+                IDM_ANGLE_GRAD,
+                w!("Gradi centesimali (Grad)"),
+            );
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_angle.0 as usize, w!("&Angolo"));
+
+            // 4. Menu Formato numerico
+            let menu_format = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(
+                menu_format,
+                MF_STRING,
+                IDM_FORMAT_NORM,
+                w!("Normale (Norm)"),
+            );
+            let _ = AppendMenuW(menu_format, MF_STRING, IDM_FORMAT_FIX, w!("Fisso (Fix)"));
+            let _ = AppendMenuW(
+                menu_format,
+                MF_STRING,
+                IDM_FORMAT_SCI,
+                w!("Scientifico (Sci)"),
+            );
+            let _ = AppendMenuW(
+                menu_format,
+                MF_STRING,
+                IDM_FORMAT_ENG,
+                w!("Ingegneristico (Eng)"),
+            );
+            let _ = AppendMenuW(menu_format, MF_SEPARATOR, 0, PCWSTR::null());
+
+            // Sottomenu decimali 0..9
+            let menu_decimals = CreatePopupMenu().unwrap_or_default();
+            let decimal_labels = [
+                w!("0"),
+                w!("1"),
+                w!("2"),
+                w!("3"),
+                w!("4"),
+                w!("5"),
+                w!("6"),
+                w!("7"),
+                w!("8"),
+                w!("9"),
+            ];
+            for (idx, label) in decimal_labels.iter().enumerate() {
+                let _ = AppendMenuW(menu_decimals, MF_STRING, IDM_DECIMALS_BASE + idx, *label);
+            }
+            let _ = AppendMenuW(
+                menu_format,
+                MF_POPUP,
+                menu_decimals.0 as usize,
+                w!("Decimali"),
+            );
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_format.0 as usize, w!("&Formato"));
+
+            let _ = SetMenu(hwnd, Some(menu_bar));
+            sync_menu_checks(menu_bar, state);
+
+            menu_bar
+        }
+    }
+
+    /// Sincronizza i segni di spunta nei menu con lo stato corrente.
+    unsafe fn sync_menu_checks(menu_bar: HMENU, state: &AppState) {
+        unsafe {
+            // Spunta Vista
+            let active_view_id = match state.view_mode {
+                ViewMode::Standard => IDM_VIEW_STANDARD,
+                ViewMode::Scientific => IDM_VIEW_SCIENTIFIC,
+                ViewMode::Programmer => IDM_VIEW_PROGRAMMER,
+            };
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_VIEW_STANDARD as u32,
+                IDM_VIEW_PROGRAMMER as u32,
+                active_view_id as u32,
+                0,
+            );
+
+            // Spunta Angolo
+            let active_angle_id = match state.engine.angle_mode() {
+                AngleMode::Deg => IDM_ANGLE_DEG,
+                AngleMode::Rad => IDM_ANGLE_RAD,
+                AngleMode::Grad => IDM_ANGLE_GRAD,
+            };
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_ANGLE_DEG as u32,
+                IDM_ANGLE_GRAD as u32,
+                active_angle_id as u32,
+                0,
+            );
+
+            // Spunta Formato
+            let style = state.engine.display_style();
+            let active_format_id = match style.format {
+                DisplayFormat::Norm => IDM_FORMAT_NORM,
+                DisplayFormat::Fix => IDM_FORMAT_FIX,
+                DisplayFormat::Sci => IDM_FORMAT_SCI,
+                DisplayFormat::Eng => IDM_FORMAT_ENG,
+            };
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_FORMAT_NORM as u32,
+                IDM_FORMAT_ENG as u32,
+                active_format_id as u32,
+                0,
+            );
+
+            // Spunta Decimali
+            let active_decimals_id = IDM_DECIMALS_BASE + (style.decimals as usize).min(9);
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_DECIMALS_BASE as u32,
+                (IDM_DECIMALS_BASE + 9) as u32,
+                active_decimals_id as u32,
+                0,
+            );
+
+            let _ = DrawMenuBar(state.btn_toggle);
+        }
+    }
+
+    /// Procedura principale dei messaggi per la finestra Win32.
+    pub unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_CREATE => {
+                let cs = unsafe {
+                    &*(lparam.0 as *const windows::Win32::UI::WindowsAndMessaging::CREATESTRUCTW)
+                };
+                let state_ptr = cs.lpCreateParams as *mut AppState;
+                unsafe {
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
+
+                    if !state_ptr.is_null() {
+                        let state = &mut *state_ptr;
+                        state.menu_bar = build_menu_bar(hwnd, state);
+                        init_child_controls(hwnd, state);
+                        sync_view_controls(hwnd, state);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_COMMAND => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if state_ptr.is_null() {
+                    return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+                }
+                let state = unsafe { &mut *state_ptr };
+                let id = wparam.0 & 0xFFFF;
+
+                unsafe {
+                    handle_command(hwnd, state, id);
+                }
+                LRESULT(0)
+            }
+            WM_DRAWITEM => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &*state_ptr };
+                    let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+                    if dis.CtlID >= IDC_SCI_SLOT_BASE as u32
+                        && dis.CtlID < (IDC_SCI_SLOT_BASE + 12) as u32
+                    {
+                        unsafe {
+                            draw_scientific_button(dis, state);
+                        }
+                        return LRESULT(1);
+                    }
+                }
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+            WM_PAINT => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &*state_ptr };
+                    let mut ps = PAINTSTRUCT::default();
+                    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+                    unsafe {
+                        paint_display(hwnd, hdc, state);
+                        let _ = EndPaint(hwnd, &ps);
+                    }
+                    return LRESULT(0);
+                }
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+            WM_ERASEBKGND => {
+                LRESULT(1) // Flicker-free: gestito in WM_PAINT
+            }
+            WM_DESTROY => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { Box::from_raw(state_ptr) };
+                    unsafe {
+                        let _ = DeleteObject(state.font_normal.into());
+                        let _ = DeleteObject(state.font_bold.into());
+                        let _ = DeleteObject(state.font_small.into());
+                        let _ = DeleteObject(state.font_display_large.into());
+                        let _ = DeleteObject(state.font_display_mid.into());
+                        let _ = DeleteObject(state.font_display_small.into());
+                        let _ = DeleteObject(state.brush_orange.into());
+                    }
+                }
+                unsafe {
+                    PostQuitMessage(0);
+                }
+                LRESULT(0)
+            }
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    /// Inizializza i pulsanti nativi figli della finestra.
+    unsafe fn init_child_controls(hwnd: HWND, state: &mut AppState) {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        let instance = unsafe { HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0) };
+        let win_h = match state.view_mode {
+            ViewMode::Standard => WINDOW_HEIGHT_STANDARD,
+            ViewMode::Scientific => WINDOW_HEIGHT_SCIENTIFIC,
+            ViewMode::Programmer => WINDOW_HEIGHT_PROGRAMMER,
+        };
+
+        // 1. Tasti scientifici (12 slot owner-drawn)
+        for i in 0..12 {
+            let slot = &SCI_SLOTS[i];
+            let x = to_win_x(slot.x);
+            let y = to_win_y(win_h, slot.y, 76.0);
+            let id = IDC_SCI_SLOT_BASE + i;
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR::null(),
+                    WINDOW_STYLE(WS_CHILD.0 | BS_OWNERDRAW as u32 | WS_TABSTOP.0),
+                    x,
+                    y,
+                    76,
+                    76,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+
+            state.sci_buttons[i] = btn;
+        }
+
+        // 2. Tasti esadecimali A-F (Programmatore)
+        let hex_specs = hex_button_specs();
+        for (i, spec) in hex_specs.iter().enumerate() {
+            let x = to_win_x(spec.x);
+            let y = to_win_y(win_h, spec.y, spec.height);
+            let id = IDC_HEX_BASE + i;
+            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
+            title_wide.push(0);
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR(title_wide.as_ptr()),
+                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    x,
+                    y,
+                    spec.width as i32,
+                    spec.height as i32,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+            unsafe {
+                let _ = SendMessageW(
+                    btn,
+                    WM_SETFONT,
+                    Some(WPARAM(state.font_bold.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+            state.hex_buttons[i] = btn;
+        }
+
+        // 3. Tasti operazioni bit (Programmatore)
+        let bit_op_specs = bit_op_button_specs();
+        for (i, spec) in bit_op_specs.iter().enumerate() {
+            let x = to_win_x(spec.x);
+            let y = to_win_y(win_h, spec.y, spec.height);
+            let id = IDC_BIT_OP_BASE + i;
+            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
+            title_wide.push(0);
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR(title_wide.as_ptr()),
+                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    x,
+                    y,
+                    spec.width as i32,
+                    spec.height as i32,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+            unsafe {
+                let _ = SendMessageW(
+                    btn,
+                    WM_SETFONT,
+                    Some(WPARAM(state.font_small.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+            state.bit_op_buttons[i] = btn;
+        }
+
+        // 4. Tasti basi HEX, DEC, OCT, BIN (Programmatore)
+        let base_specs = base_button_specs();
+        for (i, spec) in base_specs.iter().enumerate() {
+            let x = to_win_x(spec.x);
+            let y = to_win_y(win_h, spec.y, spec.height);
+            let id = IDC_BASE_BTN_BASE + i;
+            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
+            title_wide.push(0);
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR(title_wide.as_ptr()),
+                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    x,
+                    y,
+                    spec.width as i32,
+                    spec.height as i32,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+            unsafe {
+                let _ = SendMessageW(
+                    btn,
+                    WM_SETFONT,
+                    Some(WPARAM(state.font_small.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+            state.base_buttons[i] = btn;
+        }
+
+        // 5. Riga 64 bit (Programmatore)
+        let bit_specs = bit_row_specs();
+        for (i, spec) in bit_specs.iter().enumerate() {
+            let x = to_win_x(spec.x);
+            let y = to_win_y(win_h, spec.y, spec.height);
+            let id = IDC_BIT_BTN_BASE + i;
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    w!("0"),
+                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32),
+                    x,
+                    y,
+                    spec.width as i32,
+                    spec.height as i32,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+            unsafe {
+                let _ = SendMessageW(
+                    btn,
+                    WM_SETFONT,
+                    Some(WPARAM(state.font_small.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+            state.bit_buttons[i] = btn;
+        }
+
+        // 6. Commutatore vista (Std/Sci/Prog)
+        let toggle_spec = toggle_button_spec(state.view_mode);
+        let toggle_x = to_win_x(toggle_spec.x);
+        let toggle_y = to_win_y(win_h, toggle_spec.y, toggle_spec.height);
+        let mut toggle_title_wide: Vec<u16> = OsStr::new(toggle_spec.title).encode_wide().collect();
+        toggle_title_wide.push(0);
+
+        let btn_toggle = unsafe {
+            CreateWindowExW(
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                w!("BUTTON"),
+                PCWSTR(toggle_title_wide.as_ptr()),
+                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                toggle_x,
+                toggle_y,
+                toggle_spec.width as i32,
+                toggle_spec.height as i32,
+                Some(hwnd),
+                Some(HMENU(IDC_BTN_TOGGLE as *mut c_void)),
+                Some(instance),
+                None,
+            )
+            .unwrap_or_default()
+        };
+        unsafe {
+            let _ = SendMessageW(
+                btn_toggle,
+                WM_SETFONT,
+                Some(WPARAM(state.font_small.0 as usize)),
+                Some(LPARAM(1)),
+            );
+        }
+        state.btn_toggle = btn_toggle;
+
+        // 7. Commutatore 2º funzione
+        let second_spec = second_button_spec_for_mode(state.view_mode);
+        let second_x = to_win_x(second_spec.x);
+        let second_y = to_win_y(win_h, second_spec.y, second_spec.height);
+        let btn_second = unsafe {
+            CreateWindowExW(
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                w!("BUTTON"),
+                w!("2º"),
+                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                second_x,
+                second_y,
+                second_spec.width as i32,
+                second_spec.height as i32,
+                Some(hwnd),
+                Some(HMENU(IDC_BTN_SECOND as *mut c_void)),
+                Some(instance),
+                None,
+            )
+            .unwrap_or_default()
+        };
+        unsafe {
+            let _ = SendMessageW(
+                btn_second,
+                WM_SETFONT,
+                Some(WPARAM(state.font_small.0 as usize)),
+                Some(LPARAM(1)),
+            );
+        }
+        state.btn_second = btn_second;
+
+        // 8. Tastierino (25 tasti in base) e Capsule (5 tasti)
+        let keypad_standard = keypad_button_specs(false);
+        let capsules = capsule_button_specs(false);
+        let mut all_specs = Vec::new();
+        all_specs.extend(keypad_standard);
+        all_specs.extend(capsules);
+
+        for (i, spec) in all_specs.iter().enumerate() {
+            let x = to_win_x(spec.x);
+            let y = to_win_y(win_h, spec.y, spec.height);
+            let id = IDC_BUTTON_BASE + i;
+
+            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
+            title_wide.push(0);
+
+            let btn = unsafe {
+                CreateWindowExW(
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                    w!("BUTTON"),
+                    PCWSTR(title_wide.as_ptr()),
+                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    x,
+                    y,
+                    spec.width as i32,
+                    spec.height as i32,
+                    Some(hwnd),
+                    Some(HMENU(id as *mut c_void)),
+                    Some(instance),
+                    None,
+                )
+                .unwrap_or_default()
+            };
+
+            let font = if spec.height > 40.0 {
+                state.font_normal
+            } else {
+                state.font_small
+            };
+            unsafe {
+                let _ = SendMessageW(
+                    btn,
+                    WM_SETFONT,
+                    Some(WPARAM(font.0 as usize)),
+                    Some(LPARAM(1)),
+                );
+            }
+
+            // Memorizza i riferimenti per i 3 tasti bivalenti (⌫, 1, 2)
+            if spec.title == "⌫" {
+                state.btn_backspace = btn;
+            } else if spec.title == "1" {
+                state.btn_one = btn;
+            } else if spec.title == "2" {
+                state.btn_two = btn;
+            }
+
+            let action_str = key_to_action(spec.title).unwrap_or(spec.title);
+            state.buttons.push(ButtonItem {
+                hwnd: btn,
+                id,
+                title: spec.title,
+                action_str,
+                spec: *spec,
+            });
+        }
+    }
+
+    /// Sincronizza posizioni e visibilità dei controlli in base alla vista attiva.
+    unsafe fn sync_view_controls(hwnd: HWND, state: &mut AppState) {
+        let win_h = match state.view_mode {
+            ViewMode::Standard => WINDOW_HEIGHT_STANDARD,
+            ViewMode::Scientific => WINDOW_HEIGHT_SCIENTIFIC,
+            ViewMode::Programmer => WINDOW_HEIGHT_PROGRAMMER,
+        };
+
+        unsafe {
+            // Aggiorna titolo del pulsante toggle
+            let toggle_spec = toggle_button_spec(state.view_mode);
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            let mut toggle_title: Vec<u16> = OsStr::new(toggle_spec.title).encode_wide().collect();
+            toggle_title.push(0);
+            let _ = SetWindowTextW(state.btn_toggle, PCWSTR(toggle_title.as_ptr()));
+            let _ = SetWindowPos(
+                state.btn_toggle,
+                None,
+                to_win_x(toggle_spec.x),
+                to_win_y(win_h, toggle_spec.y, toggle_spec.height),
+                toggle_spec.width as i32,
+                toggle_spec.height as i32,
+                SWP_NOZORDER,
+            );
+
+            // Aggiorna posizione pulsante 2º
+            let second_spec = second_button_spec_for_mode(state.view_mode);
+            let _ = SetWindowPos(
+                state.btn_second,
+                None,
+                to_win_x(second_spec.x),
+                to_win_y(win_h, second_spec.y, second_spec.height),
+                second_spec.width as i32,
+                second_spec.height as i32,
+                SWP_NOZORDER,
+            );
+
+            // Tasti scientifici: visibili solo in modalità Scientifica
+            let show_sci = state.view_mode == ViewMode::Scientific;
+            for (i, btn) in state.sci_buttons.iter().enumerate() {
+                let slot = &SCI_SLOTS[i];
+                let _ = SetWindowPos(
+                    *btn,
+                    None,
+                    to_win_x(slot.x),
+                    to_win_y(win_h, slot.y, 76.0),
+                    76,
+                    76,
+                    SWP_NOZORDER,
+                );
+                let _ = ShowWindow(*btn, if show_sci { SW_SHOW } else { SW_HIDE });
+            }
+
+            // Tasti programmatore: visibili solo in modalità Programmatore
+            let show_prog = state.view_mode == ViewMode::Programmer;
+            for (i, btn) in state.hex_buttons.iter().enumerate() {
+                let spec = &hex_button_specs()[i];
+                let _ = SetWindowPos(
+                    *btn,
+                    None,
+                    to_win_x(spec.x),
+                    to_win_y(win_h, spec.y, spec.height),
+                    spec.width as i32,
+                    spec.height as i32,
+                    SWP_NOZORDER,
+                );
+                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
+            }
+            for (i, btn) in state.bit_op_buttons.iter().enumerate() {
+                let spec = &bit_op_button_specs()[i];
+                let _ = SetWindowPos(
+                    *btn,
+                    None,
+                    to_win_x(spec.x),
+                    to_win_y(win_h, spec.y, spec.height),
+                    spec.width as i32,
+                    spec.height as i32,
+                    SWP_NOZORDER,
+                );
+                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
+            }
+            for (i, btn) in state.base_buttons.iter().enumerate() {
+                let spec = &base_button_specs()[i];
+                let _ = SetWindowPos(
+                    *btn,
+                    None,
+                    to_win_x(spec.x),
+                    to_win_y(win_h, spec.y, spec.height),
+                    spec.width as i32,
+                    spec.height as i32,
+                    SWP_NOZORDER,
+                );
+                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
+            }
+            for (i, btn) in state.bit_buttons.iter().enumerate() {
+                let spec = &bit_row_specs()[i];
+                let _ = SetWindowPos(
+                    *btn,
+                    None,
+                    to_win_x(spec.x),
+                    to_win_y(win_h, spec.y, spec.height),
+                    spec.width as i32,
+                    spec.height as i32,
+                    SWP_NOZORDER,
+                );
+                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
+            }
+
+            // Se in programmatore, sincronizza lo stato dei tasti base e i bit
+            if show_prog {
+                sync_programmer_controls(state);
+            }
+
+            // Ridisegna l'intera finestra
+            let _ = InvalidateRect(Some(hwnd), None, true);
+        }
+    }
+
+    /// Sincronizza lo stato dei controlli specifici della vista programmatore.
+    unsafe fn sync_programmer_controls(state: &AppState) {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        let active_base = state.engine.base();
+        let is_hex = active_base == Base::Hex;
+        for btn in &state.hex_buttons {
+            unsafe {
+                let _ = EnableWindow(*btn, is_hex);
+            }
+        }
+
+        // Se c'è un intero sullo stack, rifletti i suoi bit sui 64 pulsanti
+        let int_val = match state.engine.top() {
+            Some(Value::Int(i)) => i as u64,
+            _ => 0,
+        };
+
+        for (bit_idx, btn) in state.bit_buttons.iter().enumerate() {
+            let bit_pos = 63 - bit_idx;
+            let bit_on = (int_val >> bit_pos) & 1 == 1;
+            let text = if bit_on { "1" } else { "0" };
+            let mut text_w: Vec<u16> = OsStr::new(text).encode_wide().collect();
+            text_w.push(0);
+            unsafe {
+                let _ = SetWindowTextW(*btn, PCWSTR(text_w.as_ptr()));
+            }
+        }
+    }
+
+    /// Disegna un pulsante scientifico a due funzioni (owner-drawn).
+    unsafe fn draw_scientific_button(dis: &DRAWITEMSTRUCT, state: &AppState) {
+        let hdc = dis.hDC;
+        let rc = dis.rcItem;
+        let is_pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
+        let slot_idx = (dis.CtlID - IDC_SCI_SLOT_BASE as u32) as usize;
+        let slot = &SCI_SLOTS[slot_idx];
+
+        unsafe {
+            // Sfondo del pulsante
+            let brush_bg = if is_pressed {
+                GetSysColorBrush(COLOR_HIGHLIGHT)
+            } else {
+                GetSysColorBrush(COLOR_BTNFACE)
+            };
+            let _ = FillRect(hdc, &rc, brush_bg);
+
+            // Bordo standard
+            let brush_frame = GetSysColorBrush(COLOR_WINDOWFRAME);
+            let mut border_rc = rc;
+            border_rc.bottom = border_rc.top + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.top = border_rc.bottom - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.right = border_rc.left + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = rc;
+            border_rc.left = border_rc.right - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+
+            let _ = SetBkMode(hdc, TRANSPARENT);
+
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+
+            // Livello 2 (sopra): funzione secondaria (es. radice quadrata)
+            let mut level2_wide: Vec<u16> = OsStr::new(slot.level2_title).encode_wide().collect();
+            level2_wide.push(0);
+
+            let mut rc_top = rc;
+            rc_top.bottom = rc.top + (rc.bottom - rc.top) / 2;
+            if is_pressed {
+                rc_top.left += 1;
+                rc_top.top += 1;
+            }
+
+            let old_font = SelectObject(hdc, state.font_small.into());
+            let color_level2 = if state.is_second {
+                COLORREF(0x002B94F5) // arancio evidenziato se 2º è armato
+            } else if is_pressed {
+                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
+            } else {
+                COLORREF(GetSysColor(COLOR_GRAYTEXT))
+            };
+            let _ = SetTextColor(hdc, color_level2);
+            let mut draw_rc_top = rc_top;
+            let _ = DrawTextW(
+                hdc,
+                &mut level2_wide,
+                &mut draw_rc_top,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            // Livello 1 (sotto): funzione primaria (es. quadrato)
+            let mut level1_wide: Vec<u16> = OsStr::new(slot.level1_title).encode_wide().collect();
+            level1_wide.push(0);
+
+            let mut rc_bottom = rc;
+            rc_bottom.top = rc_top.bottom;
+            if is_pressed {
+                rc_bottom.left += 1;
+                rc_bottom.top += 1;
+            }
+
+            let _ = SelectObject(hdc, state.font_bold.into());
+            let color_level1 = if is_pressed {
+                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
+            } else {
+                COLORREF(GetSysColor(COLOR_BTNTEXT))
+            };
+            let _ = SetTextColor(hdc, color_level1);
+            let mut draw_rc_bottom = rc_bottom;
+            let _ = DrawTextW(
+                hdc,
+                &mut level1_wide,
+                &mut draw_rc_bottom,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            let _ = SelectObject(hdc, old_font);
+        }
+    }
+
+    /// Ridisegna l'area di display (righe T, Z, Y, X, STACK: n, indicatore formato).
+    unsafe fn paint_display(hwnd: HWND, hdc: HDC, state: &AppState) {
+        let mut client_rc = RECT::default();
+        unsafe {
+            let _ = GetClientRect(hwnd, &mut client_rc);
+
+            let win_w = client_rc.right - client_rc.left;
+            let display_h = 160;
+            let display_rc = RECT {
+                left: 16,
+                top: 16,
+                right: win_w - 16,
+                bottom: 16 + display_h,
+            };
+
+            // Sfondo display
+            let _ = FillRect(hdc, &display_rc, state.brush_display);
+
+            // Bordo display
+            let brush_frame = GetSysColorBrush(COLOR_WINDOWFRAME);
+            let mut border_rc = display_rc;
+            border_rc.bottom = border_rc.top + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = display_rc;
+            border_rc.top = border_rc.bottom - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = display_rc;
+            border_rc.right = border_rc.left + 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+            border_rc = display_rc;
+            border_rc.left = border_rc.right - 1;
+            let _ = FillRect(hdc, &border_rc, brush_frame);
+
+            let _ = SetBkMode(hdc, TRANSPARENT);
+            let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+
+            // Barra superiore: indicatore formato e contatore STACK: n
+            let count = state.engine.stack().len();
+            let stack_text = format!("STACK: {count}");
+            let mut stack_wide: Vec<u16> = OsStr::new(&stack_text).encode_wide().collect();
+            stack_wide.push(0);
+
+            let mut header_rc = RECT {
+                left: display_rc.left + 8,
+                top: display_rc.top + 4,
+                right: display_rc.right - 8,
+                bottom: display_rc.top + 22,
+            };
+
+            let old_font = SelectObject(hdc, state.font_display_small.into());
+            let _ = DrawTextW(
+                hdc,
+                &mut stack_wide,
+                &mut header_rc,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+            );
+
+            // Indicatore di formato (se diverso da Norm)
+            if let Some(indicator) = state.engine.display_style().indicator_label() {
+                let mut ind_rc = header_rc;
+                ind_rc.right -= 80;
+                let mut ind_wide: Vec<u16> = OsStr::new(&indicator).encode_wide().collect();
+                ind_wide.push(0);
+                let _ = SetTextColor(hdc, COLORREF(0x002B94F5)); // arancio
+                let _ = DrawTextW(
+                    hdc,
+                    &mut ind_wide,
+                    &mut ind_rc,
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                );
+                let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+            }
+
+            // 4 righe T, Z, Y, X
+            let (x_str, y_str, z_str, t_str) =
+                compute_display_rows(&state.engine, &state.buffer, state.pending);
+            let rows = [
+                (DISPLAY_ROW_PREFIXES[0], t_str, false),
+                (DISPLAY_ROW_PREFIXES[1], z_str, false),
+                (DISPLAY_ROW_PREFIXES[2], y_str, false),
+                (DISPLAY_ROW_PREFIXES[3], x_str, true),
+            ];
+
+            let row_height = 30;
+            let base_y = display_rc.top + 26;
+
+            for (idx, (prefix, val, is_x)) in rows.iter().enumerate() {
+                let y = base_y + (idx as i32) * row_height;
+                let mut row_prefix_rc = RECT {
+                    left: display_rc.left + 8,
+                    top: y,
+                    right: display_rc.left + 40,
+                    bottom: y + row_height,
+                };
+                let mut row_val_rc = RECT {
+                    left: display_rc.left + 40,
+                    top: y,
+                    right: display_rc.right - 8,
+                    bottom: y + row_height,
+                };
+
+                // Prefisso (T:, Z:, Y:, X:)
+                let mut prefix_wide: Vec<u16> = OsStr::new(prefix).encode_wide().collect();
+                prefix_wide.push(0);
+                if *is_x {
+                    let _ = SelectObject(hdc, state.font_bold.into());
+                    let _ = SetTextColor(hdc, COLORREF(0x002B94F5)); // arancio per X
+                } else {
+                    let _ = SelectObject(hdc, state.font_display_small.into());
+                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_GRAYTEXT)));
+                }
+                let _ = DrawTextW(
+                    hdc,
+                    &mut prefix_wide,
+                    &mut row_prefix_rc,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
+
+                // Valore della riga
+                let mut val_wide: Vec<u16> = OsStr::new(val).encode_wide().collect();
+                val_wide.push(0);
+                if *is_x {
+                    let _ = SelectObject(hdc, state.font_display_large.into());
+                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                } else {
+                    let _ = SelectObject(hdc, state.font_display_mid.into());
+                    let _ = SetTextColor(hdc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                }
+                let _ = DrawTextW(
+                    hdc,
+                    &mut val_wide,
+                    &mut row_val_rc,
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+
+            let _ = SelectObject(hdc, old_font);
+        }
+    }
+
+    /// Gestisce i comandi di pulsanti e menu.
+    unsafe fn handle_command(hwnd: HWND, state: &mut AppState, id: usize) {
+        match id {
+            IDM_FILE_EXIT => unsafe {
+                let _ = DestroyWindow(hwnd);
+            },
+            IDM_VIEW_STANDARD => unsafe {
+                switch_view(hwnd, state, ViewMode::Standard);
+            },
+            IDM_VIEW_SCIENTIFIC => unsafe {
+                switch_view(hwnd, state, ViewMode::Scientific);
+            },
+            IDM_VIEW_PROGRAMMER => unsafe {
+                switch_view(hwnd, state, ViewMode::Programmer);
+            },
+            IDM_ANGLE_DEG => {
+                state.engine.set_angle_mode(AngleMode::Deg);
+                save_pref_angle_mode(AngleMode::Deg);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_ANGLE_RAD => {
+                state.engine.set_angle_mode(AngleMode::Rad);
+                save_pref_angle_mode(AngleMode::Rad);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_ANGLE_GRAD => {
+                state.engine.set_angle_mode(AngleMode::Grad);
+                save_pref_angle_mode(AngleMode::Grad);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_FORMAT_NORM => {
+                let mut style = state.engine.display_style();
+                style.format = DisplayFormat::Norm;
+                state.engine.set_display_style(style);
+                save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_FORMAT_FIX => {
+                let mut style = state.engine.display_style();
+                style.format = DisplayFormat::Fix;
+                state.engine.set_display_style(style);
+                save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_FORMAT_SCI => {
+                let mut style = state.engine.display_style();
+                style.format = DisplayFormat::Sci;
+                state.engine.set_display_style(style);
+                save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_FORMAT_ENG => {
+                let mut style = state.engine.display_style();
+                style.format = DisplayFormat::Eng;
+                state.engine.set_display_style(style);
+                save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            dec_id if (IDM_DECIMALS_BASE..=IDM_DECIMALS_BASE + 9).contains(&dec_id) => {
+                let decimals = (dec_id - IDM_DECIMALS_BASE) as u8;
+                let mut style = state.engine.display_style();
+                style.decimals = decimals;
+                state.engine.set_display_style(style);
+                save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_EDIT_UNDO => {
+                let _ = state.engine.undo();
+                state.buffer.clear();
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDC_BTN_TOGGLE => {
+                let next_mode = state.view_mode.cycle();
+                unsafe {
+                    switch_view(hwnd, state, next_mode);
+                }
+            }
+            IDC_BTN_SECOND => {
+                state.is_second = !state.is_second;
+                state.sync_dual_labels();
+            }
+            sci_id if (IDC_SCI_SLOT_BASE..IDC_SCI_SLOT_BASE + 12).contains(&sci_id) => {
+                let slot = sci_id - IDC_SCI_SLOT_BASE;
+                if let Some(action) = scientific_action_for_slot(slot, state.is_second) {
+                    state.handle_action(hwnd, action);
+                    state.is_second = false;
+                    state.sync_dual_labels();
+                }
+            }
+            base_id if (IDC_BASE_BTN_BASE..IDC_BASE_BTN_BASE + 4).contains(&base_id) => {
+                let base = match base_id - IDC_BASE_BTN_BASE {
+                    0 => Base::Hex,
+                    1 => Base::Dec,
+                    2 => Base::Oct,
+                    3 => Base::Bin,
+                    _ => Base::Dec,
+                };
+                state.engine.set_base(base);
+                save_pref_programmer_base(base);
+                unsafe {
+                    sync_programmer_controls(state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            hex_id if (IDC_HEX_BASE..IDC_HEX_BASE + 6).contains(&hex_id) => {
+                let letters = ["A", "B", "C", "D", "E", "F"];
+                let idx = hex_id - IDC_HEX_BASE;
+                state.handle_action(hwnd, letters[idx]);
+            }
+            bit_op_id if (IDC_BIT_OP_BASE..IDC_BIT_OP_BASE + 9).contains(&bit_op_id) => {
+                let ops = ["not", "and", "or", "xor", "<<", ">>", "rol", "ror", "bswap"];
+                let idx = bit_op_id - IDC_BIT_OP_BASE;
+                state.handle_action(hwnd, ops[idx]);
+            }
+            bit_id if (IDC_BIT_BTN_BASE..IDC_BIT_BTN_BASE + 64).contains(&bit_id) => {
+                let bit_idx = bit_id - IDC_BIT_BTN_BASE;
+                let bit = (63 - bit_idx) as u8;
+                state.push_number();
+                if let Some(Value::Int(_)) = state.engine.top() {
+                    let _ = state.engine.apply_command(Command::ToggleBit(bit));
+                }
+                unsafe {
+                    sync_programmer_controls(state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            btn_id if btn_id >= IDC_BUTTON_BASE => {
+                let idx = btn_id - IDC_BUTTON_BASE;
+                if idx < state.buttons.len() {
+                    let action_str = state.buttons[idx].action_str;
+                    state.handle_action(hwnd, action_str);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Commuta la modalità di visualizzazione della finestra ridimensionando il frame.
+    unsafe fn switch_view(hwnd: HWND, state: &mut AppState, new_mode: ViewMode) {
+        state.view_mode = new_mode;
+        save_pref_view_mode(new_mode);
+
+        let (win_w, win_h) = window_dimensions_for_view(new_mode);
+        let style = WS_OVERLAPPED | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: win_w,
+            bottom: win_h,
+        };
+        unsafe {
+            let _ = AdjustWindowRectEx(
+                &mut rc,
+                style,
+                true,
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+            );
+
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                SWP_NOMOVE | SWP_NOZORDER,
+            );
+
+            sync_menu_checks(state.menu_bar, state);
+            sync_view_controls(hwnd, state);
+        }
+    }
+
+    /// Cattura la finestra corrente e la codifica in formato PNG usando WIC.
+    pub unsafe fn dump_window_to_png(hwnd: HWND, output_path: &Path) -> Result<()> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+
+            let mut rc = RECT::default();
+            GetClientRect(hwnd, &mut rc)?;
+            let width = rc.right - rc.left;
+            let height = rc.bottom - rc.top;
+
+            let hdc_window = GetDC(Some(hwnd));
+            let hdc_mem = CreateCompatibleDC(Some(hdc_window));
+            let hbmp = CreateCompatibleBitmap(hdc_window, width, height);
+            let old_bmp = SelectObject(hdc_mem, hbmp.into());
+
+            // Ridisegna la finestra sul DC in memoria
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const AppState;
+            if !state_ptr.is_null() {
+                let state = &*state_ptr;
+                let bg_brush = GetSysColorBrush(COLOR_BTNFACE);
+                let _ = FillRect(hdc_mem, &rc, bg_brush);
+                paint_display(hwnd, hdc_mem, state);
+            } else {
+                let _ = BitBlt(
+                    hdc_mem,
+                    0,
+                    0,
+                    width,
+                    height,
+                    Some(hdc_window),
+                    0,
+                    0,
+                    SRCCOPY,
+                );
+            }
+
+            let factory: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let wic_bitmap = factory.CreateBitmapFromHBITMAP(
+                hbmp,
+                windows::Win32::Graphics::Gdi::HPALETTE::default(),
+                WICBitmapUseAlpha,
+            )?;
+
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            let mut path_wide: Vec<u16> =
+                OsStr::new(output_path.as_os_str()).encode_wide().collect();
+            path_wide.push(0);
+
+            let wic_stream = factory.CreateStream()?;
+            wic_stream.InitializeFromFilename(PCWSTR(path_wide.as_ptr()), 0x40000000)?; // GENERIC_WRITE
+
+            let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+            encoder.Initialize(&wic_stream, WICBitmapEncoderNoCache)?;
+
+            let mut frame = None;
+            let mut props = None;
+            encoder.CreateNewFrame(&mut frame, &mut props)?;
+            if let Some(frame) = frame {
+                frame.Initialize(None)?;
+                frame.SetSize(width as u32, height as u32)?;
+                frame.WriteSource(&wic_bitmap, std::ptr::null())?;
+                frame.Commit()?;
+            }
+
+            encoder.Commit()?;
+
+            let _ = SelectObject(hdc_mem, old_bmp);
+            let _ = DeleteObject(hbmp.into());
+            let _ = DeleteDC(hdc_mem);
+            let _ = ReleaseDC(Some(hwnd), hdc_window);
+
+            CoUninitialize();
+            Ok(())
+        }
+    }
+}

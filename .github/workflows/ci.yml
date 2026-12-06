@@ -46,7 +46,29 @@ jobs:
         run: rustc --version && cargo --version
       - name: Verifica formattazione
         run: cargo fmt --all --check -- --config newline_style=Unix
-      - name: Clippy (rpn-core, rpn-cli, rpn-layout)
-        run: cargo clippy -p rpn-core -p rpn-cli -p rpn-layout --all-targets -- -D warnings
-      - name: Test (rpn-core, rpn-cli, rpn-layout)
-        run: cargo test -p rpn-core -p rpn-cli -p rpn-layout
+      - name: Clippy (rpn-core, rpn-cli, rpn-layout, rpn-ui-win32)
+        run: cargo clippy -p rpn-core -p rpn-cli -p rpn-layout -p rpn-ui-win32 --all-targets -- -D warnings
+      - name: Test (rpn-core, rpn-cli, rpn-layout, rpn-ui-win32)
+        run: cargo test -p rpn-core -p rpn-cli -p rpn-layout -p rpn-ui-win32
+      - name: Compilazione binario Windows (release)
+        run: cargo build --release -p rpn-ui-win32
+      - name: Cattura screenshot della finestra (WIC PNG)
+        run: ./target/release/rpn-app-win32.exe --dump-png=screenshot.png
+      - name: Carica screenshot come artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rpn-win32-screenshot
+          path: screenshot.png
+          if-no-files-found: ignore
+      - name: Prova di avvio (verifica che l'eseguibile non termini subito)
+        run: |
+          ./target/release/rpn-app-win32.exe &
+          APP_PID=$!
+          sleep 3
+          if ! kill -0 $APP_PID 2>/dev/null; then
+            echo "ERRORE: rpn-app-win32 è terminato prematuramente!" >&2
+            exit 1
+          fi
+          kill $APP_PID 2>/dev/null || true
+          echo "OK: rpn-app-win32 è rimasto in esecuzione regolarmente."

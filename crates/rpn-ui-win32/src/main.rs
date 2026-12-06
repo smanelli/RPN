@@ -1,0 +1,211 @@
+//! Frontend Windows nativo Win32 (`windows-rs`) per la calcolatrice RPN.
+//!
+//! Terzo frontend dell'applicazione RPN (dopo macOS e GTK/Linux):
+//! - Classe finestra registrata a mano e ciclo dei messaggi nativo;
+//! - Tasti, etichette, azioni e geometrie ricavati direttamente dalla tavola condivisa `rpn-layout`;
+//! - Pulsanti owner-drawn per i 12 tasti scientifici con etichetta doppia (funzione 1 sotto, funzione 2 sopra);
+//! - Display con le 4 righe (T, Z, Y, X), contatore `STACK: n` e indicatore del formato;
+//! - Menu nativo (Vista, Angolo, Formato numerico con selezione decimali);
+//! - Preferenze salvate in `%APPDATA%\RPN\prefs.ini` (o `%USERPROFILE%\.config\rpn\prefs.ini`),
+//!   con override tramite `RPN_CONFIG_DIR` per garantire l'isolamento dei test.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod prefs;
+mod spec;
+mod ui;
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("rpn-app-win32: supportato solo su Windows.");
+    std::process::exit(2);
+}
+
+#[cfg(windows)]
+fn main() {
+    use std::path::PathBuf;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, MSG, TranslateMessage,
+    };
+
+    // Lettura argomenti CLI (--dump-png, --view) o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW)
+    let mut dump_arg = None;
+    let mut view_arg = None;
+    let args: Vec<String> = std::env::args().collect();
+    let mut iter = args.into_iter().skip(1);
+    while let Some(arg) = iter.next() {
+        if arg == "--dump-png" {
+            if let Some(val) = iter.next() {
+                dump_arg = Some(val);
+            }
+        } else if let Some(path) = arg.strip_prefix("--dump-png=") {
+            dump_arg = Some(path.to_string());
+        } else if arg == "--view" {
+            if let Some(val) = iter.next() {
+                view_arg = Some(val);
+            }
+        } else if let Some(view) = arg.strip_prefix("--view=") {
+            view_arg = Some(view.to_string());
+        }
+    }
+
+    let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
+    let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
+
+    let mut prefs = prefs::load_preferences();
+    if let Some(ref view_str) = view_str_opt {
+        prefs.view_mode = spec::ViewMode::from_str_lossy(view_str);
+    }
+    if let Ok(angle_str) = std::env::var("RPN_ANGLE_MODE") {
+        prefs.angle_mode = rpn_layout::angle_mode_from_str_lossy(&angle_str);
+    }
+
+    let hwnd = match ui::win::create_main_window(&prefs) {
+        Ok(h) => h,
+        Err(err) => {
+            eprintln!("rpn-app-win32: inizializzazione fallita: {err}");
+            std::process::exit(1);
+        }
+    };
+
+    // Modalità screenshot WIC: cattura la finestra su file PNG ed esce
+    if let Some(dump_path) = dump_path_opt {
+        let path = PathBuf::from(dump_path);
+        if let Err(err) = unsafe { ui::win::dump_window_to_png(hwnd, &path) } {
+            eprintln!("rpn-app-win32: errore dump PNG con WIC: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    // Ciclo nativo dei messaggi Win32
+    unsafe {
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::spec::*;
+    use rpn_core::{DisplayFormat, DisplayStyle, Engine, Value};
+
+    #[test]
+    fn test_all_catalogs_and_button_counts() {
+        // Vista Standard: 32 tasti (25 tastierino 5 cols + 5 capsule + toggle + 2º)
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
+        assert_eq!(std_cat.len(), 32, "Standard: esattamente 32 tasti");
+
+        // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + toggle + 2º + angle)
+        let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
+        assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
+
+        // Vista Programmatore: 109 tasti
+        let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
+        assert_eq!(prog_cat.len(), 109, "Programmatore: esattamente 109 tasti");
+
+        // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
+        assert_eq!(keypad_button_specs(false).len(), 25);
+        assert_eq!(keypad_button_specs(true).len(), 20);
+
+        // Capsule: 5 capsule canoniche (x⇄y, LSTx, drop, STO, RCL)
+        assert_eq!(capsule_button_specs(false).len(), 5);
+        assert_eq!(capsule_button_specs(true).len(), 5);
+        assert_eq!(CAPSULES.len(), 5);
+
+        // 12 slot scientifici stabili
+        assert_eq!(SCI_SLOTS.len(), 12);
+        assert_eq!(INVERSE_PAIRS.len(), 12);
+    }
+
+    #[test]
+    fn test_scientific_twelve_slots_match_inverse_pairs() {
+        for (slot, pair) in SCI_SLOTS.iter().zip(INVERSE_PAIRS.iter()) {
+            assert_eq!(slot.slot, pair.slot);
+            assert_eq!(slot.level1_title, pair.direct_label);
+            assert_eq!(slot.level2_title, pair.inverse_label);
+        }
+    }
+
+    #[test]
+    fn test_display_rows_and_stack_counter() {
+        let mut engine = Engine::new();
+
+        // 1. Pila vuota
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert_eq!(engine.stack().len(), 0);
+
+        // 2. Un valore sullo stack: 42
+        engine.push_number(Value::Real(42.0));
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "42");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert_eq!(engine.stack().len(), 1);
+
+        // 3. Cinque valori sullo stack: 10, 20, 30, 40, 50
+        engine.clear();
+        for &v in &[10.0, 20.0, 30.0, 40.0, 50.0] {
+            engine.push_number(Value::Real(v));
+        }
+        assert_eq!(engine.stack().len(), 5);
+
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "50");
+        assert_eq!(y, "40");
+        assert_eq!(z, "30");
+        assert_eq!(t, "20");
+
+        // 4. Formato diverso da Norm (es. Fix 2) produce indicatore e stringhe formattate
+        engine.set_display_style(DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        });
+        assert_eq!(
+            engine.display_style().indicator_label(),
+            Some("FIX 2".to_string())
+        );
+
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "50.00");
+        assert_eq!(y, "40.00");
+        assert_eq!(z, "30.00");
+        assert_eq!(t, "20.00");
+
+        // 5. In formato Norm l'indicatore è None (visibile solo fuori da Norm)
+        engine.set_display_style(DisplayStyle::default());
+        assert_eq!(engine.display_style().indicator_label(), None);
+    }
+
+    #[test]
+    fn test_coordinate_conversion_adheres_to_table_geometry() {
+        // Finestra Standard: 444 x 660
+        assert_eq!(WINDOW_WIDTH_STANDARD_I32, 444);
+        assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 660);
+
+        // Finestra Scientifica: 528 x 744
+        assert_eq!(WINDOW_WIDTH_SCIENTIFIC_I32, 528);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 744);
+
+        // Finestra Programmatore: 528 x 840
+        assert_eq!(WINDOW_WIDTH_PROGRAMMER_I32, 528);
+        assert_eq!(WINDOW_HEIGHT_PROGRAMMER_I32, 840);
+
+        // Coordinate Win32 (origine in alto a sinistra):
+        // Per altezza standard 660:
+        // Riga 0 tastierino (y = 16, h = 76) => win_y = 660 - 16 - 76 = 568
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
+        // Riga 4 tastierino (y = 352, h = 76) => win_y = 660 - 352 - 76 = 232
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
+        // Riga capsule (y = 440, h = 28) => win_y = 660 - 440 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
+    }
+}

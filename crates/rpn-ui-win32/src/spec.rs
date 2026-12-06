@@ -1,0 +1,352 @@
+//! Specifiche dei controlli, geometrie e macchina a stati per la UI Win32.
+//!
+//! Questo modulo adotta le definizioni canoniche di `rpn-layout` ed è eseguibile
+//! ed esaminabile in modalità headless in qualsiasi ambiente, inclusa la CI senza display.
+
+pub use rpn_layout::*;
+
+use rpn_core::{Command, Engine, Op, Value};
+
+// Costanti geometriche convertite in i32 per uso nativo con l'API Win32
+pub const WINDOW_WIDTH_STANDARD_I32: i32 = WINDOW_WIDTH_STANDARD as i32;
+pub const WINDOW_WIDTH_SCIENTIFIC_I32: i32 = WINDOW_WIDTH_SCIENTIFIC as i32;
+pub const WINDOW_WIDTH_PROGRAMMER_I32: i32 = WINDOW_WIDTH_PROGRAMMER as i32;
+pub const WINDOW_HEIGHT_STANDARD_I32: i32 = WINDOW_HEIGHT_STANDARD as i32;
+pub const WINDOW_HEIGHT_SCIENTIFIC_I32: i32 = WINDOW_HEIGHT_SCIENTIFIC as i32;
+pub const WINDOW_HEIGHT_PROGRAMMER_I32: i32 = WINDOW_HEIGHT_PROGRAMMER as i32;
+
+/// Prefissi identificativi delle 4 righe del display dall'alto in basso (T:, Z:, Y:, X:).
+pub const DISPLAY_ROW_PREFIXES: [&str; 4] = ["T:", "Z:", "Y:", "X:"];
+
+/// Converte la coordinata Y dal sistema con origine in basso a sinistra (convenzione macOS/rpn-layout)
+/// al sistema Win32 con origine in alto a sinistra.
+#[inline]
+#[must_use]
+pub const fn to_win_y(window_height: f64, y: f64, height: f64) -> i32 {
+    (window_height - y - height) as i32
+}
+
+/// Converte la coordinata X in i32 per Win32.
+#[inline]
+#[must_use]
+pub const fn to_win_x(x: f64) -> i32 {
+    x as i32
+}
+
+/// Stato di attesa per i comandi con argomento (STO, STO+op e RCL) in due tempi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingState {
+    None,
+    Store,
+    StoreOp(Op),
+    Recall,
+}
+
+/// Esito della pressione di un tasto durante l'attesa di un registro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingOutcome {
+    Execute(Command),
+    CancelAndClear,
+    CancelAndIgnore,
+    Continue,
+}
+
+impl PendingState {
+    /// Gestisce un'azione durante l'attesa del registro.
+    #[must_use]
+    pub fn handle_key(self, action: &str) -> Option<(PendingOutcome, PendingState)> {
+        match self {
+            PendingState::None => None,
+            PendingState::Store => match action {
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    let reg = (action.as_bytes()[0] - b'0') as usize;
+                    Some((
+                        PendingOutcome::Execute(Command::Store(reg)),
+                        PendingState::None,
+                    ))
+                }
+                "+" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Add))),
+                "-" | "−" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Sub))),
+                "*" | "×" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Mul))),
+                "/" | "÷" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Div))),
+                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
+            },
+            PendingState::StoreOp(op) => match action {
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    let reg = (action.as_bytes()[0] - b'0') as usize;
+                    Some((
+                        PendingOutcome::Execute(Command::StoreOp { op, register: reg }),
+                        PendingState::None,
+                    ))
+                }
+                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
+            },
+            PendingState::Recall => match action {
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    let reg = (action.as_bytes()[0] - b'0') as usize;
+                    Some((
+                        PendingOutcome::Execute(Command::Recall(reg)),
+                        PendingState::None,
+                    ))
+                }
+                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
+            },
+        }
+    }
+}
+
+/// Calcola il testo delle 4 righe del display (X, Y, Z, T) a partire dallo stato dell'engine,
+/// del buffer e del pending state. Non formatta numeri a mano: usa esclusivamente il motore (`engine.format_value`).
+#[must_use]
+pub fn compute_display_rows(
+    engine: &Engine,
+    buffer: &str,
+    pending: PendingState,
+) -> (String, String, String, String) {
+    let stack = engine.stack();
+    let len = stack.len();
+
+    match pending {
+        PendingState::Store => {
+            let x = "STO _".to_string();
+            let y = if len >= 1 {
+                engine.format_value(&stack[len - 1])
+            } else {
+                String::new()
+            };
+            let z = if len >= 2 {
+                engine.format_value(&stack[len - 2])
+            } else {
+                String::new()
+            };
+            let t = if len >= 3 {
+                engine.format_value(&stack[len - 3])
+            } else {
+                String::new()
+            };
+            (x, y, z, t)
+        }
+        PendingState::StoreOp(op) => {
+            let sym = match op {
+                Op::Add => "+",
+                Op::Sub => "−",
+                Op::Mul => "×",
+                Op::Div => "÷",
+                _ => "",
+            };
+            let x = format!("STO {sym} _");
+            let y = if len >= 1 {
+                engine.format_value(&stack[len - 1])
+            } else {
+                String::new()
+            };
+            let z = if len >= 2 {
+                engine.format_value(&stack[len - 2])
+            } else {
+                String::new()
+            };
+            let t = if len >= 3 {
+                engine.format_value(&stack[len - 3])
+            } else {
+                String::new()
+            };
+            (x, y, z, t)
+        }
+        PendingState::Recall => {
+            let x = "RCL _".to_string();
+            let y = if len >= 1 {
+                engine.format_value(&stack[len - 1])
+            } else {
+                String::new()
+            };
+            let z = if len >= 2 {
+                engine.format_value(&stack[len - 2])
+            } else {
+                String::new()
+            };
+            let t = if len >= 3 {
+                engine.format_value(&stack[len - 3])
+            } else {
+                String::new()
+            };
+            (x, y, z, t)
+        }
+        PendingState::None => {
+            if !buffer.is_empty() {
+                let x = buffer.to_string();
+                let (y, z, t) = if engine.lift_enabled() {
+                    let y = if len >= 1 {
+                        engine.format_value(&stack[len - 1])
+                    } else {
+                        String::new()
+                    };
+                    let z = if len >= 2 {
+                        engine.format_value(&stack[len - 2])
+                    } else {
+                        String::new()
+                    };
+                    let t = if len >= 3 {
+                        engine.format_value(&stack[len - 3])
+                    } else {
+                        String::new()
+                    };
+                    (y, z, t)
+                } else {
+                    let y = if len >= 2 {
+                        engine.format_value(&stack[len - 2])
+                    } else {
+                        String::new()
+                    };
+                    let z = if len >= 3 {
+                        engine.format_value(&stack[len - 3])
+                    } else {
+                        String::new()
+                    };
+                    let t = if len >= 4 {
+                        engine.format_value(&stack[len - 4])
+                    } else {
+                        String::new()
+                    };
+                    (y, z, t)
+                };
+                (x, y, z, t)
+            } else {
+                let x = if len >= 1 {
+                    engine.format_value(&stack[len - 1])
+                } else {
+                    engine.format_value(&Value::Real(0.0))
+                };
+                let y = if len >= 2 {
+                    engine.format_value(&stack[len - 2])
+                } else {
+                    String::new()
+                };
+                let z = if len >= 3 {
+                    engine.format_value(&stack[len - 3])
+                } else {
+                    String::new()
+                };
+                let t = if len >= 4 {
+                    engine.format_value(&stack[len - 4])
+                } else {
+                    String::new()
+                };
+                (x, y, z, t)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rpn_core::{DisplayFormat, DisplayStyle, Op, Value};
+
+    #[test]
+    fn test_coordinate_conversion_to_win_y() {
+        // Standard window: height = 660
+        // Keypad row 0: y = 16, height = 76 => win_y = 660 - 16 - 76 = 568
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
+
+        // Keypad row 4: y = 352, height = 76 => win_y = 660 - 352 - 76 = 232
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
+
+        // Capsules: y = 440, height = 28 => win_y = 660 - 440 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
+
+        // Scientific window: height = 744
+        // Capsules: y = 524, height = 28 => win_y = 744 - 524 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 524.0, 28.0), 192);
+    }
+
+    #[test]
+    fn test_pending_state_machine() {
+        let (out, next) = PendingState::Store.handle_key("5").unwrap();
+        assert_eq!(out, PendingOutcome::Execute(Command::Store(5)));
+        assert_eq!(next, PendingState::None);
+
+        let (out, next) = PendingState::Store.handle_key("+").unwrap();
+        assert_eq!(out, PendingOutcome::Continue);
+        assert_eq!(next, PendingState::StoreOp(Op::Add));
+
+        let (out, next) = next.handle_key("9").unwrap();
+        assert_eq!(
+            out,
+            PendingOutcome::Execute(Command::StoreOp {
+                op: Op::Add,
+                register: 9
+            })
+        );
+        assert_eq!(next, PendingState::None);
+
+        let (out, next) = PendingState::Recall.handle_key("3").unwrap();
+        assert_eq!(out, PendingOutcome::Execute(Command::Recall(3)));
+        assert_eq!(next, PendingState::None);
+
+        let (out, next) = PendingState::Store.handle_key("C").unwrap();
+        assert_eq!(out, PendingOutcome::CancelAndClear);
+        assert_eq!(next, PendingState::None);
+    }
+
+    #[test]
+    fn test_display_rows_empty_one_five_items() {
+        let mut engine = Engine::new();
+
+        // 1. Pila vuota
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert_eq!(engine.stack().len(), 0);
+
+        // 2. Un valore: 42
+        engine.push_number(Value::Real(42.0));
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "42");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert_eq!(engine.stack().len(), 1);
+
+        // 3. Cinque valori: 10, 20, 30, 40, 50
+        engine.clear();
+        engine.push_number(Value::Real(10.0));
+        engine.push_number(Value::Real(20.0));
+        engine.push_number(Value::Real(30.0));
+        engine.push_number(Value::Real(40.0));
+        engine.push_number(Value::Real(50.0));
+        assert_eq!(engine.stack().len(), 5);
+
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "50");
+        assert_eq!(y, "40");
+        assert_eq!(z, "30");
+        assert_eq!(t, "20");
+
+        // 4. Formato Fix 2
+        engine.set_display_style(DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        });
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "50.00");
+        assert_eq!(y, "40.00");
+        assert_eq!(z, "30.00");
+        assert_eq!(t, "20.00");
+        assert_eq!(
+            engine.display_style().indicator_label(),
+            Some("FIX 2".to_string())
+        );
+
+        // 5. Buffer digitazione attivo
+        let (x, y, z, t) = compute_display_rows(&engine, "123.45", PendingState::None);
+        assert_eq!(x, "123.45");
+        assert_eq!(y, "50.00");
+        assert_eq!(z, "40.00");
+        assert_eq!(t, "30.00");
+    }
+}
