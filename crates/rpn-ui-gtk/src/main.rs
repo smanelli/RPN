@@ -51,13 +51,14 @@ fn main() {
         .ok()
         .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
         .unwrap_or(prefs.angle_mode);
+    let initial_style = prefs.display_style;
 
     let app = libadwaita::Application::builder()
         .application_id("it.credem.rpn.gtk")
         .build();
 
     app.connect_activate(move |app| {
-        let (window, _controller) = ui::build_ui(app, initial_view, initial_angle);
+        let (window, _controller) = ui::build_ui(app, initial_view, initial_angle, initial_style);
         window.present();
 
         // Modalità "fotografa e esci" per verifica visiva senza display permanente
@@ -617,5 +618,179 @@ mod tests {
                 "Tasto '{col5_name}' non deve comparire nella scientifica"
             );
         }
+    }
+
+    #[test]
+    fn test_display_rows_with_various_stacks_and_formats() {
+        use rpn_core::{DisplayFormat, DisplayStyle, Engine};
+
+        let mut engine = Engine::new();
+
+        // 1. Pila vuota []
+        assert_eq!(engine.stack().len(), 0);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // Con formato Fix 2 a pila vuota -> "0.00"
+        engine.set_display_style(DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        });
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0.00");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // Ripristina Norm
+        engine.set_display_style(DisplayStyle::default());
+
+        // 2. Pila con 1 elemento [1]
+        engine.eval_line("1").expect("eval 1");
+        assert_eq!(engine.stack().len(), 1);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "1");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // 3. Pila con 5 elementi [1, 2, 3, 4, 5] (pila libera, oltre i 4 registri)
+        engine.eval_line("2 3 4 5").expect("eval 2 3 4 5");
+        assert_eq!(
+            engine.stack().len(),
+            5,
+            "La pila deve contare esattamente 5 elementi"
+        );
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "5");
+        assert_eq!(y, "4");
+        assert_eq!(z, "3");
+        assert_eq!(t, "2");
+
+        // Con formato Fix 2 sulla pila da 5 elementi
+        engine.set_display_style(DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        });
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "5.00");
+        assert_eq!(y, "4.00");
+        assert_eq!(z, "3.00");
+        assert_eq!(t, "2.00");
+
+        // Con formato Sci 3
+        engine.set_display_style(DisplayStyle {
+            format: DisplayFormat::Sci,
+            decimals: 3,
+        });
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "5.000e0");
+        assert_eq!(y, "4.000e0");
+        assert_eq!(z, "3.000e0");
+        assert_eq!(t, "2.000e0");
+    }
+
+    #[test]
+    fn test_display_labels_order_and_stack_counter() {
+        use rpn_core::Engine;
+
+        // 1. Verifica le quattro etichette nell'ordine esatto dall'alto in basso: T:, Z:, Y:, X:
+        assert_eq!(DISPLAY_ROW_PREFIXES, ["T:", "Z:", "Y:", "X:"]);
+
+        let mut engine = Engine::new();
+
+        // 2. Contatore stack a pila vuota: 0 elementi
+        assert_eq!(engine.stack().len(), 0);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // 3. Impila 1 valore -> stack conta 1 elemento
+        engine.eval_line("1").expect("eval 1");
+        assert_eq!(engine.stack().len(), 1);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "1");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // 4. Impila per arrivare a 5 elementi -> stack conta esattamente 5 elementi (pila libera, oltre 4)
+        engine.eval_line("2 3 4 5").expect("eval 2 3 4 5");
+        assert_eq!(
+            engine.stack().len(),
+            5,
+            "Lo stack deve contare esattamente 5 elementi"
+        );
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "5");
+        assert_eq!(y, "4");
+        assert_eq!(z, "3");
+        assert_eq!(t, "2");
+    }
+
+    #[test]
+    fn test_format_indicator_only_outside_norm() {
+        use rpn_core::{DisplayFormat, DisplayStyle};
+
+        // Norm -> nessun indicatore (None: non ruba spazio ai numeri a display)
+        let norm = DisplayStyle::default();
+        assert_eq!(norm.indicator_label(), None);
+
+        // Fix 2 -> FIX 2
+        let fix2 = DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        };
+        assert_eq!(fix2.indicator_label(), Some("FIX 2".to_string()));
+
+        // Sci 5 -> SCI 5
+        let sci5 = DisplayStyle {
+            format: DisplayFormat::Sci,
+            decimals: 5,
+        };
+        assert_eq!(sci5.indicator_label(), Some("SCI 5".to_string()));
+
+        // Eng 0 -> ENG 0
+        let eng0 = DisplayStyle {
+            format: DisplayFormat::Eng,
+            decimals: 0,
+        };
+        assert_eq!(eng0.indicator_label(), Some("ENG 0".to_string()));
+    }
+
+    #[test]
+    fn test_programmer_view_display_labels_and_stack() {
+        use rpn_core::{Base, Engine, NumberMode};
+
+        // Verifica le etichette anche per la vista programmatore
+        assert_eq!(DISPLAY_ROW_PREFIXES, ["T:", "Z:", "Y:", "X:"]);
+
+        let mut engine = Engine::new();
+        engine.set_number_mode(NumberMode::Integer);
+        engine.set_base(Base::Hex);
+
+        // A stack vuoto in HEX
+        assert_eq!(engine.stack().len(), 0);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // Con 5 valori in HEX (pila libera, non 4 registri fissi)
+        engine
+            .eval_line("0x10 0x20 0x30 0x40 0x50")
+            .expect("eval hex");
+        assert_eq!(engine.stack().len(), 5);
+        let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
+        assert_eq!(x, "50");
+        assert_eq!(y, "40");
+        assert_eq!(z, "30");
+        assert_eq!(t, "20");
     }
 }

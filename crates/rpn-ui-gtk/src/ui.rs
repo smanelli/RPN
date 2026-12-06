@@ -8,13 +8,16 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
-use rpn_core::{AngleMode, Base, Command, Engine, NumberMode, Op, Value, format_value};
+use rpn_core::{
+    AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
+};
 
 use crate::prefs::{
-    load_preferences, save_pref_angle_mode, save_pref_programmer_base, save_pref_view_mode,
+    load_preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
+    save_pref_view_mode,
 };
 use crate::spec::{
-    ButtonSpec, CAPSULES, PendingOutcome, PendingState, SCI_SLOTS, ViewMode,
+    ButtonSpec, CAPSULES, DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, SCI_SLOTS, ViewMode,
     WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32,
     WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32,
     action_to_op, angle_button_spec, base_button_specs, bit_op_button_specs, capsule_button_specs,
@@ -41,18 +44,67 @@ window, .background {
     margin-bottom: 8px;
 }
 
+.display-label-prefix {
+    font-family: monospace;
+    font-size: 20px;
+    font-weight: 400;
+    color: #8e8e93;
+    min-width: 28px;
+    padding-left: 2px;
+}
+
+.display-label-prefix.prefix-x {
+    color: #ffffff;
+    font-weight: 700;
+}
+
 .display-label {
     font-family: monospace;
     font-size: 22px;
     font-weight: 400;
-    color: #ffffff;
+    color: #8e8e93;
     padding-right: 4px;
     min-height: 31px;
+}
+
+.display-label.display-label-x {
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.display-row-x {
+    border-radius: 4px;
+}
+
+.stack-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8e8e93;
+}
+
+.format-indicator-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8e8e93;
+    margin-right: 8px;
 }
 
 .display-separator {
     min-height: 1px;
     background-color: #38383a;
+}
+
+button.calc-btn.menu-btn {
+    border-radius: 6px;
+    background-color: #2c2c2e;
+    color: #ffffff;
+    min-height: 24px;
+    min-width: 36px;
+    padding: 0 4px;
+}
+
+button.calc-btn.menu-btn:hover {
+    background-color: #3a3a3c;
 }
 
 /* Pulsanti base */
@@ -272,11 +324,21 @@ pub fn update_dual_label(btn: &gtk4::Button, top_text: &str, bot_text: &str, is_
     btn.set_child(Some(&label));
 }
 
+#[allow(dead_code)]
 pub struct UiWidgets {
     pub display_t: gtk4::Label,
     pub display_z: gtk4::Label,
     pub display_y: gtk4::Label,
     pub display_x: gtk4::Label,
+    pub display_label_t: gtk4::Label,
+    pub display_label_z: gtk4::Label,
+    pub display_label_y: gtk4::Label,
+    pub display_label_x: gtk4::Label,
+    pub stack_label: gtk4::Label,
+    pub format_indicator_label: gtk4::Label,
+    pub menu_button: gtk4::MenuButton,
+    pub format_action: gio::SimpleAction,
+    pub decimals_action: gio::SimpleAction,
     pub angle_button: gtk4::Button,
     pub toggle_button: gtk4::Button,
     pub second_button: gtk4::Button,
@@ -310,11 +372,13 @@ impl AppController {
     pub fn new(
         initial_view: ViewMode,
         initial_angle: AngleMode,
+        initial_style: DisplayStyle,
         widgets: UiWidgets,
         window: libadwaita::ApplicationWindow,
     ) -> Self {
         let mut engine = Engine::new();
         engine.set_angle_mode(initial_angle);
+        engine.set_display_style(initial_style);
 
         Self(Rc::new(AppState {
             engine: RefCell::new(engine),
@@ -327,7 +391,106 @@ impl AppController {
         }))
     }
 
-    /// Aggiorna il testo delle 4 righe del display e i controlli bit/base della vista programmatore.
+    /// Restituisce le 4 etichette dei registri (T:, Z:, Y:, X:).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn display_labels(&self) -> [&gtk4::Label; 4] {
+        [
+            &self.0.widgets.display_label_t,
+            &self.0.widgets.display_label_z,
+            &self.0.widgets.display_label_y,
+            &self.0.widgets.display_label_x,
+        ]
+    }
+
+    /// Restituisce il contatore dello stack (`STACK: n`).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn stack_label(&self) -> &gtk4::Label {
+        &self.0.widgets.stack_label
+    }
+
+    /// Restituisce l'indicatore del formato numerico (es. `FIX 2`).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn format_indicator_label(&self) -> &gtk4::Label {
+        &self.0.widgets.format_indicator_label
+    }
+
+    /// Restituisce lo stile di visualizzazione corrente del motore.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn display_style(&self) -> DisplayStyle {
+        self.0.engine.borrow().display_style()
+    }
+
+    /// Imposta lo stile di visualizzazione (formato e decimali) sincronizzando menu e preferenze.
+    #[allow(dead_code)]
+    pub fn set_display_style(&self, style: DisplayStyle) {
+        {
+            let mut engine = self.0.engine.borrow_mut();
+            engine.set_display_style(style);
+        }
+        self.sync_menu_action_state(style);
+        save_pref_display_style(style);
+        self.update_display();
+    }
+
+    /// Imposta il formato di visualizzazione (Norm, Fix, Sci, Eng).
+    #[allow(dead_code)]
+    pub fn select_format(&self, format: DisplayFormat) {
+        let current_style = self.display_style();
+        let new_style = DisplayStyle {
+            format,
+            decimals: current_style.decimals,
+        };
+        self.set_display_style(new_style);
+    }
+
+    #[allow(dead_code)]
+    pub fn select_format_norm(&self) {
+        self.select_format(DisplayFormat::Norm);
+    }
+
+    #[allow(dead_code)]
+    pub fn select_format_fix(&self) {
+        self.select_format(DisplayFormat::Fix);
+    }
+
+    #[allow(dead_code)]
+    pub fn select_format_sci(&self) {
+        self.select_format(DisplayFormat::Sci);
+    }
+
+    #[allow(dead_code)]
+    pub fn select_format_eng(&self) {
+        self.select_format(DisplayFormat::Eng);
+    }
+
+    /// Imposta il numero di cifre decimali (0..=9).
+    #[allow(dead_code)]
+    pub fn select_decimals(&self, decimals: u8) {
+        let current_style = self.display_style();
+        let new_style = DisplayStyle {
+            format: current_style.format,
+            decimals: if decimals > 9 { 9 } else { decimals },
+        };
+        self.set_display_style(new_style);
+    }
+
+    pub fn sync_menu_action_state(&self, style: DisplayStyle) {
+        let fmt_str = crate::prefs::display_format_as_str(style.format);
+        self.0
+            .widgets
+            .format_action
+            .set_state(&fmt_str.to_variant());
+        self.0
+            .widgets
+            .decimals_action
+            .set_state(&(style.decimals as i32).to_variant());
+    }
+
+    /// Aggiorna il testo delle 4 righe del display, contatore stack, indicatore formato e controlli bit/base.
     pub fn update_display(&self) {
         let engine = self.0.engine.borrow();
         let buffer = self.0.buffer.borrow();
@@ -339,6 +502,21 @@ impl AppController {
         self.0.widgets.display_y.set_text(&y);
         self.0.widgets.display_z.set_text(&z);
         self.0.widgets.display_t.set_text(&t);
+
+        // Contatore dello stack in alto a destra: STACK: n
+        let count = engine.stack().len();
+        self.0
+            .widgets
+            .stack_label
+            .set_text(&format!("STACK: {count}"));
+
+        // Indicatore nel display accanto a STACK: n, visibile solo quando il formato non è Norm
+        let indicator = engine.display_style().indicator_label().unwrap_or_default();
+        self.0.widgets.format_indicator_label.set_text(&indicator);
+        self.0
+            .widgets
+            .format_indicator_label
+            .set_visible(!indicator.is_empty());
 
         // Se in modalità programmatore, sincronizza i pulsanti base e i 64 bit
         let view_mode = *self.0.view_mode.borrow();
@@ -794,7 +972,7 @@ impl AppController {
         let text = if !buffer.is_empty() {
             buffer.clone()
         } else if let Some(val) = engine.stack().last() {
-            format_value(val, engine.base())
+            engine.format_value(val)
         } else {
             "0".to_string()
         };
@@ -864,6 +1042,7 @@ pub fn build_ui(
     app: &libadwaita::Application,
     initial_view: ViewMode,
     initial_angle: AngleMode,
+    initial_style: DisplayStyle,
 ) -> (libadwaita::ApplicationWindow, AppController) {
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
@@ -889,6 +1068,51 @@ pub fn build_ui(
         .default_height(init_h)
         .resizable(false)
         .build();
+
+    // Creazione delle azioni per il menu Formato numerico
+    let format_action = gio::SimpleAction::new_stateful(
+        "display_format",
+        Some(glib::VariantTy::STRING),
+        &crate::prefs::display_format_as_str(initial_style.format).to_variant(),
+    );
+    let decimals_action = gio::SimpleAction::new_stateful(
+        "display_decimals",
+        Some(glib::VariantTy::INT32),
+        &(initial_style.decimals as i32).to_variant(),
+    );
+
+    window.add_action(&format_action);
+    window.add_action(&decimals_action);
+
+    // Modello di menu per le impostazioni di formato
+    let menu = gio::Menu::new();
+
+    let format_section = gio::Menu::new();
+    format_section.append(Some("Norm"), Some("win.display_format::norm"));
+    format_section.append(Some("Fix"), Some("win.display_format::fix"));
+    format_section.append(Some("Sci"), Some("win.display_format::sci"));
+    format_section.append(Some("Eng"), Some("win.display_format::eng"));
+    menu.append_section(Some("Formato"), &format_section);
+
+    let decimals_section = gio::Menu::new();
+    for d in 0..=9 {
+        let title = if d == 1 {
+            format!("{d} decimale")
+        } else {
+            format!("{d} decimali")
+        };
+        decimals_section.append(Some(&title), Some(&format!("win.display_decimals::{d}")));
+    }
+    menu.append_section(Some("Decimali"), &decimals_section);
+
+    let menu_btn = gtk4::MenuButton::new();
+    menu_btn.set_tooltip_text(Some("Formato numerico e decimali"));
+    menu_btn.set_menu_model(Some(&menu));
+    menu_btn.add_css_class("calc-btn");
+    menu_btn.add_css_class("menu-btn");
+    menu_btn.add_css_class("font-11");
+    menu_btn.set_size_request(38, 24);
+    menu_btn.set_icon_name("open-menu-symbolic");
 
     let main_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     main_box.add_css_class("main-container");
@@ -918,40 +1142,91 @@ pub fn build_ui(
 
     top_box.append(&angle_button);
     top_box.append(&toggle_btn);
+    top_box.append(&menu_btn);
+
+    // Spacer espandibile per allineare a destra l'indicatore e il contatore
+    let top_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    top_spacer.set_hexpand(true);
+    top_box.append(&top_spacer);
+
+    let format_indicator_label = gtk4::Label::new(None);
+    format_indicator_label.add_css_class("format-indicator-label");
+    format_indicator_label.set_valign(gtk4::Align::Center);
+    let initial_indicator = initial_style.indicator_label().unwrap_or_default();
+    format_indicator_label.set_text(&initial_indicator);
+    format_indicator_label.set_visible(!initial_indicator.is_empty());
+    top_box.append(&format_indicator_label);
+
+    let stack_label = gtk4::Label::new(Some("STACK: 0"));
+    stack_label.add_css_class("stack-label");
+    stack_label.set_valign(gtk4::Align::Center);
+    top_box.append(&stack_label);
+
     display_box.append(&top_box);
 
-    // 4 righe del display (T, Z, Y, X dal display top-to-bottom)
+    // 4 righe del display (T, Z, Y, X dall'alto in basso con etichette identiche a macOS)
+    let row_t = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let display_label_t = gtk4::Label::new(Some(DISPLAY_ROW_PREFIXES[0]));
+    display_label_t.add_css_class("display-label-prefix");
+    display_label_t.set_xalign(0.0);
     let display_t = gtk4::Label::new(Some(""));
     display_t.add_css_class("display-label");
     display_t.set_xalign(1.0);
-    display_box.append(&display_t);
+    display_t.set_hexpand(true);
+    row_t.append(&display_label_t);
+    row_t.append(&display_t);
+    display_box.append(&row_t);
 
     let sep_t = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     sep_t.add_css_class("display-separator");
     display_box.append(&sep_t);
 
+    let row_z = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let display_label_z = gtk4::Label::new(Some(DISPLAY_ROW_PREFIXES[1]));
+    display_label_z.add_css_class("display-label-prefix");
+    display_label_z.set_xalign(0.0);
     let display_z = gtk4::Label::new(Some(""));
     display_z.add_css_class("display-label");
     display_z.set_xalign(1.0);
-    display_box.append(&display_z);
+    display_z.set_hexpand(true);
+    row_z.append(&display_label_z);
+    row_z.append(&display_z);
+    display_box.append(&row_z);
 
     let sep_z = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     sep_z.add_css_class("display-separator");
     display_box.append(&sep_z);
 
+    let row_y = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    let display_label_y = gtk4::Label::new(Some(DISPLAY_ROW_PREFIXES[2]));
+    display_label_y.add_css_class("display-label-prefix");
+    display_label_y.set_xalign(0.0);
     let display_y = gtk4::Label::new(Some(""));
     display_y.add_css_class("display-label");
     display_y.set_xalign(1.0);
-    display_box.append(&display_y);
+    display_y.set_hexpand(true);
+    row_y.append(&display_label_y);
+    row_y.append(&display_y);
+    display_box.append(&row_y);
 
     let sep_y = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     sep_y.add_css_class("display-separator");
     display_box.append(&sep_y);
 
+    let row_x = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+    row_x.add_css_class("display-row-x");
+    let display_label_x = gtk4::Label::new(Some(DISPLAY_ROW_PREFIXES[3]));
+    display_label_x.add_css_class("display-label-prefix");
+    display_label_x.add_css_class("prefix-x");
+    display_label_x.set_xalign(0.0);
     let display_x = gtk4::Label::new(Some("0"));
     display_x.add_css_class("display-label");
+    display_x.add_css_class("display-label-x");
     display_x.set_xalign(1.0);
-    display_box.append(&display_x);
+    display_x.set_hexpand(true);
+    row_x.append(&display_label_x);
+    row_x.append(&display_x);
+    display_box.append(&row_x);
 
     let sep_x = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     sep_x.add_css_class("display-separator");
@@ -1045,6 +1320,15 @@ pub fn build_ui(
         display_z,
         display_y,
         display_x,
+        display_label_t,
+        display_label_z,
+        display_label_y,
+        display_label_x,
+        stack_label,
+        format_indicator_label,
+        menu_button: menu_btn,
+        format_action: format_action.clone(),
+        decimals_action: decimals_action.clone(),
         angle_button: angle_button.clone(),
         toggle_button: toggle_btn.clone(),
         second_button: second_button.clone(),
@@ -1064,7 +1348,33 @@ pub fn build_ui(
         programmer_mid_box: programmer_mid_box.clone(),
     };
 
-    let controller = AppController::new(initial_view, initial_angle, widgets, window.clone());
+    let controller = AppController::new(
+        initial_view,
+        initial_angle,
+        initial_style,
+        widgets,
+        window.clone(),
+    );
+
+    // Collega l'azione di cambio formato numerico (Norm, Fix, Sci, Eng)
+    let ctrl_for_format = controller.clone();
+    format_action.connect_activate(move |act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<String>()) {
+            act.set_state(&val.to_variant());
+            let fmt = crate::prefs::display_format_from_str_lossy(&val);
+            ctrl_for_format.select_format(fmt);
+        }
+    });
+
+    // Collega l'azione di cambio cifre decimali (0..=9)
+    let ctrl_for_dec = controller.clone();
+    decimals_action.connect_activate(move |act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<i32>()) {
+            act.set_state(&val.to_variant());
+            let d = val.clamp(0, 9) as u8;
+            ctrl_for_dec.select_decimals(d);
+        }
+    });
 
     // Collega l'azione del commutatore di vista
     let ctrl_for_toggle = controller.clone();

@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rpn_core::{AngleMode, Base};
+use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle};
 use rpn_layout::ViewMode;
 
 pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
@@ -19,6 +19,7 @@ pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
 pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
 pub const PREF_KEY_APPEARANCE: &str = "appearance";
 pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
+pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
 
 /// Insieme delle preferenze persistite dell'applicazione.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +28,7 @@ pub struct Preferences {
     pub angle_mode: AngleMode,
     pub programmer_base: Base,
     pub appearance: Option<String>,
-    pub display_format: Option<String>,
+    pub display_style: DisplayStyle,
 }
 
 impl Default for Preferences {
@@ -37,8 +38,28 @@ impl Default for Preferences {
             angle_mode: AngleMode::Deg,
             programmer_base: Base::Dec,
             appearance: None,
-            display_format: None,
+            display_style: DisplayStyle::default(),
         }
+    }
+}
+
+#[must_use]
+pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
+    match format {
+        DisplayFormat::Norm => "norm",
+        DisplayFormat::Fix => "fix",
+        DisplayFormat::Sci => "sci",
+        DisplayFormat::Eng => "eng",
+    }
+}
+
+#[must_use]
+pub fn display_format_from_str_lossy(s: &str) -> DisplayFormat {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "fix" => DisplayFormat::Fix,
+        "sci" => DisplayFormat::Sci,
+        "eng" => DisplayFormat::Eng,
+        _ => DisplayFormat::Norm,
     }
 }
 
@@ -102,7 +123,23 @@ pub fn parse_ini(content: &str) -> Preferences {
                     prefs.appearance = Some(val.to_string());
                 }
                 PREF_KEY_DISPLAY_FORMAT => {
-                    prefs.display_format = Some(val.to_string());
+                    let tokens: Vec<&str> = val.split_whitespace().collect();
+                    if !tokens.is_empty() {
+                        prefs.display_style.format = display_format_from_str_lossy(tokens[0]);
+                        if tokens.len() >= 2
+                            && let Ok(d) = tokens[1].parse::<u8>()
+                            && d <= 9
+                        {
+                            prefs.display_style.decimals = d;
+                        }
+                    }
+                }
+                PREF_KEY_DISPLAY_DECIMALS => {
+                    if let Ok(d) = val.trim().parse::<u8>()
+                        && d <= 9
+                    {
+                        prefs.display_style.decimals = d;
+                    }
                 }
                 _ => {}
             }
@@ -130,9 +167,14 @@ pub fn format_ini(prefs: &Preferences) -> String {
     if let Some(ref app) = prefs.appearance {
         out.push_str(&format!("{PREF_KEY_APPEARANCE} = {app}\n"));
     }
-    if let Some(ref df) = prefs.display_format {
-        out.push_str(&format!("{PREF_KEY_DISPLAY_FORMAT} = {df}\n"));
-    }
+    out.push_str(&format!(
+        "{PREF_KEY_DISPLAY_FORMAT} = {}\n",
+        display_format_as_str(prefs.display_style.format)
+    ));
+    out.push_str(&format!(
+        "{PREF_KEY_DISPLAY_DECIMALS} = {}\n",
+        prefs.display_style.decimals
+    ));
     out
 }
 
@@ -199,6 +241,22 @@ pub fn save_pref_programmer_base(base: Base) {
     }
 }
 
+/// Salva lo stile di visualizzazione nelle preferenze.
+pub fn save_pref_display_style(style: DisplayStyle) {
+    let mut prefs = load_preferences();
+    prefs.display_style = style;
+    if let Err(err) = save_preferences(&prefs) {
+        eprintln!("rpn-ui-gtk: salvataggio preferenza stile display fallito: {err}");
+    }
+}
+
+/// Rilegge lo stile di visualizzazione dalle preferenze.
+#[cfg_attr(not(test), allow(dead_code))]
+#[must_use]
+pub fn load_pref_display_style() -> DisplayStyle {
+    load_preferences().display_style
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +269,7 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(prefs.display_style, DisplayStyle::default());
     }
 
     #[test]
@@ -223,6 +282,8 @@ mod tests {
             view_mode = invalid_alien_view
             angle_mode = turns
             programmer_base = base_64
+            display_format = unknown_alien_format
+            display_decimals = 999
             # comment
             ; another comment
         ";
@@ -230,6 +291,13 @@ mod tests {
         assert_eq!(prefs.view_mode, ViewMode::Standard);
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
+        assert_eq!(
+            prefs.display_style,
+            DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4,
+            }
+        );
     }
 
     #[test]
@@ -246,22 +314,77 @@ mod tests {
             angle_mode: AngleMode::Grad,
             programmer_base: Base::Hex,
             appearance: Some("dark".to_string()),
-            display_format: Some("sci-4".to_string()),
+            display_style: DisplayStyle {
+                format: DisplayFormat::Sci,
+                decimals: 5,
+            },
         };
 
         save_to_path(&file_path, &prefs).expect("salvataggio riuscito");
         let reloaded = load_from_path(&file_path);
         assert_eq!(reloaded, prefs);
 
-        // Modifica solo angolo a Rad
-        prefs.angle_mode = AngleMode::Rad;
+        // Modifica stile a Fix 2
+        prefs.display_style = DisplayStyle {
+            format: DisplayFormat::Fix,
+            decimals: 2,
+        };
         save_to_path(&file_path, &prefs).expect("secondo salvataggio riuscito");
         let reloaded2 = load_from_path(&file_path);
-        assert_eq!(reloaded2.angle_mode, AngleMode::Rad);
-        assert_eq!(reloaded2.view_mode, ViewMode::Scientific);
-        assert_eq!(reloaded2.programmer_base, Base::Hex);
+        assert_eq!(
+            reloaded2.display_style,
+            DisplayStyle {
+                format: DisplayFormat::Fix,
+                decimals: 2,
+            }
+        );
+
+        // Modifica stile a Eng 0
+        prefs.display_style = DisplayStyle {
+            format: DisplayFormat::Eng,
+            decimals: 0,
+        };
+        save_to_path(&file_path, &prefs).expect("terzo salvataggio riuscito");
+        let reloaded3 = load_from_path(&file_path);
+        assert_eq!(
+            reloaded3.display_style,
+            DisplayStyle {
+                format: DisplayFormat::Eng,
+                decimals: 0,
+            }
+        );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_parse_display_format_composite_and_separate() {
+        let ini_composite = "
+            [preferences]
+            display_format = FIX 2
+        ";
+        let prefs1 = parse_ini(ini_composite);
+        assert_eq!(
+            prefs1.display_style,
+            DisplayStyle {
+                format: DisplayFormat::Fix,
+                decimals: 2,
+            }
+        );
+
+        let ini_separate = "
+            [preferences]
+            display_format = sci
+            display_decimals = 7
+        ";
+        let prefs2 = parse_ini(ini_separate);
+        assert_eq!(
+            prefs2.display_style,
+            DisplayStyle {
+                format: DisplayFormat::Sci,
+                decimals: 7,
+            }
+        );
     }
 
     #[test]
@@ -301,7 +424,10 @@ mod tests {
             angle_mode: AngleMode::Rad,
             programmer_base: Base::Bin,
             appearance: None,
-            display_format: None,
+            display_style: DisplayStyle {
+                format: DisplayFormat::Fix,
+                decimals: 2,
+            },
         };
 
         save_preferences(&test_prefs).expect("salvataggio con override env");
@@ -312,6 +438,7 @@ mod tests {
 
         let loaded = load_preferences();
         assert_eq!(loaded, test_prefs);
+        assert_eq!(load_pref_display_style(), test_prefs.display_style);
 
         // Ripristina la variabile d'ambiente
         unsafe {
