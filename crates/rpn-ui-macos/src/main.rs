@@ -13,8 +13,7 @@ use rpn_layout as _;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
-    eprintln!("rpn-app: solo macOS");
-    std::process::exit(2);
+    macos::main();
 }
 
 #[cfg(target_os = "macos")]
@@ -304,6 +303,7 @@ mod macos {
     pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
     pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
     pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
+    pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
 
     #[must_use]
     pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
@@ -312,6 +312,7 @@ mod macos {
             DisplayFormat::Fix => "fix",
             DisplayFormat::Sci => "sci",
             DisplayFormat::Eng => "eng",
+            DisplayFormat::Frac => "frac",
         }
     }
 
@@ -321,6 +322,7 @@ mod macos {
             "fix" => DisplayFormat::Fix,
             "sci" => DisplayFormat::Sci,
             "eng" => DisplayFormat::Eng,
+            "frac" => DisplayFormat::Frac,
             _ => DisplayFormat::Norm,
         }
     }
@@ -333,6 +335,7 @@ mod macos {
             return DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
             };
         }
         let (fmt, has_fmt) = match tokens[0].trim().to_ascii_lowercase().as_str() {
@@ -340,12 +343,14 @@ mod macos {
             "fix" => (DisplayFormat::Fix, true),
             "sci" => (DisplayFormat::Sci, true),
             "eng" => (DisplayFormat::Eng, true),
+            "frac" => (DisplayFormat::Frac, true),
             _ => (DisplayFormat::Norm, false),
         };
         if !has_fmt {
             return DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
             };
         }
         if tokens.len() > 1 {
@@ -353,16 +358,19 @@ mod macos {
                 Ok(d) if d <= 9 => DisplayStyle {
                     format: fmt,
                     decimals: d,
+                    max_denominator: 1000,
                 },
                 _ => DisplayStyle {
                     format: DisplayFormat::Norm,
                     decimals: 4,
+                    max_denominator: 1000,
                 },
             }
         } else {
             DisplayStyle {
                 format: fmt,
                 decimals: 4,
+                max_denominator: 1000,
             }
         }
     }
@@ -470,9 +478,12 @@ mod macos {
         let val_fmt = NSString::from_str(display_format_as_str(style.format));
         let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
         let val_dec = NSString::from_str(&style.decimals.to_string());
+        let key_den = NSString::from_str(PREF_KEY_DISPLAY_MAX_DENOMINATOR);
+        let val_den = NSString::from_str(&style.max_denominator.to_string());
         unsafe {
             defaults.setObject_forKey(Some(&val_fmt), &key_fmt);
             defaults.setObject_forKey(Some(&val_dec), &key_dec);
+            defaults.setObject_forKey(Some(&val_den), &key_den);
         }
     }
 
@@ -482,6 +493,7 @@ mod macos {
         let defaults = prefs_store();
         let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
         let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
+        let key_den = NSString::from_str(PREF_KEY_DISPLAY_MAX_DENOMINATOR);
 
         let format = defaults
             .stringForKey(&key_fmt)
@@ -498,7 +510,15 @@ mod macos {
                 .unwrap_or(4)
         });
 
-        DisplayStyle { format, decimals }
+        let max_denominator = defaults.stringForKey(&key_den).map_or(1000, |s| {
+            s.to_string()
+                .trim()
+                .parse::<u16>()
+                .ok()
+                .unwrap_or(1000)
+        });
+
+        DisplayStyle { format, decimals, max_denominator }
     }
 
     /// Modalità di aspetto dell'applicazione (Sistema -> Chiaro -> Scuro).
@@ -743,7 +763,9 @@ mod macos {
         pub fix: Retained<NSMenuItem>,
         pub sci: Retained<NSMenuItem>,
         pub eng: Retained<NSMenuItem>,
+        pub frac: Retained<NSMenuItem>,
         pub decimals: [Retained<NSMenuItem>; 10],
+        pub denominators: Vec<Retained<NSMenuItem>>,
     }
 
     /// Variabili d'istanza (ivars) della classe Objective-C `RpnController`.
@@ -922,6 +944,20 @@ mod macos {
             #[unsafe(method(selectFormatEng:))]
             fn select_format_eng_action(&self, _sender: Option<&AnyObject>) {
                 self.select_format_eng();
+            }
+
+            #[unsafe(method(selectFormatFrac:))]
+            fn select_format_frac_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_frac();
+            }
+
+            /// Action per impostare il denominatore massimo tramite tag del menu item.
+            #[unsafe(method(selectDenominator:))]
+            fn select_denominator_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    self.select_denominator(tag as u16);
+                }
             }
 
             /// Action per impostare i decimali tramite tag del menu item (0..=9).
@@ -1289,6 +1325,11 @@ mod macos {
                 } else {
                     NSControlStateValueOff
                 });
+                items.frac.setState(if style.format == DisplayFormat::Frac {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
 
                 for (d, item) in items.decimals.iter().enumerate() {
                     let is_sel = style.decimals == d as u8;
@@ -1325,6 +1366,17 @@ mod macos {
             self.update_display();
         }
 
+        pub fn select_denominator(&self, denominator: u16) {
+            let style = {
+                let mut engine = self.ivars().engine.borrow_mut();
+                engine.set_max_denominator(denominator);
+                engine.display_style()
+            };
+            save_pref_display_style(style);
+            self.update_format_menu_items();
+            self.update_display();
+        }
+
         pub fn select_format_norm(&self) {
             self.select_format(DisplayFormat::Norm);
         }
@@ -1339,6 +1391,10 @@ mod macos {
 
         pub fn select_format_eng(&self) {
             self.select_format(DisplayFormat::Eng);
+        }
+
+        pub fn select_format_frac(&self) {
+            self.select_format(DisplayFormat::Frac);
         }
 
         pub fn convert_to_hms(&self) {
@@ -2411,13 +2467,14 @@ mod macos {
             format_menu.addItem(&item);
             dec_items.push(item);
         }
-
-        let items = FormatMenuItems {
+let items = FormatMenuItems {
             norm: norm_item,
             fix: fix_item,
             sci: sci_item,
             eng: eng_item,
-            decimals: [
+            frac: frac_item,
+            decimals,
+        };
                 dec_items[0].clone(),
                 dec_items[1].clone(),
                 dec_items[2].clone(),

@@ -47,7 +47,13 @@ fn print_repl_help() {
             + - * /         Operazioni aritmetiche binarie\n    \
             dup             Duplica la cima dello stack\n    \
             swap            Scambia i due elementi in cima allo stack\n    \
-            drop            Elimina la cima dello stack"
+            drop            Elimina la cima dello stack\n\n    \
+        Formato numerico:\n    \
+            norm            Formato standard\n    \
+            fix <n>         Formato a virgola fissa con <n> decimali (0-9)\n    \
+            sci <n>         Formato scientifico con <n> decimali (0-9)\n    \
+            eng <n>         Formato ingegneristico con <n> decimali (0-9)\n    \
+            frac <n>        Formato frazionario con denominatore massimo <n> (10, 100, 1000, 10000)"
     );
 }
 

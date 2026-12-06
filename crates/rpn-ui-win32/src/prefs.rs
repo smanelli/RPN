@@ -2,8 +2,6 @@
 //!
 //! Re-esporta l'implementazione condivisa da `rpn_prefs`.
 
-pub use rpn_prefs::*;
-
 #[cfg(test)]
 mod tests {
     use super::*;

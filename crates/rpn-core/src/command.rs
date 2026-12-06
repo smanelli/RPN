@@ -26,6 +26,7 @@ pub enum Command {
     SetFix(u8),
     SetSci(u8),
     SetEng(u8),
+    SetFrac(u16),
 }
 
 impl Command {
@@ -44,7 +45,8 @@ impl Command {
             | Self::SetNorm
             | Self::SetFix(_)
             | Self::SetSci(_)
-            | Self::SetEng(_) => 0,
+            | Self::SetEng(_)
+            | Self::SetFrac(_) => 0,
         }
     }
 }
@@ -76,6 +78,7 @@ impl std::fmt::Display for Command {
             Self::SetFix(n) => write!(f, "fix {n}"),
             Self::SetSci(n) => write!(f, "sci {n}"),
             Self::SetEng(n) => write!(f, "eng {n}"),
+            Self::SetFrac(n) => write!(f, "frac {n}"),
         }
     }
 }
@@ -228,6 +231,18 @@ pub fn parse(tokens: &[&str]) -> Result<Option<(Command, usize)>, RpnError> {
         return Ok(Some((Command::SetEng(dec), 2)));
     }
 
+    if head.eq_ignore_ascii_case("frac") {
+        if tokens.len() < 2 {
+            return Err(RpnError::BadDenominator {
+                token: head.to_string(),
+            });
+        }
+        let den = parse_denominator(tokens[1]).ok_or_else(|| RpnError::BadDenominator {
+            token: format!("{head} {}", tokens[1]),
+        })?;
+        return Ok(Some((Command::SetFrac(den), 2)));
+    }
+
     if let Some(op) = Op::from_token(head) {
         return Ok(Some((Command::Op(op), 1)));
     }
@@ -259,6 +274,15 @@ fn parse_bit(arg: &str) -> Option<u8> {
 fn parse_decimals(arg: &str) -> Option<u8> {
     let val = arg.parse::<u8>().ok()?;
     if val <= 9 { Some(val) } else { None }
+}
+
+fn parse_denominator(arg: &str) -> Option<u16> {
+    let val = arg.parse::<u16>().ok()?;
+    if [10, 100, 1000, 10000].contains(&val) {
+        Some(val)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

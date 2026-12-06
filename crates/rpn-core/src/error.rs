@@ -40,6 +40,9 @@ pub enum RpnError {
     BadDecimals {
         token: String,
     },
+    BadDenominator {
+        token: String,
+    },
     /// L'operazione richiede operandi interi ed è stata invocata su un reale.
     NotInteger {
         op: Op,
@@ -92,6 +95,9 @@ impl std::fmt::Display for RpnError {
             }
             Self::BadDecimals { token } => {
                 write!(f, "decimali non validi: '{token}'")
+            }
+            Self::BadDenominator { token } => {
+                write!(f, "denominatore non valido: '{token}'")
             }
             Self::NotInteger { op } => {
                 write!(f, "operazione riservata agli interi: '{}'", op.symbol())
