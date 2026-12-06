@@ -324,6 +324,66 @@ Fase 8e.
   scientifici + 1 commutatore sci + 1 tasto 2º). Test dedicati verificano l'assenza di collisioni tra le
   scorciatoie dei due livelli e la presenza del pulsante del commutatore angolare con i suoi tooltip.
 
+### D20 — Frazioni approssimate: `a b/c`, denominatore massimo configurabile
+Fase 9b (motore, CLI, tre UI).
+
+- **Il valore mostrato diventa la frazione più vicina** con denominatore non superiore al massimo scelto:
+  `0.5 → 1/2`, `1.5 → 1 1/2`, `π` con limite 1000 → `3 16/113`, `0.123456789` con limite 10 → `1/8`.
+  La conversione usa le **frazioni continue** (`crates/rpn-core/src/value/fraction.rs`), vale per i soli
+  `Value::Real` e **non** introduce un tipo razionale esatto: il modello `Value { Real, Int }` non cambia.
+- **Denominatore massimo**: `{10, 100, 1000, 10000}`, default **1000**. Valore ignoto o corrotto → 1000,
+  senza panic. Comando `frac <n>` (CLI e motore), indicatore `FRAC n` nel display, preferenza
+  `display_max_denominator` nei file INI/`NSUserDefaults`.
+- **Menu Formato**: voce `Frazione` più le quattro voci del denominatore, nelle tre UI; la voce denominate
+  agisce con l'indice numerico, non con il testo della voce.
+- **Il segno si applica anche agli interi**: `-3` è `-3`, non `3` (difetto misurato e corretto).
+  *Come tornare indietro*: si toglie `DisplayFormat::Frac` da `value.rs` (e dai `match` esaustivi: `value.rs`,
+  `rpn-prefs::display_format_as_str`/`from_str_lossy`, `rpn-ui-macos::display_format_as_str`), il comando
+  `frac` da `command.rs`, e i campi `max_denominator` da `DisplayStyle` — che però è costruito in un
+  centinaio di punti: conviene tenere il campo e togliere solo la voce di menu. Il motore torna allo stato
+  precedente con `git revert` del commit della fase.
+
+### D21 — Catalogo di conversioni e costanti in una crate di soli dati
+Fase 9d (dati, motore, CLI).
+
+- **`rpn-catalog`**: 10 famiglie (lunghezza, massa, temperatura, volume, velocità, pressione, energia, angolo,
+  tempo, dati), **78 conversioni** nei due sensi e **10 costanti**. Una tabella, non un'interfaccia: aggiungere
+  una conversione = una riga.
+- **La temperatura è affine, non lineare**: `°C→°F` = `x·9/5 + 32`, `°C→K` = `x + 273.15`; trattarla come le
+  altre è l'errore classico ed è verificata sui punti fissi (0 °C → 32 °F, 100 °C → 212 °F, 0 °C → 273.15 K,
+  −40 nei due sensi).
+- **I cinque valori SI 2019 sono esatti** (`c`, `h`, `e`, `k_B`, `N_A`): i test li confrontano per uguaglianza,
+  non a tolleranza. Gli altri (G, m_e, m_p, g, R) sono CODATA.
+- **Motore**: `Op::Conv(u16)` e `Op::Const(u16)`, indici `Copy` e leggeri. La conversione consuma X, scrive
+  LAST X e abilita il sollevamento; la costante impila. Indice fuori catalogo → errore, mai panic.
+- **CLI**: `conv <da> <a>` e `const <simbolo>`, **solo in forma prefissa** (come `fix 2`). Le forme postfisse
+  `<da> <a> conv` e `<simbolo> const` sono state tolte: guardavano un token fisso della riga senza sapere dove
+  si trova la scansione e rompevano `2 1 conv m ft` («unità sconosciuta: '2'»). `conv`/`const` senza argomenti
+  elencano.
+  *Come tornare indietro*: i dati stanno in `crates/rpn-catalog/src/lib.rs` (tabelle `FAMILIES`, `CONVERSIONS`,
+  `CONSTANTS`); le operazioni in `rpn-core/src/op.rs` e il dispatch in `engine.rs`; i token in `command.rs`.
+  Un tipo razionale esatto al posto di `f64` cambierebbe il motore, non il catalogo.
+
+### D22 — I menu delle tre UI si generano dal catalogo
+Fase 9e (menu macOS, GTK, Win32).
+
+- **Nessuna lista scritta a mano**: ogni UI costruisce le voci iterando `FAMILIES` → conversioni e `CONSTANTS`,
+  con una funzione **pura** (`build_conversion_menu_spec`, `build_constant_menu_spec`) testabile senza finestra.
+  Un test per UI confronta **numero** e **etichette** con il catalogo e un altro aggiunge una voce in memoria e
+  verifica che il menu cambi: se il catalogo e il menu divergono, il test è rosso.
+- **Le etichette stanno nel catalogo** (`Conversion::menu_label` → `m → ft`, `Constant::menu_label` →
+  `c — velocità della luce`, `Family::menu_title`), così le tre UI dicono la stessa cosa.
+- **L'azione si risolve da un indice numerico**, mai dal testo mostrato: `tag` dell'`NSMenuItem` su macOS,
+  `IDM_CONV_BASE`/`IDM_CONST_BASE` + indice su Win32, parametro `INT32` del `SimpleAction` su GTK. Un test
+  cambia l'etichetta e verifica che l'azione non cambi (regola pagata in 4b: aspetto e azione non devono passare
+  per la stessa stringa).
+- **Dove si vede e dove no**: i dump GTK (`RPN_DUMP_PNG`) fotografano la finestra, **non il popover aperto**; la
+  correttezza delle voci è coperta dai test headless. Su Win32 da questo Mac non si può catturare niente: la
+  prova è la compilazione cross-target e i test.
+  *Come tornare indietro*: le funzioni pure stanno in `spec.rs` di ogni UI (GTK e Win32) e in un modulo della
+  macOS; sostituirle con una lista letterale è possibile, ma si perde la garanzia «una riga di tabella → le tre
+  interfacce».
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
