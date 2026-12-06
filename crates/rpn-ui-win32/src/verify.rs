@@ -108,7 +108,49 @@ pub fn analyze_bgra_pixels(
     })
 }
 
+/// RAII guard per l'appartamento COM sul thread corrente.
+///
+/// Inizializza COM e ne garantisce la deinizializzazione tramite `CoUninitialize`
+/// al termine del ciclo di vita della guardia, DOPO che tutti gli oggetti COM e smart pointer
+/// WIC (IWICFormatConverter, IWICImagingFactory, ecc.) sono stati rilasciati (Drop/Release).
+#[cfg(windows)]
+pub(crate) struct ComScope {
+    need_uninit: bool,
+}
+
+#[cfg(windows)]
+impl ComScope {
+    pub(crate) fn new() -> Result<Self, String> {
+        unsafe {
+            let hr = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            );
+            let need_uninit = hr.is_ok();
+            if hr.is_err() && hr != windows::Win32::Foundation::RPC_E_CHANGED_MODE {
+                return Err(format!("CoInitializeEx fallita: {hr}"));
+            }
+            Ok(Self { need_uninit })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ComScope {
+    fn drop(&mut self) {
+        if self.need_uninit {
+            unsafe {
+                windows::Win32::System::Com::CoUninitialize();
+            }
+        }
+    }
+}
+
 /// Carica e analizza un file PNG tramite le API native WIC su Windows.
+///
+/// Questa funzione è autonoma e indipendente dalla finestra: esegue l'inizializzazione
+/// COM in un ambito protetto da `ComScope`, garantendo che tutti gli smart pointer WIC
+/// vengano deallocati prima di chiamare `CoUninitialize`.
 #[cfg(windows)]
 pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, String> {
     use std::os::windows::ffi::OsStrExt;
@@ -118,73 +160,74 @@ pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, Str
         IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
         WICDecodeMetadataCacheOnDemand,
     };
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::core::PCWSTR;
 
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    let (width, height, pixels) = {
+        let _com = ComScope::new()?;
 
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
-                .map_err(|e| format!("WIC factory fallita: {e}"))?;
+        unsafe {
+            let factory: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+                    .map_err(|e| format!("WIC factory fallita: {e}"))?;
 
-        let mut path_wide: Vec<u16> = path.as_os_str().encode_wide().collect();
-        path_wide.push(0);
+            let mut path_wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+            path_wide.push(0);
 
-        let decoder = factory
-            .CreateDecoderFromFilename(
-                PCWSTR(path_wide.as_ptr()),
-                None,
-                GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )
-            .map_err(|e| format!("Impossibile aprire file PNG '{}': {e}", path.display()))?;
+            let decoder = factory
+                .CreateDecoderFromFilename(
+                    PCWSTR(path_wide.as_ptr()),
+                    None,
+                    GENERIC_READ,
+                    WICDecodeMetadataCacheOnDemand,
+                )
+                .map_err(|e| format!("Impossibile aprire file PNG '{}': {e}", path.display()))?;
 
-        let frame = decoder
-            .GetFrame(0)
-            .map_err(|e| format!("GetFrame(0) fallita: {e}"))?;
+            let frame = decoder
+                .GetFrame(0)
+                .map_err(|e| format!("GetFrame(0) fallita: {e}"))?;
 
-        let mut width = 0u32;
-        let mut height = 0u32;
-        frame
-            .GetSize(&mut width, &mut height)
-            .map_err(|e| format!("GetSize fallita: {e}"))?;
+            let mut width = 0u32;
+            let mut height = 0u32;
+            frame
+                .GetSize(&mut width, &mut height)
+                .map_err(|e| format!("GetSize fallita: {e}"))?;
 
-        let converter: IWICFormatConverter = factory
-            .CreateFormatConverter()
-            .map_err(|e| format!("CreateFormatConverter fallita: {e}"))?;
+            let converter: IWICFormatConverter = factory
+                .CreateFormatConverter()
+                .map_err(|e| format!("CreateFormatConverter fallita: {e}"))?;
 
-        converter
-            .Initialize(
-                &frame,
-                &GUID_WICPixelFormat32bppBGRA,
-                WICBitmapDitherTypeNone,
-                None,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )
-            .map_err(|e| format!("Initialize converter fallita: {e}"))?;
+            converter
+                .Initialize(
+                    &frame,
+                    &GUID_WICPixelFormat32bppBGRA,
+                    WICBitmapDitherTypeNone,
+                    None,
+                    0.0,
+                    WICBitmapPaletteTypeCustom,
+                )
+                .map_err(|e| format!("Initialize converter fallita: {e}"))?;
 
-        let buffer_size = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|wh| wh.checked_mul(4))
-            .ok_or_else(|| "Dimensioni immagine fuori scala".to_string())?;
+            let buffer_size = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|wh| wh.checked_mul(4))
+                .ok_or_else(|| "Dimensioni immagine fuori scala".to_string())?;
 
-        let mut pixels = vec![0u8; buffer_size];
-        converter
-            .CopyPixels(std::ptr::null(), width * 4, &mut pixels)
-            .map_err(|e| format!("CopyPixels fallita: {e}"))?;
+            let mut pixels = vec![0u8; buffer_size];
+            converter
+                .CopyPixels(std::ptr::null(), width * 4, &mut pixels)
+                .map_err(|e| format!("CopyPixels fallita: {e}"))?;
 
-        CoUninitialize();
+            // converter, frame, decoder, factory escono dallo scope qui e chiamano Release
+            // PRIMA che `_com` chiami CoUninitialize()
+            Ok::<(u32, u32, Vec<u8>), String>((width, height, pixels))
+        }
+    }?;
 
-        // La tastiera occupa la porzione inferiore sotto il display:
-        // isoliamo la regione a partire dal 35% dell'altezza (y >= (height * 35) / 100).
-        let keyboard_y_start = (height * 35) / 100;
-        analyze_bgra_pixels(width, height, &pixels, keyboard_y_start)
-    }
+    // La tastiera occupa la porzione inferiore sotto il display:
+    // isoliamo la regione a partire dal 35% dell'altezza (y >= (height * 35) / 100).
+    let keyboard_y_start = (height * 35) / 100;
+    analyze_bgra_pixels(width, height, &pixels, keyboard_y_start)
 }
 
 #[cfg(test)]

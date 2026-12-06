@@ -52,16 +52,28 @@ jobs:
         run: cargo test -p rpn-core -p rpn-cli -p rpn-layout -p rpn-ui-win32
       - name: Compilazione binario Windows (release)
         run: cargo build --release -p rpn-ui-win32
-      - name: Cattura screenshot della finestra (WIC PNG)
-        run: ./target/release/rpn-app-win32.exe --dump-png=screenshot.png
-      - name: Controllo misurabile dello screenshot (tastiera non vuota)
-        run: ./target/release/rpn-app-win32.exe --verify-png=screenshot.png
+      - name: Cattura screenshot delle tre viste (WIC PNG)
+        run: |
+          ./target/release/rpn-app-win32.exe --view=standard --dump-png=screenshot-standard.png
+          ./target/release/rpn-app-win32.exe --view=scientific --dump-png=screenshot-scientific.png
+          ./target/release/rpn-app-win32.exe --view=programmer --dump-png=screenshot-programmer.png
+          cp screenshot-standard.png screenshot.png
+      - name: Controllo misurabile dello screenshot standard (tastiera non vuota)
+        run: ./target/release/rpn-app-win32.exe --verify-png=screenshot-standard.png
+      - name: Controllo misurabile dello screenshot scientifico (tastiera non vuota)
+        run: ./target/release/rpn-app-win32.exe --verify-png=screenshot-scientific.png
+      - name: Controllo misurabile dello screenshot programmatore (tastiera non vuota)
+        run: ./target/release/rpn-app-win32.exe --verify-png=screenshot-programmer.png
       - name: Carica screenshot come artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rpn-win32-screenshot
-          path: screenshot.png
+          name: rpn-win32-screenshots
+          path: |
+            screenshot-standard.png
+            screenshot-scientific.png
+            screenshot-programmer.png
+            screenshot.png
           if-no-files-found: ignore
       - name: Prova di avvio (verifica che l'eseguibile non termini subito)
         run: |

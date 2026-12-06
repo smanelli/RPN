@@ -242,10 +242,105 @@ pub fn compute_display_rows(
     }
 }
 
+/// Risolve le etichette per il rendering di un tasto Win32 facendo il giro della tavola di layout `rpn-layout`.
+///
+/// Per qualsiasi tasto della tastiera che possiede una seconda funzione nella tavola condivisa
+/// (`secondary_label.is_some()`), restituisce `(primary_label, Some(secondary_label))`,
+/// garantendo che entrambe le funzioni siano presenti e visibili contemporaneamente
+/// (modello bivalente a due livelli, come per i tasti scientifici con coppie inverse).
+///
+/// Per i tasti monovalenti restituisce `(primary_label, None)`.
+#[allow(dead_code)]
+#[must_use]
+pub fn button_display_labels<'a>(key_title: &'a str) -> (&'a str, Option<&'static str>) {
+    // Giro della tavola di layout: cerca la voce corrispondente nel catalogo standard
+    if let Some(entry) = rpn_layout::CATALOG_STANDARD
+        .iter()
+        .find(|entry| entry.primary_label == key_title)
+    {
+        return (entry.primary_label, entry.secondary_label);
+    }
+    // Giro del catalogo scientifico per i tasti specifici
+    if let Some(entry) = rpn_layout::CATALOG_SCIENTIFIC
+        .iter()
+        .find(|entry| entry.primary_label == key_title)
+    {
+        return (entry.primary_label, entry.secondary_label);
+    }
+    (key_title, None)
+}
+
+/// Restituisce la coppia `(Option<etichetta_secondaria>, Option<azione_secondaria>)` per un titolo di tasto,
+/// ricavata dal giro della tavola di layout `rpn-layout`.
+#[must_use]
+pub fn button_dual_info_for_title(key_title: &str) -> (Option<&'static str>, Option<&'static str>) {
+    if let Some(entry) = rpn_layout::CATALOG_STANDARD
+        .iter()
+        .find(|entry| entry.primary_label == key_title)
+    {
+        if let Some((sec_label, sec_action)) = entry.secondary() {
+            return (Some(sec_label), Some(sec_action.as_action_str()));
+        }
+    }
+    (None, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rpn_core::{DisplayFormat, DisplayStyle, Op, Value};
+
+    #[test]
+    fn test_all_table_keys_with_second_function_have_both_labels() {
+        // 1. Tavola standard: tutti i tasti con seconda funzione devono mostrare entrambe le etichette
+        let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
+        let bivalent_keys: Vec<_> = std_cat
+            .iter()
+            .filter(|k| k.secondary_label.is_some())
+            .collect();
+
+        assert!(
+            !bivalent_keys.is_empty(),
+            "La tavola standard deve contenere tasti con una seconda funzione"
+        );
+
+        for key in bivalent_keys {
+            let (primary, secondary) = button_display_labels(key.primary_label);
+            assert_eq!(
+                primary, key.primary_label,
+                "L'etichetta primaria del tasto {} deve corrispondere",
+                key.primary_label
+            );
+            assert_eq!(
+                secondary, key.secondary_label,
+                "Il tasto '{}' deve contenere anche la seconda funzione {:?}, entrambe visibili contemporaneamente",
+                key.primary_label, key.secondary_label
+            );
+            assert_ne!(
+                primary,
+                secondary.unwrap(),
+                "Le due etichette del tasto bivalente '{}' devono essere distinte",
+                key.primary_label
+            );
+
+            // Verifica che il giro della tavola produca anche la seconda azione
+            let (sec_lbl, sec_act) = button_dual_info_for_title(key.primary_label);
+            assert_eq!(sec_lbl, key.secondary_label);
+            assert!(
+                sec_act.is_some(),
+                "Il tasto '{}' deve avere un'azione secondaria definita",
+                key.primary_label
+            );
+        }
+
+        // 2. Tavola scientifica: i 12 slot stabili corrispondenti alle coppie inverse
+        // devono mostrare entrambe le funzioni contemporaneamente
+        for pair in &rpn_layout::INVERSE_PAIRS {
+            let (primary, secondary) = button_display_labels(pair.direct_label);
+            assert_eq!(primary, pair.direct_label);
+            assert_eq!(secondary, Some(pair.inverse_label));
+        }
+    }
 
     #[test]
     fn test_coordinate_conversion_to_win_y() {

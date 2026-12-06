@@ -32,10 +32,7 @@ pub mod win {
         CLSID_WICImagingFactory, GUID_ContainerFormatPng, IWICImagingFactory,
         WICBitmapEncoderNoCache, WICBitmapIgnoreAlpha,
     };
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-        CoUninitialize,
-    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
@@ -109,6 +106,8 @@ pub mod win {
         pub id: usize,
         pub title: &'static str,
         pub action_str: &'static str,
+        pub secondary_label: Option<&'static str>,
+        pub secondary_action_str: Option<&'static str>,
         pub spec: ButtonSpec,
     }
 
@@ -127,9 +126,6 @@ pub mod win {
         pub bit_buttons: [HWND; 64],
         pub btn_toggle: HWND,
         pub btn_second: HWND,
-        pub btn_backspace: HWND,
-        pub btn_one: HWND,
-        pub btn_two: HWND,
         pub menu_bar: HMENU,
         pub font_normal: HFONT,
         pub font_bold: HFONT,
@@ -175,9 +171,6 @@ pub mod win {
                 bit_buttons: [HWND::default(); 64],
                 btn_toggle: HWND::default(),
                 btn_second: HWND::default(),
-                btn_backspace: HWND::default(),
-                btn_one: HWND::default(),
-                btn_two: HWND::default(),
                 menu_bar: HMENU::default(),
                 font_normal,
                 font_bold,
@@ -322,30 +315,13 @@ pub mod win {
 
         fn sync_dual_labels(&self) {
             unsafe {
-                use std::ffi::OsStr;
-                use std::os::windows::ffi::OsStrExt;
-
-                // Aggiorna etichette dei 3 tasti bivalenti
-                let (bk_text, one_text, two_text) = if self.is_second {
-                    ("CLX", "π", "e")
-                } else {
-                    ("⌫", "1", "2")
-                };
-
-                let mut bk_w: Vec<u16> = OsStr::new(bk_text).encode_wide().collect();
-                bk_w.push(0);
-                let _ = SetWindowTextW(self.btn_backspace, PCWSTR(bk_w.as_ptr()));
-
-                let mut one_w: Vec<u16> = OsStr::new(one_text).encode_wide().collect();
-                one_w.push(0);
-                let _ = SetWindowTextW(self.btn_one, PCWSTR(one_w.as_ptr()));
-
-                let mut two_w: Vec<u16> = OsStr::new(two_text).encode_wide().collect();
-                two_w.push(0);
-                let _ = SetWindowTextW(self.btn_two, PCWSTR(two_w.as_ptr()));
-
                 for btn in &self.sci_buttons {
                     let _ = InvalidateRect(Some(*btn), None, true);
+                }
+                for btn_item in &self.buttons {
+                    if btn_item.secondary_label.is_some() {
+                        let _ = InvalidateRect(Some(btn_item.hwnd), None, true);
+                    }
                 }
             }
         }
@@ -664,10 +640,27 @@ pub mod win {
                     if dis.CtlID >= IDC_SCI_SLOT_BASE as u32
                         && dis.CtlID < (IDC_SCI_SLOT_BASE + 12) as u32
                     {
+                        let slot_idx = (dis.CtlID - IDC_SCI_SLOT_BASE as u32) as usize;
+                        let slot = &SCI_SLOTS[slot_idx];
                         unsafe {
-                            draw_scientific_button(dis, state);
+                            draw_dual_label_button(
+                                dis,
+                                state,
+                                slot.level1_title,
+                                slot.level2_title,
+                            );
                         }
                         return LRESULT(1);
+                    }
+                    if let Some(btn_item) =
+                        state.buttons.iter().find(|b| b.id == dis.CtlID as usize)
+                    {
+                        if let Some(sec_label) = btn_item.secondary_label {
+                            unsafe {
+                                draw_dual_label_button(dis, state, btn_item.title, sec_label);
+                            }
+                            return LRESULT(1);
+                        }
                     }
                 }
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -975,7 +968,24 @@ pub mod win {
             let y = to_win_y(win_h, spec.y, spec.height);
             let id = IDC_BUTTON_BASE + i;
 
-            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
+            // Giro della tavola condivisa: cerca se il tasto ha una seconda funzione
+            let (sec_label, sec_action) = crate::spec::button_dual_info_for_title(spec.title);
+
+            let (style, title_text) = if sec_label.is_some() {
+                // Tasto bivalente: owner-drawn a due livelli
+                (
+                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_OWNERDRAW as u32 | WS_TABSTOP.0),
+                    "",
+                )
+            } else {
+                // Tasto monovalente: push button standard
+                (
+                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    spec.title,
+                )
+            };
+
+            let mut title_wide: Vec<u16> = OsStr::new(title_text).encode_wide().collect();
             title_wide.push(0);
 
             let btn = unsafe {
@@ -983,7 +993,7 @@ pub mod win {
                     windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
                     w!("BUTTON"),
                     PCWSTR(title_wide.as_ptr()),
-                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
+                    style,
                     x,
                     y,
                     spec.width as i32,
@@ -1010,21 +1020,14 @@ pub mod win {
                 );
             }
 
-            // Memorizza i riferimenti per i 3 tasti bivalenti (⌫, 1, 2)
-            if spec.title == "⌫" {
-                state.btn_backspace = btn;
-            } else if spec.title == "1" {
-                state.btn_one = btn;
-            } else if spec.title == "2" {
-                state.btn_two = btn;
-            }
-
             let action_str = key_to_action(spec.title).unwrap_or(spec.title);
             state.buttons.push(ButtonItem {
                 hwnd: btn,
                 id,
                 title: spec.title,
                 action_str,
+                secondary_label: sec_label,
+                secondary_action_str: sec_action,
                 spec: *spec,
             });
         }
@@ -1058,6 +1061,7 @@ pub mod win {
 
             // Aggiorna posizione pulsante 2º
             let second_spec = second_button_spec_for_mode(state.view_mode);
+            let show_second = state.view_mode != ViewMode::Programmer;
             let _ = SetWindowPos(
                 state.btn_second,
                 None,
@@ -1066,6 +1070,10 @@ pub mod win {
                 second_spec.width as i32,
                 second_spec.height as i32,
                 SWP_NOZORDER,
+            );
+            let _ = ShowWindow(
+                state.btn_second,
+                if show_second { SW_SHOW } else { SW_HIDE },
             );
 
             // Tasti scientifici: visibili solo in modalità Scientifica
@@ -1139,6 +1147,67 @@ pub mod win {
                 let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
             }
 
+            // Sincronizza tastierino (25 tasti in base) e capsule (5 tasti)
+            let is_sci_or_prog =
+                state.view_mode == ViewMode::Scientific || state.view_mode == ViewMode::Programmer;
+            let current_keypad_specs = keypad_button_specs(is_sci_or_prog);
+            let current_capsule_specs = capsule_button_specs(is_sci_or_prog);
+
+            // Primi 20 tasti (griglia 4x5 del tastierino)
+            for (i, spec) in current_keypad_specs.iter().take(20).enumerate() {
+                if let Some(btn) = state.buttons.get(i) {
+                    let _ = SetWindowPos(
+                        btn.hwnd,
+                        None,
+                        to_win_x(spec.x),
+                        to_win_y(win_h, spec.y, spec.height),
+                        spec.width as i32,
+                        spec.height as i32,
+                        SWP_NOZORDER,
+                    );
+                    let _ = ShowWindow(btn.hwnd, SW_SHOW);
+                }
+            }
+
+            // 5ª colonna (indici 20..25): visibile solo in standard
+            let show_col5 = state.view_mode == ViewMode::Standard;
+            for i in 20..25 {
+                if let Some(btn) = state.buttons.get(i) {
+                    if show_col5 {
+                        let spec = &btn.spec;
+                        let _ = SetWindowPos(
+                            btn.hwnd,
+                            None,
+                            to_win_x(spec.x),
+                            to_win_y(win_h, spec.y, spec.height),
+                            spec.width as i32,
+                            spec.height as i32,
+                            SWP_NOZORDER,
+                        );
+                        let _ = ShowWindow(btn.hwnd, SW_SHOW);
+                    } else {
+                        let _ = ShowWindow(btn.hwnd, SW_HIDE);
+                    }
+                }
+            }
+
+            // 5 capsule (indici 25..30)
+            for (c_idx, spec) in current_capsule_specs.iter().enumerate() {
+                let btn_idx = 25 + c_idx;
+                if let Some(btn) = state.buttons.get(btn_idx) {
+                    let _ = SetWindowPos(
+                        btn.hwnd,
+                        None,
+                        to_win_x(spec.x),
+                        to_win_y(win_h, spec.y, spec.height),
+                        spec.width as i32,
+                        spec.height as i32,
+                        SWP_NOZORDER,
+                    );
+                    let _ = ShowWindow(btn.hwnd, SW_SHOW);
+                }
+            }
+
             // Se in programmatore, sincronizza lo stato dei tasti base e i bit
             if show_prog {
                 sync_programmer_controls(state);
@@ -1180,13 +1249,18 @@ pub mod win {
         }
     }
 
-    /// Disegna un pulsante scientifico a due funzioni (owner-drawn).
-    unsafe fn draw_scientific_button(dis: &DRAWITEMSTRUCT, state: &AppState) {
+    /// Disegna un pulsante a due funzioni (owner-drawn):
+    /// - Funzione secondaria sopra (più piccola, font_small);
+    /// - Funzione primaria sotto (più grande, font_bold).
+    unsafe fn draw_dual_label_button(
+        dis: &DRAWITEMSTRUCT,
+        state: &AppState,
+        primary_title: &str,
+        secondary_title: &str,
+    ) {
         let hdc = dis.hDC;
         let rc = dis.rcItem;
         let is_pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
-        let slot_idx = (dis.CtlID - IDC_SCI_SLOT_BASE as u32) as usize;
-        let slot = &SCI_SLOTS[slot_idx];
 
         unsafe {
             // Sfondo del pulsante
@@ -1197,7 +1271,7 @@ pub mod win {
             };
             let _ = FillRect(hdc, &rc, brush_bg);
 
-            // Bordo standard
+            // Bordo standard Win32
             let brush_frame = GetSysColorBrush(COLOR_WINDOWFRAME);
             let mut border_rc = rc;
             border_rc.bottom = border_rc.top + 1;
@@ -1217,8 +1291,8 @@ pub mod win {
             use std::ffi::OsStr;
             use std::os::windows::ffi::OsStrExt;
 
-            // Livello 2 (sopra): funzione secondaria (es. radice quadrata)
-            let mut level2_wide: Vec<u16> = OsStr::new(slot.level2_title).encode_wide().collect();
+            // Livello 2 (sopra): funzione secondaria (es. π, e, CLX, radice quadrata)
+            let mut level2_wide: Vec<u16> = OsStr::new(secondary_title).encode_wide().collect();
             level2_wide.push(0);
 
             let mut rc_top = rc;
@@ -1230,11 +1304,11 @@ pub mod win {
 
             let old_font = SelectObject(hdc, state.font_small.into());
             let color_level2 = if state.is_second {
-                COLORREF(0x002B94F5) // arancio evidenziato se 2º è armato
+                COLORREF(0x002B94F5) // arancio evidenziato quando 2º è armato (#F5942B in BGR)
             } else if is_pressed {
                 COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
             } else {
-                COLORREF(GetSysColor(COLOR_GRAYTEXT))
+                COLORREF(GetSysColor(COLOR_GRAYTEXT)) // colore nativo grigio leggibile di sistema
             };
             let _ = SetTextColor(hdc, color_level2);
             let mut draw_rc_top = rc_top;
@@ -1245,8 +1319,8 @@ pub mod win {
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
 
-            // Livello 1 (sotto): funzione primaria (es. quadrato)
-            let mut level1_wide: Vec<u16> = OsStr::new(slot.level1_title).encode_wide().collect();
+            // Livello 1 (sotto): funzione primaria (es. 1, 2, ⌫, quadrato)
+            let mut level1_wide: Vec<u16> = OsStr::new(primary_title).encode_wide().collect();
             level1_wide.push(0);
 
             let mut rc_bottom = rc;
@@ -1573,8 +1647,19 @@ pub mod win {
             btn_id if btn_id >= IDC_BUTTON_BASE => {
                 let idx = btn_id - IDC_BUTTON_BASE;
                 if idx < state.buttons.len() {
-                    let action_str = state.buttons[idx].action_str;
-                    state.handle_action(hwnd, action_str);
+                    let btn = &state.buttons[idx];
+                    let (action_to_run, should_disarm) =
+                        if state.is_second && btn.secondary_action_str.is_some() {
+                            (btn.secondary_action_str.unwrap(), true)
+                        } else {
+                            (btn.action_str, false)
+                        };
+
+                    if should_disarm {
+                        state.is_second = false;
+                        state.sync_dual_labels();
+                    }
+                    state.handle_action(hwnd, action_to_run);
                 }
             }
             _ => {}
@@ -1627,9 +1712,10 @@ pub mod win {
     /// esegue il fallback a caldo sulla cattura diretta del rettangolo finestra dallo schermo
     /// tramite `BitBlt` con `CAPTUREBLT | SRCCOPY`.
     pub unsafe fn dump_window_to_png(hwnd: HWND, output_path: &Path) -> Result<()> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = crate::verify::ComScope::new()
+            .map_err(|_| windows::core::Error::from_hresult(E_FAIL))?;
 
+        unsafe {
             // Porta la finestra in primo piano e forza il ridisegno
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = BringWindowToTop(hwnd);
@@ -1737,7 +1823,6 @@ pub mod win {
             let _ = DeleteDC(hdc_mem);
             let _ = ReleaseDC(None, hdc_screen);
 
-            CoUninitialize();
             Ok(())
         }
     }
