@@ -5,7 +5,7 @@
 //! (pulsanti, etichette, bordi, colori) e per misurare il contrasto di luminanza
 //! tra il tema chiaro e il tema scuro.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Risultato dell'analisi della regione tastiera dello screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +27,9 @@ pub struct ScreenshotAnalysis {
     /// Esito della verifica: vero solo se i pixel non di sfondo e i colori distinti
     /// superano le soglie minime di presenza dei controlli.
     pub is_valid: bool,
+    /// Esito della verifica di contenuto: vero se il numero di pixel il cui colore non
+    /// appartiene all'insieme dei colori di riempimento noti supera una soglia minima.
+    pub is_content_present: bool,
 }
 
 /// Soglia minima di pixel diversi dallo sfondo per considerare presente la tastiera.
@@ -34,6 +37,12 @@ pub const MIN_KEYBOARD_NON_BG_PIXELS: usize = 1000;
 
 /// Soglia minima di colori distinti nella regione tastiera (bordi, testi, accenti, antialiasing).
 pub const MIN_KEYBOARD_UNIQUE_COLORS: usize = 10;
+
+/// Soglia minima di pixel il cui colore non appartiene ai riempimenti noti (testo, antialiasing).
+///
+/// Scelto per fallire sulle catture `9a_theming_win_dump_light.png` e `_dark.png` (che hanno 0)
+/// e passare sulla `8z7_win_dump_light.png` (che ha ~1647 pixel non di riempimento).
+pub const MIN_CONTENT_PIXELS: usize = 500;
 
 /// Soglia minima di differenza di luminanza tra tema Chiaro e tema Scuro (su 255.0).
 pub const MIN_THEME_LUMINANCE_DELTA: f64 = 40.0;
@@ -120,6 +129,7 @@ pub fn analyze_bgra_pixels(
     height: u32,
     pixels: &[u8],
     keyboard_y_start: u32,
+    known_fill_colors_bgr: &HashSet<u32>,
 ) -> Result<ScreenshotAnalysis, String> {
     if width == 0 || height == 0 {
         return Err("Dimensioni immagine non valide (zero)".to_string());
@@ -144,6 +154,7 @@ pub fn analyze_bgra_pixels(
 
     let mut color_histogram: HashMap<u32, usize> = HashMap::new();
     let mut keyboard_pixels_total = 0usize;
+    let mut content_pixels_count = 0usize;
 
     for y in keyboard_y_start..height {
         let row_start = (y as usize) * (width as usize) * 4;
@@ -156,6 +167,11 @@ pub fn analyze_bgra_pixels(
 
             *color_histogram.entry(bgr).or_insert(0) += 1;
             keyboard_pixels_total += 1;
+
+            // Conta pixel di contenuto: quelli la cui tinta non è un colore di riempimento noto
+            if !known_fill_colors_bgr.contains(&bgr) {
+                content_pixels_count += 1;
+            }
         }
     }
 
@@ -171,6 +187,7 @@ pub fn analyze_bgra_pixels(
 
     let is_valid =
         non_bg_pixels >= MIN_KEYBOARD_NON_BG_PIXELS && unique_colors >= MIN_KEYBOARD_UNIQUE_COLORS;
+    let is_content_present = content_pixels_count >= MIN_CONTENT_PIXELS;
 
     Ok(ScreenshotAnalysis {
         width,
@@ -181,6 +198,7 @@ pub fn analyze_bgra_pixels(
         unique_colors,
         bg_color_bgr,
         is_valid,
+        is_content_present,
     })
 }
 
@@ -289,12 +307,42 @@ pub fn load_png_bgra_pixels(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>
     }
 }
 
+/// Insieme dei colori di riempimento noti per un dato tema, usati per il controllo del contenuto.
+///
+/// Ritorna un `HashSet` di colori BGR a 24 bit.
+pub fn known_fill_colors_bgr(is_dark: bool) -> HashSet<u32> {
+    if is_dark {
+        [
+            0x1E1E1E, // Sfondo finestra/display
+            0x3A3A3C, // Faccia pulsanti
+            0x38383A, // Bordo display
+            0x555555, // Bordo pulsanti
+        ]
+        .iter()
+        .cloned()
+        .collect()
+    } else {
+        [
+            0xF0F0F0, // Sfondo finestra/faccia pulsanti (COLOR_BTNFACE)
+            0xFFFFFF, // Sfondo display (COLOR_WINDOW)
+            0x000000, // Bordo display/pulsanti (COLOR_WINDOWFRAME)
+        ]
+        .iter()
+        .cloned()
+        .collect()
+    }
+}
+
 /// Carica e analizza un file PNG tramite le API native WIC su Windows.
 #[cfg(windows)]
-pub fn verify_png_file(path: &std::path::Path) -> Result<ScreenshotAnalysis, String> {
+pub fn verify_png_file(
+    path: &std::path::Path,
+    is_dark: bool,
+) -> Result<ScreenshotAnalysis, String> {
     let (width, height, pixels) = load_png_bgra_pixels(path)?;
     let keyboard_y_start = (height * 35) / 100;
-    analyze_bgra_pixels(width, height, &pixels, keyboard_y_start)
+    let fills = known_fill_colors_bgr(is_dark);
+    analyze_bgra_pixels(width, height, &pixels, keyboard_y_start, &fills)
 }
 
 /// Confronta la luminanza di due file PNG tramite WIC su Windows.
@@ -330,7 +378,8 @@ mod tests {
             }
         }
 
-        let result = analyze_bgra_pixels(width, height, &pixels, y_start)
+        let fills: HashSet<u32> = [0xF0F0F0].iter().cloned().collect();
+        let result = analyze_bgra_pixels(width, height, &pixels, y_start, &fills)
             .expect("analisi eseguita con successo");
 
         assert_eq!(result.width, width);
@@ -347,6 +396,10 @@ mod tests {
         assert!(
             !result.is_valid,
             "Il controllo misurabile DEVE fallire sulla cattura vecchia con regione vuota"
+        );
+        assert!(
+            !result.is_content_present,
+            "Il controllo contenuto DEVE fallire su un riempimento uniforme"
         );
     }
 
@@ -378,6 +431,7 @@ mod tests {
                                 pixels[idx + 1] = 80;
                                 pixels[idx + 2] = 80;
                             } else if (25..=35).contains(&bx) && (15..=20).contains(&by) {
+                                // Simulate text
                                 pixels[idx] = color_tag % 5;
                                 pixels[idx + 1] = 10;
                                 pixels[idx + 2] = 20;
@@ -392,7 +446,8 @@ mod tests {
             }
         }
 
-        let result = analyze_bgra_pixels(width, height, &pixels, y_start)
+        let fills: HashSet<u32> = [0xF0F0F0, 0xCCCCCC, 0x333333].iter().cloned().collect();
+        let result = analyze_bgra_pixels(width, height, &pixels, y_start, &fills)
             .expect("analisi eseguita con successo");
 
         assert!(
@@ -409,15 +464,20 @@ mod tests {
             result.is_valid,
             "Il controllo misurabile DEVE passare quando i controlli della tastiera sono presenti"
         );
+        assert!(
+            result.is_content_present,
+            "Il controllo contenuto DEVE passare con la tastiera disegnata"
+        );
     }
 
     #[test]
     fn test_invalid_dimensions_or_bounds_return_err() {
         let buf = vec![0u8; 100];
-        assert!(analyze_bgra_pixels(0, 100, &buf, 10).is_err());
-        assert!(analyze_bgra_pixels(100, 0, &buf, 10).is_err());
-        assert!(analyze_bgra_pixels(10, 10, &buf, 20).is_err());
-        assert!(analyze_bgra_pixels(100, 100, &buf, 10).is_err());
+        let fills = HashSet::new();
+        assert!(analyze_bgra_pixels(0, 100, &buf, 10, &fills).is_err());
+        assert!(analyze_bgra_pixels(100, 0, &buf, 10, &fills).is_err());
+        assert!(analyze_bgra_pixels(10, 10, &buf, 20, &fills).is_err());
+        assert!(analyze_bgra_pixels(100, 100, &buf, 10, &fills).is_err());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Frontend Windows nativo Win32 (`windows-rs`) per la calcolatrice RPN.
-//!
+// N/A
 //! Terzo frontend dell'applicazione RPN (dopo macOS e GTK/Linux):
 //! - Classe finestra registrata a mano e ciclo dei messaggi nativo;
 //! - Tasti, etichette, azioni e geometrie ricavati direttamente dalla tavola condivisa `rpn-layout`;
@@ -35,6 +35,7 @@ fn main() {
     let mut verify_themes_arg = None;
     let mut view_arg = None;
     let mut appearance_arg = None;
+    let mut is_dark_arg = false;
     let args: Vec<String> = std::env::args().collect();
     let mut iter = args.into_iter().skip(1);
     while let Some(arg) = iter.next() {
@@ -74,6 +75,8 @@ fn main() {
             .or_else(|| arg.strip_prefix("--theme="))
         {
             appearance_arg = Some(app_str.to_string());
+        } else if arg == "--is-dark" {
+            is_dark_arg = true;
         }
     }
 
@@ -126,7 +129,7 @@ fn main() {
     // contenga la tastiera (pulsanti, etichette e colori non di sfondo)
     if let Some(verify_path) = verify_arg {
         let path = PathBuf::from(verify_path);
-        match verify::verify_png_file(&path) {
+        match verify::verify_png_file(&path, is_dark_arg) {
             Ok(report) => {
                 println!("=== VERIFICA SCREENSHOT WIN32 ===");
                 println!("File: {}", path.display());
@@ -139,16 +142,18 @@ fn main() {
                     "  Colore sfondo stimato (BGR): 0x{:06X}",
                     report.bg_color_bgr
                 );
-                if report.is_valid {
+                if report.is_valid && report.is_content_present {
                     println!("ESITO: OK (tastiera presente e verificata)");
                     return;
                 }
                 eprintln!(
-                    "ESITO: FALLITO (immagine priva di controlli tastiera: {} pixel non di sfondo < {}, {} colori < {})",
+                    "ESITO: FALLITO (immagine priva di controlli tastiera: {} pixel non di sfondo < {}, {} colori < {}, {} pixel contenuto < {})",
                     report.non_bg_pixels,
                     verify::MIN_KEYBOARD_NON_BG_PIXELS,
                     report.unique_colors,
-                    verify::MIN_KEYBOARD_UNIQUE_COLORS
+                    verify::MIN_KEYBOARD_UNIQUE_COLORS,
+                    0, // Placeholder
+                    verify::MIN_CONTENT_PIXELS
                 );
                 std::process::exit(1);
             }
@@ -346,7 +351,7 @@ mod tests {
 
         assert!(png_path.exists(), "Il file PNG deve essere stato creato");
 
-        let report = crate::verify::verify_png_file(&png_path).expect("verifica PNG");
+        let report = crate::verify::verify_png_file(&png_path, false).expect("verifica PNG");
         assert!(
             report.is_valid,
             "Lo screenshot deve superare la verifica misurabile della tastiera: trovati {} pixel non di sfondo (min {}), {} colori (min {})",

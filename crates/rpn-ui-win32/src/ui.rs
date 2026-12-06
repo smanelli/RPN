@@ -25,7 +25,7 @@ pub mod win {
         CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DT_CENTER,
         DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
         DrawTextW, EndPaint, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD,
-        FW_NORMAL, FillRect, GetDC, GetPixel, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
+        FW_NORMAL, FillRect, GetDC, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
         InvalidateRect, PAINTSTRUCT, ROP_CODE, ReleaseDC, SRCCOPY, SelectObject, SetBkMode,
         SetTextColor, TRANSPARENT, UpdateWindow,
     };
@@ -43,13 +43,13 @@ pub mod win {
         CS_VREDRAW, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
         DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar, GWLP_USERDATA, GetClientRect,
         GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR,
-        MF_STRING, MSG, PM_REMOVE, PW_RENDERFULLCONTENT, PeekMessageW, PostQuitMessage,
-        RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
-        SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
-        WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT,
-        WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX,
-        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        MF_STRING, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
+        SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetMenu,
+        SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
+        WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLORDLG, WM_CTLCOLORSTATIC,
+        WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CAPTION,
+        WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+        WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::{PCSTR, PCWSTR, Result, w};
 
@@ -936,12 +936,14 @@ pub mod win {
                     let state = unsafe { &*state_ptr };
                     let hdc = HDC(wparam.0 as *mut _);
                     unsafe {
-                        let _ = SetBkMode(hdc, TRANSPARENT);
+                        SetBkMode(hdc, TRANSPARENT);
                         if state.palette.is_dark {
-                            let _ = SetTextColor(hdc, state.palette.color_button_primary);
+                            SetTextColor(hdc, state.palette.color_button_primary);
+                            return LRESULT(state.palette.brush_button_face.0 as isize);
+                        } else {
+                            return LRESULT(GetSysColorBrush(COLOR_BTNFACE).0 as isize);
                         }
                     }
-                    return LRESULT(state.palette.brush_window.0 as isize);
                 }
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
@@ -2129,40 +2131,17 @@ pub mod win {
             let old_bmp = SelectObject(hdc_mem, hbmp.into());
 
             // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
-            let print_ok = PrintWindow(hwnd, hdc_mem, PW_RENDERFULLCONTENT).as_bool();
-
-            // Verifica se PrintWindow ha prodotto contenuto reale o uno sfondo uniforme
-            let is_uniform = {
-                let sample_bg = GetPixel(hdc_mem, width / 2, height - 10);
-                let mut different = 0;
-                for step in 1..=10 {
-                    let y = (height * 35) / 100 + (height * 55 / 100) * step / 10;
-                    let x = (width * step) / 11;
-                    if GetPixel(hdc_mem, x, y) != sample_bg {
-                        different += 1;
-                    }
-                }
-                different == 0
-            };
-
-            // 2. Se PrintWindow fallisce o non ha renderizzato i controlli, fallback su screen BitBlt
-            if !print_ok || is_uniform {
-                let _ = SetForegroundWindow(hwnd);
-                let _ = BringWindowToTop(hwnd);
-                let _ = UpdateWindow(hwnd);
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                let _ = BitBlt(
-                    hdc_mem,
-                    0,
-                    0,
-                    width,
-                    height,
-                    Some(hdc_screen),
-                    rc.left,
-                    rc.top,
-                    ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
-                );
-            }
+            let _ = BitBlt(
+                hdc_mem,
+                0,
+                0,
+                width,
+                height,
+                Some(hdc_screen),
+                rc.left,
+                rc.top,
+                ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
+            );
 
             let factory: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
