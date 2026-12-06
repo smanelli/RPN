@@ -529,18 +529,20 @@ impl Engine {
                         Outcome::Applied { op, top }
                     }
                     Op::Percent => {
-                        let b = self.stack[found - 1];
-                        let a = self.stack[found - 2];
-                        self.stack.pop();
-                        self.stack.pop();
-                        let res = match (a, b) {
+                        // Fase 8u2: comportamento HP. Richiede 2 operandi (arità 2),
+                        // ma legge Y senza consumarlo dallo stack e sostituisce solo X
+                        // con la percentuale calcolata (Y × X / 100).
+                        let y_val = self.stack[found - 2];
+                        let x_val = self.stack[found - 1];
+                        let res = match (y_val, x_val) {
                             (Value::Int(y), Value::Int(x)) => {
                                 let prod = (y as i128) * (x as i128);
                                 Value::Int((prod / 100) as i64)
                             }
-                            _ => Value::Real((a.as_f64() * b.as_f64()) / 100.0),
+                            _ => Value::Real((y_val.as_f64() * x_val.as_f64()) / 100.0),
                         };
-                        self.stack.push(res);
+                        let last = found - 1;
+                        self.stack[last] = res;
                         Outcome::Applied { op, top: Some(res) }
                     }
                     Op::RollDown => {
@@ -2557,7 +2559,7 @@ mod tests {
 
         engine.clear();
         let outcomes_pct = engine.eval_line("50 10 %").expect("50 10 %");
-        assert_eq!(engine.stack(), &[r(5.0)]);
+        assert_eq!(engine.stack(), &[r(50.0), r(5.0)]);
         assert_eq!(engine.top(), Some(r(5.0)));
         assert_eq!(
             outcomes_pct,
@@ -2826,7 +2828,7 @@ mod tests {
             ("swap", &[1.0, 2.0], &[2.0, 1.0]),
             ("drop", &[1.0, 2.0], &[1.0]),
             ("neg", &[5.0], &[-5.0]),
-            ("%", &[50.0, 10.0], &[5.0]),
+            ("%", &[50.0, 10.0], &[50.0, 5.0]),
             ("rd", &[1.0, 2.0, 3.0, 4.0], &[4.0, 1.0, 2.0, 3.0]),
             ("ru", &[1.0, 2.0, 3.0, 4.0], &[2.0, 3.0, 4.0, 1.0]),
         ];
@@ -5800,60 +5802,89 @@ mod tests {
     fn test_phase_8u_percent_exact_cases() {
         let mut engine = Engine::new();
 
-        // 1. 200 10 % -> 20 (200 * 10 / 100)
+        // 1. 200 10 % -> [200, 20], cima 20 (Y sopravvive)
         engine.eval_line("200 10 %").expect("200 10 %");
         assert_eq!(engine.top(), Some(Value::Real(20.0)));
-        assert_eq!(engine.stack(), &[Value::Real(20.0)]);
+        assert_eq!(
+            engine.stack(),
+            &[Value::Real(200.0), Value::Real(20.0)],
+            "200 10 % deve lasciare [200, 20]"
+        );
 
-        // 2. 50 10 % -> 5
+        // 2. 50 10 % -> [50, 5], cima 5
         engine.clear();
         engine.eval_line("50 10 %").expect("50 10 %");
         assert_eq!(engine.top(), Some(Value::Real(5.0)));
-        assert_eq!(engine.stack(), &[Value::Real(5.0)]);
+        assert_eq!(engine.stack(), &[Value::Real(50.0), Value::Real(5.0)]);
 
-        // 3. modo intero: 200 10 % -> 20
+        // 3. modo intero: 200 10 % -> [200, 20], cima 20
         engine.clear();
         engine.eval_line("int 200 10 %").expect("int 200 10 %");
         assert_eq!(engine.top(), Some(Value::Int(20)));
-        assert_eq!(engine.stack(), &[Value::Int(20)]);
+        assert_eq!(engine.stack(), &[Value::Int(200), Value::Int(20)]);
 
-        // 4. modo intero: 7 50 % -> 3 (7 * 50 / 100 = 350 / 100 = 3.5 -> 3 troncato)
+        // 4. modo intero: 7 50 % -> [7, 3], cima 3 (7 * 50 / 100 = 350 / 100 = 3.5 -> 3 troncato)
         engine.clear();
         engine.eval_line("int 7 50 %").expect("int 7 50 %");
         assert_eq!(engine.top(), Some(Value::Int(3)));
-        assert_eq!(engine.stack(), &[Value::Int(3)]);
+        assert_eq!(engine.stack(), &[Value::Int(7), Value::Int(3)]);
 
-        // 5. modo intero con negativi: -7 50 % -> -3 (troncamento verso zero)
+        // 5. modo intero con negativi: -7 50 % -> [-7, -3] (troncamento verso zero)
         engine.clear();
         engine.eval_line("int -7 50 %").expect("int -7 50 %");
         assert_eq!(engine.top(), Some(Value::Int(-3)));
+        assert_eq!(engine.stack(), &[Value::Int(-7), Value::Int(-3)]);
 
-        // 6. 2 3 + 50 % -> 2.5
+        // 6. 2 3 + 50 % -> [5, 2.5], cima 2.5
         let mut engine_real = Engine::new();
         engine_real.eval_line("2 3 + 50 %").expect("2 3 + 50 %");
         assert_eq!(engine_real.top(), Some(Value::Real(2.5)));
-        assert_eq!(engine_real.stack(), &[Value::Real(2.5)]);
+        assert_eq!(engine_real.stack(), &[Value::Real(5.0), Value::Real(2.5)]);
 
-        // 7. 200 10 % 5 % -> 1 (20 poi il 5% di 20)
+        // 7. 200 10 % 5 % -> [200, 20, 1] (200 10 % lascia [200, 20], poi il 5% di 20 è 1 su [200, 20, 1])
         engine_real.clear();
         engine_real.eval_line("200 10 % 5 %").expect("200 10 % 5 %");
         assert_eq!(engine_real.top(), Some(Value::Real(1.0)));
-        assert_eq!(engine_real.stack(), &[Value::Real(1.0)]);
+        assert_eq!(
+            engine_real.stack(),
+            &[Value::Real(200.0), Value::Real(20.0), Value::Real(1.0)]
+        );
+
+        // 8. 200 10 % % -> [200, 40] (seconda percentuale calcolata sul 200 ancora in Y)
+        engine_real.clear();
+        engine_real.eval_line("200 10 % %").expect("200 10 % %");
+        assert_eq!(engine_real.top(), Some(Value::Real(40.0)));
+        assert_eq!(
+            engine_real.stack(),
+            &[Value::Real(200.0), Value::Real(40.0)]
+        );
+
+        // 9. Idioma dell'aumento: 200 10 % + -> [220]
+        engine_real.clear();
+        engine_real.eval_line("200 10 % +").expect("200 10 % +");
+        assert_eq!(engine_real.top(), Some(Value::Real(220.0)));
+        assert_eq!(engine_real.stack(), &[Value::Real(220.0)]);
+
+        // 10. Idioma dell'aumento: 2 3 + 50 % + -> [7.5]
+        engine_real.clear();
+        engine_real.eval_line("2 3 + 50 % +").expect("2 3 + 50 % +");
+        assert_eq!(engine_real.top(), Some(Value::Real(7.5)));
+        assert_eq!(engine_real.stack(), &[Value::Real(7.5)]);
     }
 
     #[test]
     fn test_phase_8u_lastx_and_lift() {
         let mut engine = Engine::new();
 
-        // 2 3 + 50 % lastx -> 50
+        // 2 3 + 50 % lastx -> [5.0, 2.5, 50.0], cima 50
         engine
             .eval_line("2 3 + 50 % lastx")
             .expect("2 3 + 50 % lastx");
         assert_eq!(engine.top(), Some(Value::Real(50.0)));
         assert_eq!(
             engine.stack(),
-            &[Value::Real(2.5), Value::Real(50.0)],
-            "Stack deve contenere [2.5, 50.0]"
+            &[Value::Real(5.0), Value::Real(2.5), Value::Real(50.0)],
+            "Stack deve contenere [5.0, 2.5, 50.0]"
         );
         assert_eq!(engine.last_x(), Value::Real(50.0));
 
@@ -5862,7 +5893,12 @@ mod tests {
         engine.eval_line("7").expect("push 7");
         assert_eq!(
             engine.stack(),
-            &[Value::Real(2.5), Value::Real(50.0), Value::Real(7.0)]
+            &[
+                Value::Real(5.0),
+                Value::Real(2.5),
+                Value::Real(50.0),
+                Value::Real(7.0)
+            ]
         );
 
         // Modo intero: lastx dopo %
@@ -5871,48 +5907,148 @@ mod tests {
             .eval_line("int 200 10 % lastx")
             .expect("int 200 10 % lastx");
         assert_eq!(engine_int.top(), Some(Value::Int(10)));
-        assert_eq!(engine_int.stack(), &[Value::Int(20), Value::Int(10)]);
+        assert_eq!(
+            engine_int.stack(),
+            &[Value::Int(200), Value::Int(20), Value::Int(10)]
+        );
+        assert_eq!(engine_int.last_x(), Value::Int(10));
+
+        // LAST X in 200 10 % lastx è il valore che era in X (10), non il 200
+        let mut engine_check_lastx = Engine::new();
+        engine_check_lastx
+            .eval_line("200 10 % lastx")
+            .expect("200 10 % lastx");
+        assert_eq!(engine_check_lastx.top(), Some(Value::Real(10.0)));
+        assert_eq!(
+            engine_check_lastx.stack(),
+            &[Value::Real(200.0), Value::Real(20.0), Value::Real(10.0)]
+        );
+        assert_eq!(engine_check_lastx.last_x(), Value::Real(10.0));
     }
 
     #[test]
     fn test_phase_8u_arity_and_stack_consumption() {
         let mut engine = Engine::new();
 
-        // % consuma due operandi e ne lascia uno (come +):
-        // 200 10 % lascia solo [20.0]
+        // Fase 8u2: % richiede 2 operandi ma ne consuma 1 (Y sopravvive, X sostituito):
+        // 200 10 % lascia [200.0, 20.0] (lunghezza 2)
         engine.eval_line("200 10 %").expect("200 10 %");
-        assert_eq!(engine.stack().len(), 1);
-        assert_eq!(engine.stack(), &[Value::Real(20.0)]);
+        assert_eq!(engine.stack().len(), 2);
+        assert_eq!(engine.stack(), &[Value::Real(200.0), Value::Real(20.0)]);
 
-        // Se dopo si applica +, serve un ulteriore operando; con stack vuoto in partenza,
-        // '200 10 % +' dà errore di carenza di stack
+        // '5 %' (un solo elemento presente) fallisce con carenza di stack: richiesti 2, presenti 1
         let mut engine_underflow = Engine::new();
-        let err = engine_underflow.eval_line("200 10 % +").unwrap_err();
+        let err = engine_underflow.eval_line("5 %").unwrap_err();
         assert_eq!(
             err,
             RpnError::StackUnderflow {
-                op: Op::Add,
+                op: Op::Percent,
                 needed: 2,
                 found: 1,
             }
         );
+        assert_eq!(
+            format!("{err}"),
+            "stack insufficiente per '%': richiesti 2, presenti 1"
+        );
 
-        // Con tre operandi '200 100 10 % +':
-        // 100 10 % -> 10, poi 200 10 + -> 210
-        let mut engine_three = Engine::new();
-        engine_three
-            .eval_line("200 100 10 % +")
-            .expect("200 100 10 % +");
-        assert_eq!(engine_three.top(), Some(Value::Real(210.0)));
-        assert_eq!(engine_three.stack(), &[Value::Real(210.0)]);
+        // '%' su stack vuoto fallisce con carenza: richiesti 2, presenti 0
+        let err_empty = engine_underflow.eval_line("%").unwrap_err();
+        assert_eq!(
+            err_empty,
+            RpnError::StackUnderflow {
+                op: Op::Percent,
+                needed: 2,
+                found: 0,
+            }
+        );
 
-        // Con duplicazione del valore base: '200 dup 5 % +' -> 210
-        let mut engine_dup = Engine::new();
-        engine_dup
-            .eval_line("200 dup 5 % +")
-            .expect("200 dup 5 % +");
-        assert_eq!(engine_dup.top(), Some(Value::Real(210.0)));
-        assert_eq!(engine_dup.stack(), &[Value::Real(210.0)]);
+        // 200 10 % + -> 220 (funziona direttamente senza aggiungere operandi extra)
+        let mut engine_add = Engine::new();
+        engine_add.eval_line("200 10 % +").expect("200 10 % +");
+        assert_eq!(engine_add.top(), Some(Value::Real(220.0)));
+        assert_eq!(engine_add.stack(), &[Value::Real(220.0)]);
+
+        // 200 10 % % -> 40
+        let mut engine_pct_pct = Engine::new();
+        engine_pct_pct.eval_line("200 10 % %").expect("200 10 % %");
+        assert_eq!(engine_pct_pct.top(), Some(Value::Real(40.0)));
+        assert_eq!(
+            engine_pct_pct.stack(),
+            &[Value::Real(200.0), Value::Real(40.0)]
+        );
+    }
+
+    #[test]
+    fn test_phase_8u2_table_and_real_stack_outputs() {
+        // Tabella esatta della semantica di Fase 8u2 da verificare una per una:
+        // 1. 200 10 % -> pila [200, 20], cima 20
+        let mut e1 = Engine::new();
+        e1.eval_line("200 10 %").expect("200 10 %");
+        assert_eq!(e1.stack(), &[Value::Real(200.0), Value::Real(20.0)]);
+        assert_eq!(e1.top(), Some(Value::Real(20.0)));
+
+        // 2. 200 10 % + -> pila [220], cima 220
+        let mut e2 = Engine::new();
+        e2.eval_line("200 10 % +").expect("200 10 % +");
+        assert_eq!(e2.stack(), &[Value::Real(220.0)]);
+        assert_eq!(e2.top(), Some(Value::Real(220.0)));
+
+        // 3. 200 10 % % -> pila [200, 40], cima 40
+        let mut e3 = Engine::new();
+        e3.eval_line("200 10 % %").expect("200 10 % %");
+        assert_eq!(e3.stack(), &[Value::Real(200.0), Value::Real(40.0)]);
+        assert_eq!(e3.top(), Some(Value::Real(40.0)));
+
+        // 4. 2 3 + 50 % -> pila [5, 2.5], cima 2.5
+        let mut e4 = Engine::new();
+        e4.eval_line("2 3 + 50 %").expect("2 3 + 50 %");
+        assert_eq!(e4.stack(), &[Value::Real(5.0), Value::Real(2.5)]);
+        assert_eq!(e4.top(), Some(Value::Real(2.5)));
+
+        // 5. 2 3 + 50 % + -> pila [7.5], cima 7.5
+        let mut e5 = Engine::new();
+        e5.eval_line("2 3 + 50 % +").expect("2 3 + 50 % +");
+        assert_eq!(e5.stack(), &[Value::Real(7.5)]);
+        assert_eq!(e5.top(), Some(Value::Real(7.5)));
+
+        // 6. 5 % (un solo valore) -> errore «stack insufficiente per '%': richiesti 2, presenti 1»
+        let mut e6 = Engine::new();
+        let err = e6.eval_line("5 %").unwrap_err();
+        assert_eq!(
+            err,
+            RpnError::StackUnderflow {
+                op: Op::Percent,
+                needed: 2,
+                found: 1,
+            }
+        );
+        assert_eq!(
+            format!("{err}"),
+            "stack insufficiente per '%': richiesti 2, presenti 1"
+        );
+
+        // 7. modo intero int 200 10 % -> pila [200, 20], cima 20
+        let mut e7 = Engine::new();
+        e7.eval_line("int 200 10 %").expect("int 200 10 %");
+        assert_eq!(e7.stack(), &[Value::Int(200), Value::Int(20)]);
+        assert_eq!(e7.top(), Some(Value::Int(20)));
+
+        // 8. modo intero int 7 50 % -> pila [7, 3], cima 3 (7 × 50 / 100 = 3,5 -> troncato)
+        let mut e8 = Engine::new();
+        e8.eval_line("int 7 50 %").expect("int 7 50 %");
+        assert_eq!(e8.stack(), &[Value::Int(7), Value::Int(3)]);
+        assert_eq!(e8.top(), Some(Value::Int(3)));
+
+        // 9. 200 10 % lastx -> pila [200, 20, 10], cima 10 (LAST X è 10, non 200)
+        let mut e9 = Engine::new();
+        e9.eval_line("200 10 % lastx").expect("200 10 % lastx");
+        assert_eq!(
+            e9.stack(),
+            &[Value::Real(200.0), Value::Real(20.0), Value::Real(10.0)]
+        );
+        assert_eq!(e9.top(), Some(Value::Real(10.0)));
+        assert_eq!(e9.last_x(), Value::Real(10.0));
     }
 
     #[test]
@@ -5922,21 +6058,29 @@ mod tests {
         // Y = 0 non dà divisione per zero
         engine.eval_line("0 50 %").expect("0 50 %");
         assert_eq!(engine.top(), Some(Value::Real(0.0)));
+        assert_eq!(engine.stack(), &[Value::Real(0.0), Value::Real(0.0)]);
 
         // X = 0 non dà divisione per zero (formula divide per 100 fisso)
+        engine.clear();
         engine.eval_line("50 0 %").expect("50 0 %");
         assert_eq!(engine.top(), Some(Value::Real(0.0)));
+        assert_eq!(engine.stack(), &[Value::Real(50.0), Value::Real(0.0)]);
 
         // Modo intero: 0 50 % e 50 0 %
         let mut engine_int = Engine::new();
         engine_int.eval_line("int 0 50 %").expect("int 0 50 %");
         assert_eq!(engine_int.top(), Some(Value::Int(0)));
+        assert_eq!(engine_int.stack(), &[Value::Int(0), Value::Int(0)]);
 
-        engine_int.eval_line("50 0 %").expect("int 50 0 %");
+        engine_int.clear();
+        engine_int.eval_line("int 50 0 %").expect("int 50 0 %");
         assert_eq!(engine_int.top(), Some(Value::Int(0)));
+        assert_eq!(engine_int.stack(), &[Value::Int(50), Value::Int(0)]);
 
-        engine_int.eval_line("0 0 %").expect("int 0 0 %");
+        engine_int.clear();
+        engine_int.eval_line("int 0 0 %").expect("int 0 0 %");
         assert_eq!(engine_int.top(), Some(Value::Int(0)));
+        assert_eq!(engine_int.stack(), &[Value::Int(0), Value::Int(0)]);
     }
 
     #[test]
@@ -5965,9 +6109,10 @@ mod tests {
         let mut engine = Engine::new();
         engine.eval_line("200 10 %").expect("200 10 %");
         assert_eq!(engine.top(), Some(Value::Real(20.0)));
+        assert_eq!(engine.stack(), &[Value::Real(200.0), Value::Real(20.0)]);
         assert_eq!(engine.last_x(), Value::Real(10.0));
 
-        // Undo annulla l'applicazione di %
+        // Undo annulla l'applicazione di % ripristinando [200, 10]
         assert!(engine.undo());
         assert_eq!(engine.stack(), &[Value::Real(200.0), Value::Real(10.0)]);
         assert_eq!(engine.last_x(), Value::Real(0.0));

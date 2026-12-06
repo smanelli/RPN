@@ -7559,17 +7559,37 @@ mod tests {
         controller.handle_action("1");
         controller.handle_action("0");
 
-        // Applica % (percentuale di: 200 * 10 / 100 = 20)
+        // Applica % (Fase 8u2: legge Y senza consumarlo: 200 * 10 / 100 = 20, Y resta 200)
         controller.handle_action("%");
 
         assert_eq!(
             controller.ivars().engine.borrow().top(),
             Some(Value::Real(20.0))
         );
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(200.0), Value::Real(20.0)]
+        );
         assert_eq!(controller.ivars().display_x.stringValue().to_string(), "20");
+        assert_eq!(
+            controller.ivars().display_y.stringValue().to_string(),
+            "200"
+        );
         assert_eq!(
             controller.ivars().engine.borrow().last_x(),
             Value::Real(10.0)
         );
+
+        // Idioma dell'aumento: applicando + su [200, 20] si ottiene 220
+        controller.handle_action("+");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(220.0))
+        );
+        assert_eq!(
+            controller.ivars().display_x.stringValue().to_string(),
+            "220"
+        );
+        assert_eq!(controller.ivars().display_y.stringValue().to_string(), "");
     }
 }

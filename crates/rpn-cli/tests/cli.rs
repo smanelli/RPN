@@ -1039,16 +1039,20 @@ fn test_cli_phase_8t_hms_and_h() {
 
 #[test]
 fn test_cli_phase_8u_percent() {
-    // 1. Operazioni esatte con flag -e
+    // 1. Operazioni esatte con flag -e (inclusi i casi HP della Fase 8u2)
     let cases: &[(&str, &str)] = &[
         ("200 10 %", "20\n"),
+        ("200 10 % +", "220\n"),
+        ("200 10 % %", "40\n"),
         ("50 10 %", "5\n"),
         ("int 200 10 %", "20\n"),
         ("int 7 50 %", "3\n"),
         ("2 3 + 50 %", "2.5\n"),
+        ("2 3 + 50 % +", "7.5\n"),
         ("200 10 % 5 %", "1\n"),
-        ("200 100 10 % +", "210\n"),
+        ("200 100 10 % +", "110\n"),
         ("200 dup 5 % +", "210\n"),
+        ("200 10 % lastx", "10\n"),
     ];
 
     for (expr, expected) in cases {
@@ -1064,24 +1068,29 @@ fn test_cli_phase_8u_percent() {
     assert_eq!(stdout, "20\n");
     assert!(stderr.is_empty());
 
+    let (code, stdout, stderr) = run_rpn(&["200", "10", "%", "+"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "220\n");
+    assert!(stderr.is_empty());
+
     let (code, stdout, stderr) = run_rpn(&["50", "10", "%"]);
     assert_eq!(code, Some(0));
     assert_eq!(stdout, "5\n");
     assert!(stderr.is_empty());
 
-    // 3. REPL con lastx, sollevamento e undo
+    // 3. REPL con lastx, sollevamento e undo (Fase 8u2: Y sopravvive nello stack)
     let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "2 3 + 50 %\nlastx\nu\nu\n");
     assert_eq!(code, Some(0));
-    assert_eq!(stdout, "[2.5]\n[2.5, 50]\n[2.5]\n[5, 50]\n");
+    assert_eq!(stdout, "[5, 2.5]\n[5, 2.5, 50]\n[5, 2.5]\n[5, 50]\n");
     assert!(stderr.is_empty());
 
-    // Verifica che dopo % il sollevamento sia abilitato (7 impila, non sovrascrive)
+    // Verifica che dopo % il sollevamento sia abilitato (7 impila sopra [200, 20], non sovrascrive)
     let (code, stdout, stderr) = run_rpn_with_stdin(&["--stack"], "200 10 %\n7\n");
     assert_eq!(code, Some(0));
-    assert_eq!(stdout, "[20]\n[20, 7]\n");
+    assert_eq!(stdout, "[200, 20]\n[200, 20, 7]\n");
     assert!(stderr.is_empty());
 
-    // 4. Underflow (arità 2: % consuma due operandi e ne lascia uno)
+    // 4. Underflow (arità 2: richiesti 2 operandi, errore se presenti 0 o 1)
     let (code, stdout, stderr) = run_rpn(&["-e", "%"]);
     assert_eq!(code, Some(1));
     assert!(stdout.is_empty());
@@ -1098,13 +1107,12 @@ fn test_cli_phase_8u_percent() {
         "Atteso errore stack insufficiente per 50 %, trovato: {stderr}"
     );
 
-    // '200 10 % +' da stack vuoto deve dare underflow su +: % consuma 200 e 10 lasciando solo 20
-    let (code, stdout, stderr) = run_rpn(&["-e", "200 10 % +"]);
+    let (code, stdout, stderr) = run_rpn(&["-e", "5 %"]);
     assert_eq!(code, Some(1));
     assert!(stdout.is_empty());
     assert!(
         stderr.contains("richiesti 2, presenti 1"),
-        "Atteso errore stack insufficiente per + dopo %, trovato: {stderr}"
+        "Atteso errore stack insufficiente per 5 %, trovato: {stderr}"
     );
 
     // 5. Nessuna divisione per zero con %
