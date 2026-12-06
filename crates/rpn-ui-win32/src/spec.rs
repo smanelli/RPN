@@ -15,6 +15,16 @@ pub const WINDOW_HEIGHT_STANDARD_I32: i32 = WINDOW_HEIGHT_STANDARD as i32;
 pub const WINDOW_HEIGHT_SCIENTIFIC_I32: i32 = WINDOW_HEIGHT_SCIENTIFIC as i32;
 pub const WINDOW_HEIGHT_PROGRAMMER_I32: i32 = WINDOW_HEIGHT_PROGRAMMER as i32;
 
+/// Restituisce la dimensione (larghezza, altezza) dell'area cliente in pixel per ciascuna vista.
+#[must_use]
+pub const fn window_dimensions_for_view(mode: ViewMode) -> (i32, i32) {
+    match mode {
+        ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
+        ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
+        ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
+    }
+}
+
 /// Prefissi identificativi delle 4 righe del display dall'alto in basso (T:, Z:, Y:, X:).
 #[allow(dead_code)]
 pub const DISPLAY_ROW_PREFIXES: [&str; 4] = ["T:", "Z:", "Y:", "X:"];
@@ -356,6 +366,86 @@ mod tests {
         // Scientific window: height = 744
         // Capsules: y = 524, height = 28 => win_y = 744 - 524 - 28 = 192
         assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 524.0, 28.0), 192);
+    }
+
+    #[test]
+    fn test_all_buttons_inside_client_area_and_no_overlaps_all_views() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let (cw, ch) = window_dimensions_for_view(mode);
+            let buttons = buttons_for_view(mode);
+            println!(
+                "Invariante area cliente: vista {:?}, {} tasti, client {}x{}",
+                mode,
+                buttons.len(),
+                cw,
+                ch
+            );
+
+            // 1. Ogni rettangolo di ogni tasto deve stare dentro l'area cliente
+            for btn in &buttons {
+                let wx = to_win_x(btn.x);
+                let wy = to_win_y(ch as f64, btn.y, btn.height);
+                let ww = btn.width as i32;
+                let wh = btn.height as i32;
+
+                assert!(
+                    wx >= 0,
+                    "Tasto '{}' in {:?} esce a sinistra: x = {wx}",
+                    btn.title,
+                    mode
+                );
+                assert!(
+                    wy >= 0,
+                    "Tasto '{}' in {:?} esce in alto: y = {wy}",
+                    btn.title,
+                    mode
+                );
+                assert!(
+                    wx + ww <= cw,
+                    "Tasto '{}' in {:?} esce a destra: x + w = {} > {cw}",
+                    btn.title,
+                    mode,
+                    wx + ww
+                );
+                assert!(
+                    wy + wh <= ch,
+                    "Tasto '{}' in {:?} esce in basso: y + h = {} > {ch}",
+                    btn.title,
+                    mode,
+                    wy + wh
+                );
+            }
+
+            // 2. Nessuna coppia di tasti deve sovrapporsi
+            for i in 0..buttons.len() {
+                for j in (i + 1)..buttons.len() {
+                    let b1 = &buttons[i];
+                    let b2 = &buttons[j];
+
+                    let x1 = to_win_x(b1.x);
+                    let y1 = to_win_y(ch as f64, b1.y, b1.height);
+                    let w1 = b1.width as i32;
+                    let h1 = b1.height as i32;
+
+                    let x2 = to_win_x(b2.x);
+                    let y2 = to_win_y(ch as f64, b2.y, b2.height);
+                    let w2 = b2.width as i32;
+                    let h2 = b2.height as i32;
+
+                    let intersects = x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+
+                    assert!(
+                        !intersects,
+                        "Sovrapposizione in vista {:?} tra '{}' ({x1},{y1},{w1},{h1}) e '{}' ({x2},{y2},{w2},{h2})",
+                        mode, b1.title, b2.title
+                    );
+                }
+            }
+        }
     }
 
     #[test]

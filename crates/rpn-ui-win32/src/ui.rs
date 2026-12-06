@@ -38,16 +38,15 @@ pub mod win {
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, AppendMenuW, BS_OWNERDRAW, BS_PUSHBUTTON, BringWindowToTop, CS_HREDRAW,
-        CS_VREDRAW, CW_USEDEFAULT, CheckMenuRadioItem, CreateMenu, CreatePopupMenu,
-        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar,
-        GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW,
-        LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PW_RENDERFULLCONTENT,
-        PeekMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE,
-        SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos,
-        SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE,
-        WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CHILD,
-        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-        WS_VISIBLE,
+        CS_VREDRAW, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
+        DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar, GWLP_USERDATA, GetClientRect,
+        GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR,
+        MF_STRING, MSG, PM_REMOVE, PW_RENDERFULLCONTENT, PeekMessageW, PostQuitMessage,
+        RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SendMessageW,
+        SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
+        TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DRAWITEM,
+        WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, Result, w};
 
@@ -60,11 +59,22 @@ pub mod win {
         save_pref_view_mode,
     };
     use crate::spec::{
-        DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, WINDOW_HEIGHT_PROGRAMMER_I32,
-        WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
-        WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, compute_display_rows, to_win_x,
-        to_win_y,
+        DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, compute_display_rows, to_win_x,
+        to_win_y, window_dimensions_for_view,
     };
+
+    /// Stile standard della finestra dell'applicazione RPN:
+    /// include `WS_CAPTION` per consentire ad `AdjustWindowRectEx` di calcolare correttamente
+    /// la cornice (bordi, barra del titolo e menu) affinché l'area cliente coincida esattamente
+    /// con la dimensione richiesta dalla tavola di layout `rpn-layout`.
+    pub const WINDOW_STYLE_RPN: WINDOW_STYLE = WINDOW_STYLE(
+        WS_OVERLAPPED.0
+            | WS_CAPTION.0
+            | WS_SYSMENU.0
+            | WS_MINIMIZEBOX.0
+            | WS_CLIPCHILDREN.0
+            | WS_CLIPSIBLINGS.0,
+    );
 
     // ID comandi di menu
     pub const IDM_FILE_EXIT: usize = 1001;
@@ -377,8 +387,7 @@ pub mod win {
             let _ = RegisterClassExW(&wnd_class);
 
             let (win_w, win_h) = window_dimensions_for_view(prefs.view_mode);
-            let style =
-                WS_OVERLAPPED | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+            let style = WINDOW_STYLE_RPN;
             let mut rc = RECT {
                 left: 0,
                 top: 0,
@@ -392,6 +401,8 @@ pub mod win {
                 windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
             );
 
+            ensure_screen_space_for_window(rc.right - rc.left, rc.bottom - rc.top);
+
             let app_state = Box::into_raw(Box::new(AppState::new(prefs)));
 
             let hwnd = CreateWindowExW(
@@ -399,8 +410,8 @@ pub mod win {
                 class_name,
                 w!("RPN"),
                 style,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                0,
+                0,
                 rc.right - rc.left,
                 rc.bottom - rc.top,
                 None,
@@ -409,6 +420,8 @@ pub mod win {
                 Some(app_state as *const c_void),
             )?;
 
+            enforce_client_dimensions(hwnd, win_w, win_h);
+
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = UpdateWindow(hwnd);
 
@@ -416,13 +429,55 @@ pub mod win {
         }
     }
 
-    /// Restituisce la dimensione del client per una vista data.
-    #[must_use]
-    pub fn window_dimensions_for_view(mode: ViewMode) -> (i32, i32) {
-        match mode {
-            ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
-            ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
-            ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
+    /// Assicura che la risoluzione dello schermo sia sufficiente a contenere la finestra
+    /// senza che il DWM o Windows ne tronchino le dimensioni (es. in ambienti CI headless).
+    unsafe fn ensure_screen_space_for_window(required_width: i32, required_height: i32) {
+        use windows::Win32::Graphics::Gdi::{
+            CDS_TYPE, ChangeDisplaySettingsW, DEVMODEW, DM_PELSHEIGHT, DM_PELSWIDTH,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+
+        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        if screen_w < required_width || screen_h < required_height {
+            let devmode = DEVMODEW {
+                dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+                dmPelsWidth: 1920,
+                dmPelsHeight: 1080,
+                dmFields: DM_PELSWIDTH | DM_PELSHEIGHT,
+                ..Default::default()
+            };
+            unsafe {
+                let _ = ChangeDisplaySettingsW(Some(&devmode), CDS_TYPE(0));
+            }
+        }
+    }
+
+    /// Verifica e corregge le dimensioni del frame della finestra per garantire che l'area cliente
+    /// corrisponda esattamente a (target_w, target_h), compensando differenze di menu bar o bordi.
+    unsafe fn enforce_client_dimensions(hwnd: HWND, target_w: i32, target_h: i32) {
+        unsafe {
+            let mut client_rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut client_rc);
+            let cur_cw = client_rc.right - client_rc.left;
+            let cur_ch = client_rc.bottom - client_rc.top;
+            if cur_cw != target_w || cur_ch != target_h {
+                let mut win_rc = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut win_rc);
+                let cur_ww = win_rc.right - win_rc.left;
+                let cur_wh = win_rc.bottom - win_rc.top;
+                let needed_ww = cur_ww + (target_w - cur_cw);
+                let needed_wh = cur_wh + (target_h - cur_ch);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    needed_ww,
+                    needed_wh,
+                    SWP_NOMOVE | SWP_NOZORDER,
+                );
+            }
         }
     }
 
@@ -1672,7 +1727,7 @@ pub mod win {
         save_pref_view_mode(new_mode);
 
         let (win_w, win_h) = window_dimensions_for_view(new_mode);
-        let style = WS_OVERLAPPED | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+        let style = WINDOW_STYLE_RPN;
         let mut rc = RECT {
             left: 0,
             top: 0,
@@ -1680,6 +1735,7 @@ pub mod win {
             bottom: win_h,
         };
         unsafe {
+            ensure_screen_space_for_window(rc.right - rc.left, rc.bottom - rc.top);
             let _ = AdjustWindowRectEx(
                 &mut rc,
                 style,
@@ -1696,6 +1752,7 @@ pub mod win {
                 rc.bottom - rc.top,
                 SWP_NOMOVE | SWP_NOZORDER,
             );
+            enforce_client_dimensions(hwnd, win_w, win_h);
 
             sync_menu_checks(state.menu_bar, state);
             sync_view_controls(hwnd, state);
