@@ -12,11 +12,17 @@ jobs:
   release:
     name: build release (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
+      - name: Configura git (fine riga LF)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - name: Installa librerie GTK4 e libadwaita (solo Ubuntu)
         if: runner.os == 'Linux'
@@ -24,16 +30,27 @@ jobs:
       - name: Build
         # Su macOS la crate GTK non si compila (i runner non hanno GTK): la si esclude e la UI macOS
         # si costruisce come sempre. Su Linux si costruisce tutto, crate GTK compresa.
+        # Su Windows si costruiscono la CLI e la UI Win32 (la crate GTK non si compila su Windows).
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
             cargo build --release --workspace --exclude rpn-ui-gtk
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            cargo build --release -p rpn-cli -p rpn-ui-win32
           else
             cargo build --release --workspace
           fi
       - name: Prova a vuoto della CLI
         # `3 4 +` fa 7, non 14: il valore atteso è scritto qui accanto all'espressione apposta,
         # perché questo controllo non è mai stato eseguito finché la release non è stata provata (v0.1.0).
-        run: ./target/release/rpn -e "3 4 +" | grep -qx 7
+        run: |
+          expected=$(cargo pkgid -p rpn-core | sed 's/.*[@#]//')
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./target/release/rpn.exe -e "3 4 +" | tr -d '\r' | grep -qx 7
+            ./target/release/rpn.exe --version | tr -d '\r' | grep -qx "rpn $expected"
+          else
+            ./target/release/rpn -e "3 4 +" | grep -qx 7
+            ./target/release/rpn --version | grep -qx "rpn $expected"
+          fi
       - name: Esegui la UI GTK su Linux con Xvfb
         # Compilare non è girare. Qui la UI GTK viene eseguita davvero su Linux, in un display
         # virtuale, e deve produrre un PNG non vuoto: è la prova che il binario parte e disegna.
@@ -68,6 +85,21 @@ jobs:
             target/RPN.app/Contents/Info.plist)
           echo "versione bundle=$actual workspace=$expected"
           test "$actual" = "$expected"
+      - name: Esegui la UI Win32 su Windows con verifica PNG
+        # Compilare non è girare. Qui la UI Win32 viene eseguita davvero su Windows,
+        # producendo un PNG verificabile: prova che il binario parte, disegna e non crasha.
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          ./target/release/rpn-app-win32.exe --view=standard --dump-png=target/ci-dump-win32.png
+          test -s target/ci-dump-win32.png
+          ./target/release/rpn-app-win32.exe --verify-png=target/ci-dump-win32.png
+      - name: Pacchetto Windows della UI Win32
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          (cd target/release && 7z a -tzip ../RPN-windows-x86_64.zip rpn-app-win32.exe)
+          7z l target/RPN-windows-x86_64.zip
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
@@ -81,13 +113,26 @@ jobs:
           path: target/RPN-linux-x86_64.tar.gz
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: RPN-app-windows-win32
+          path: target/RPN-windows-x86_64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
         with:
           name: rpn-${{ matrix.os }}
           path: target/release/rpn
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: rpn-windows-latest
+          path: target/release/rpn.exe
+          if-no-files-found: error
 
-  # La pubblicazione è un job a sé perché la matrice costruisce su due sistemi: la release
-  # si crea quando ENTRAMBI hanno finito, con tutti e quattro i pacchetti.
+  # La pubblicazione è un job a sé perché la matrice costruisce su tre sistemi: la release
+  # si crea quando TUTTI E TRE hanno finito, con tutti e sei i pacchetti.
   #
   # Perché esiste: fino alla 0.4.0 i pacchetti restavano artifact della run, scaricabili
   # solo dalla pagina delle Actions. Per un repo pubblico è mezza opera: chi arriva sulla
@@ -115,11 +160,12 @@ jobs:
         with:
           path: pacchetti
       - name: Rinomina gli eseguibili della CLI
-        # Entrambi si chiamano `rpn`: con lo stesso nome la release non li distinguerebbe.
+        # I binari CLI si chiamano `rpn` (o `rpn.exe`): con lo stesso nome la release non li distinguerebbe.
         run: |
           set -euo pipefail
           cp pacchetti/rpn-macos-latest/rpn pacchetti/rpn-cli-macos-arm64
           cp pacchetti/rpn-ubuntu-latest/rpn pacchetti/rpn-cli-linux-x86_64
+          cp pacchetti/rpn-windows-latest/rpn.exe pacchetti/rpn-cli-windows-x86_64.exe
       - name: Pubblica la release con i pacchetti
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,8 +174,10 @@ jobs:
           files=(
             pacchetti/RPN-app-macos/RPN.app.zip
             pacchetti/RPN-app-linux-gtk/RPN-linux-x86_64.tar.gz
+            pacchetti/RPN-app-windows-win32/RPN-windows-x86_64.zip
             pacchetti/rpn-cli-macos-arm64
             pacchetti/rpn-cli-linux-x86_64
+            pacchetti/rpn-cli-windows-x86_64.exe
           )
           ls -l "${files[@]}"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
