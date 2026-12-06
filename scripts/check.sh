@@ -49,8 +49,8 @@ fi
 
 # Controllo Windows locale: verifica la crate rpn-ui-win32 con il target MSVC (senza linker).
 if rustup target list --installed 2>/dev/null | grep -qx "x86_64-pc-windows-msvc"; then
-  echo "== cargo check --target x86_64-pc-windows-msvc -p rpn-ui-win32 --all-targets"
-  cargo check --target x86_64-pc-windows-msvc -p rpn-ui-win32 --all-targets
+  echo "== cargo clippy --target x86_64-pc-windows-msvc -p rpn-ui-win32 --all-targets -- -D warnings"
+  cargo clippy --target x86_64-pc-windows-msvc -p rpn-ui-win32 --all-targets -- -D warnings
 else
   echo "== controllo Windows SALTATO: manca il target (rustup target add x86_64-pc-windows-msvc)"
 fi

@@ -654,13 +654,12 @@ pub mod win {
                     }
                     if let Some(btn_item) =
                         state.buttons.iter().find(|b| b.id == dis.CtlID as usize)
+                        && let Some(sec_label) = btn_item.secondary_label
                     {
-                        if let Some(sec_label) = btn_item.secondary_label {
-                            unsafe {
-                                draw_dual_label_button(dis, state, btn_item.title, sec_label);
-                            }
-                            return LRESULT(1);
+                        unsafe {
+                            draw_dual_label_button(dis, state, btn_item.title, sec_label);
                         }
+                        return LRESULT(1);
                     }
                 }
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -1648,12 +1647,13 @@ pub mod win {
                 let idx = btn_id - IDC_BUTTON_BASE;
                 if idx < state.buttons.len() {
                     let btn = &state.buttons[idx];
-                    let (action_to_run, should_disarm) =
-                        if state.is_second && btn.secondary_action_str.is_some() {
-                            (btn.secondary_action_str.unwrap(), true)
-                        } else {
-                            (btn.action_str, false)
-                        };
+                    let (action_to_run, should_disarm) = if state.is_second
+                        && let Some(sec_action) = btn.secondary_action_str
+                    {
+                        (sec_action, true)
+                    } else {
+                        (btn.action_str, false)
+                    };
 
                     if should_disarm {
                         state.is_second = false;

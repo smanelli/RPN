@@ -252,7 +252,7 @@ pub fn compute_display_rows(
 /// Per i tasti monovalenti restituisce `(primary_label, None)`.
 #[allow(dead_code)]
 #[must_use]
-pub fn button_display_labels<'a>(key_title: &'a str) -> (&'a str, Option<&'static str>) {
+pub fn button_display_labels(key_title: &str) -> (&str, Option<&'static str>) {
     // Giro della tavola di layout: cerca la voce corrispondente nel catalogo standard
     if let Some(entry) = rpn_layout::CATALOG_STANDARD
         .iter()
@@ -277,10 +277,9 @@ pub fn button_dual_info_for_title(key_title: &str) -> (Option<&'static str>, Opt
     if let Some(entry) = rpn_layout::CATALOG_STANDARD
         .iter()
         .find(|entry| entry.primary_label == key_title)
+        && let Some((sec_label, sec_action)) = entry.secondary()
     {
-        if let Some((sec_label, sec_action)) = entry.secondary() {
-            return (Some(sec_label), Some(sec_action.as_action_str()));
-        }
+        return (Some(sec_label), Some(sec_action.as_action_str()));
     }
     (None, None)
 }
