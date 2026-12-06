@@ -496,6 +496,7 @@ pub struct UiWidgets {
     pub menu_button: gtk4::MenuButton,
     pub format_action: gio::SimpleAction,
     pub decimals_action: gio::SimpleAction,
+    pub denominator_action: gio::SimpleAction,
     pub appearance_action: gio::SimpleAction,
     pub angle_button: gtk4::Button,
     pub toggle_button: gtk4::Button,
@@ -640,6 +641,7 @@ impl AppController {
         let new_style = DisplayStyle {
             format,
             decimals: current_style.decimals,
+            max_denominator: current_style.max_denominator,
         };
         self.set_display_style(new_style);
     }
@@ -671,6 +673,17 @@ impl AppController {
         let new_style = DisplayStyle {
             format: current_style.format,
             decimals: if decimals > 9 { 9 } else { decimals },
+            max_denominator: current_style.max_denominator,
+        };
+        self.set_display_style(new_style);
+    }
+
+    pub fn select_denominator(&self, denominator: u16) {
+        let current_style = self.display_style();
+        let new_style = DisplayStyle {
+            format: current_style.format,
+            decimals: current_style.decimals,
+            max_denominator: denominator,
         };
         self.set_display_style(new_style);
     }
@@ -685,6 +698,10 @@ impl AppController {
             .widgets
             .decimals_action
             .set_state(&(style.decimals as i32).to_variant());
+        self.0
+            .widgets
+            .denominator_action
+            .set_state(&(style.max_denominator as i32).to_variant());
     }
 
     /// Aggiorna il testo delle 4 righe del display, contatore stack, indicatore formato e controlli bit/base.
@@ -1278,6 +1295,11 @@ pub fn build_ui(
         Some(glib::VariantTy::INT32),
         &(initial_style.decimals as i32).to_variant(),
     );
+    let denominator_action = gio::SimpleAction::new_stateful(
+        "display_denominator",
+        Some(glib::VariantTy::INT32),
+        &(initial_style.max_denominator as i32).to_variant(),
+    );
     let appearance_action = gio::SimpleAction::new_stateful(
         "appearance",
         Some(glib::VariantTy::STRING),
@@ -1286,6 +1308,7 @@ pub fn build_ui(
 
     window.add_action(&format_action);
     window.add_action(&decimals_action);
+    window.add_action(&denominator_action);
     window.add_action(&appearance_action);
 
     // Modello di menu per le impostazioni di formato e aspetto
@@ -1296,7 +1319,17 @@ pub fn build_ui(
     format_section.append(Some("Fix"), Some("win.display_format::fix"));
     format_section.append(Some("Sci"), Some("win.display_format::sci"));
     format_section.append(Some("Eng"), Some("win.display_format::eng"));
+    format_section.append(Some("Frazione"), Some("win.display_format::frac"));
     menu.append_section(Some("Formato"), &format_section);
+
+    let den_section = gio::Menu::new();
+    for &den in [10, 100, 1000, 10000].iter() {
+        den_section.append(
+            Some(&den.to_string()),
+            Some(&format!("win.display_denominator::{den}")),
+        );
+    }
+    menu.append_section(Some("Denominatore Massimo"), &den_section);
 
     let decimals_section = gio::Menu::new();
     for d in 0..=9 {
@@ -1539,6 +1572,7 @@ pub fn build_ui(
         menu_button: menu_btn,
         format_action: format_action.clone(),
         decimals_action: decimals_action.clone(),
+        denominator_action: denominator_action.clone(),
         appearance_action: appearance_action.clone(),
         angle_button: angle_button.clone(),
         toggle_button: toggle_btn.clone(),
@@ -1585,6 +1619,15 @@ pub fn build_ui(
             act.set_state(&val.to_variant());
             let d = val.clamp(0, 9) as u8;
             ctrl_for_dec.select_decimals(d);
+        }
+    });
+
+    let ctrl_for_den = controller.clone();
+    denominator_action.connect_activate(move |act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<i32>()) {
+            act.set_state(&val.to_variant());
+            let d = val as u16;
+            ctrl_for_den.select_denominator(d);
         }
     });
 

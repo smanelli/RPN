@@ -23,6 +23,7 @@ pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
 pub const PREF_KEY_APPEARANCE: &str = "appearance";
 pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
 pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
+pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
 
 /// Modalità di aspetto dell'applicazione: Sistema, Chiaro, Scuro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -115,6 +116,7 @@ pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
         DisplayFormat::Fix => "fix",
         DisplayFormat::Sci => "sci",
         DisplayFormat::Eng => "eng",
+        DisplayFormat::Frac => "frac",
     }
 }
 
@@ -124,6 +126,7 @@ pub fn display_format_from_str_lossy(s: &str) -> DisplayFormat {
         "fix" => DisplayFormat::Fix,
         "sci" => DisplayFormat::Sci,
         "eng" => DisplayFormat::Eng,
+        "frac" => DisplayFormat::Frac,
         _ => DisplayFormat::Norm,
     }
 }
@@ -287,6 +290,11 @@ pub fn parse_ini(content: &str) -> Preferences {
                     prefs.display_style.decimals = d;
                 }
             }
+            PREF_KEY_DISPLAY_MAX_DENOMINATOR => {
+                if let Ok(d) = val.trim().parse::<u16>() {
+                    prefs.display_style.max_denominator = d;
+                }
+            }
             _ => {}
         }
     }
@@ -320,6 +328,10 @@ pub fn format_ini(prefs: &Preferences) -> String {
     out.push_str(&format!(
         "{PREF_KEY_DISPLAY_DECIMALS} = {}\n",
         prefs.display_style.decimals
+    ));
+    out.push_str(&format!(
+        "{PREF_KEY_DISPLAY_MAX_DENOMINATOR} = {}\n",
+        prefs.display_style.max_denominator
     ));
     out
 }

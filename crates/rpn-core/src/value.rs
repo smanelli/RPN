@@ -5,6 +5,8 @@
 use std::fmt;
 
 use crate::engine::Base;
+#[path = "value/fraction.rs"]
+mod fraction;
 
 /// Payload numerico per i numeri reali a virgola mobile.
 pub type Num = f64;
@@ -47,6 +49,7 @@ pub enum DisplayFormat {
     Fix,
     Sci,
     Eng,
+    Frac,
 }
 
 impl std::fmt::Display for DisplayFormat {
@@ -56,6 +59,7 @@ impl std::fmt::Display for DisplayFormat {
             Self::Fix => write!(f, "fix"),
             Self::Sci => write!(f, "sci"),
             Self::Eng => write!(f, "eng"),
+            Self::Frac => write!(f, "frac"),
         }
     }
 }
@@ -65,6 +69,7 @@ impl std::fmt::Display for DisplayFormat {
 pub struct DisplayStyle {
     pub format: DisplayFormat,
     pub decimals: u8,
+    pub max_denominator: u16,
 }
 
 impl Default for DisplayStyle {
@@ -72,6 +77,7 @@ impl Default for DisplayStyle {
         Self {
             format: DisplayFormat::Norm,
             decimals: 4,
+            max_denominator: 1000,
         }
     }
 }
@@ -82,6 +88,7 @@ impl DisplayStyle {
         Self {
             format,
             decimals: if decimals > 9 { 9 } else { decimals },
+            max_denominator: 1000,
         }
     }
 
@@ -93,6 +100,7 @@ impl DisplayStyle {
             DisplayFormat::Fix => Some(format!("FIX {}", self.decimals)),
             DisplayFormat::Sci => Some(format!("SCI {}", self.decimals)),
             DisplayFormat::Eng => Some(format!("ENG {}", self.decimals)),
+            DisplayFormat::Frac => Some(format!("FRAC {}", self.max_denominator)),
         }
     }
 }
@@ -104,6 +112,7 @@ impl std::fmt::Display for DisplayStyle {
             DisplayFormat::Fix => write!(f, "fix {}", self.decimals),
             DisplayFormat::Sci => write!(f, "sci {}", self.decimals),
             DisplayFormat::Eng => write!(f, "eng {}", self.decimals),
+            DisplayFormat::Frac => write!(f, "frac {}", self.max_denominator),
         }
     }
 }
@@ -199,6 +208,20 @@ fn format_eng(v: f64, decimals: u8) -> String {
     }
 }
 
+fn format_frac(v: f64, max_denominator: u16) -> String {
+    if let Some((integer, num, den)) = fraction::as_fraction(v, max_denominator) {
+        if integer != 0 && num != 0 {
+            format!("{} {}/{}", integer, num, den)
+        } else if integer == 0 && num != 0 {
+            format!("{}/{}", num, den)
+        } else {
+            format!("{}", integer)
+        }
+    } else {
+        format!("{}", v)
+    }
+}
+
 /// Formatta un valore in base alla base numerica e allo stile di visualizzazione specificato.
 ///
 /// - `Value::Real(v)`:
@@ -216,6 +239,7 @@ pub fn format_value_styled(value: &Value, base: Base, style: DisplayStyle) -> St
             DisplayFormat::Fix => format_fix(v, style.decimals),
             DisplayFormat::Sci => format_sci(v, style.decimals),
             DisplayFormat::Eng => format_eng(v, style.decimals),
+            DisplayFormat::Frac => format_frac(v, style.max_denominator),
         },
         Value::Int(i) => match base {
             Base::Dec => format!("{i}"),

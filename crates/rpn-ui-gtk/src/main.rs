@@ -702,6 +702,7 @@ mod tests {
         engine.set_display_style(DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         });
         let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
         assert_eq!(x, "0.00");
@@ -738,6 +739,7 @@ mod tests {
         engine.set_display_style(DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         });
         let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
         assert_eq!(x, "5.00");
@@ -749,6 +751,7 @@ mod tests {
         engine.set_display_style(DisplayStyle {
             format: DisplayFormat::Sci,
             decimals: 3,
+            max_denominator: 1000,
         });
         let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
         assert_eq!(x, "5.000e0");
@@ -809,6 +812,7 @@ mod tests {
         let fix2 = DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(fix2.indicator_label(), Some("FIX 2".to_string()));
 
@@ -816,6 +820,7 @@ mod tests {
         let sci5 = DisplayStyle {
             format: DisplayFormat::Sci,
             decimals: 5,
+            max_denominator: 1000,
         };
         assert_eq!(sci5.indicator_label(), Some("SCI 5".to_string()));
 
@@ -823,8 +828,17 @@ mod tests {
         let eng0 = DisplayStyle {
             format: DisplayFormat::Eng,
             decimals: 0,
+            max_denominator: 1000,
         };
         assert_eq!(eng0.indicator_label(), Some("ENG 0".to_string()));
+
+        // Frac 1000 -> FRAC 1000
+        let frac1000 = DisplayStyle {
+            format: DisplayFormat::Frac,
+            decimals: 0,
+            max_denominator: 1000,
+        };
+        assert_eq!(frac1000.indicator_label(), Some("FRAC 1000".to_string()));
     }
 
     #[test]

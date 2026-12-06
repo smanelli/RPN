@@ -270,6 +270,12 @@ impl Engine {
         }
     }
 
+    pub fn set_max_denominator(&mut self, max_denominator: u16) {
+        if [10, 100, 1000, 10000].contains(&max_denominator) {
+            self.display_style.max_denominator = max_denominator;
+        }
+    }
+
     /// Formatta un valore secondo la base e lo stile di visualizzazione correnti del motore.
     #[must_use]
     pub fn format_value(&self, value: &Value) -> String {
@@ -1201,6 +1207,7 @@ impl Engine {
                 self.set_display_style(DisplayStyle {
                     format: DisplayFormat::Fix,
                     decimals,
+                    max_denominator: self.display_style.max_denominator,
                 });
                 let top = self.top();
                 Outcome::DisplayStyleChanged {
@@ -1212,6 +1219,7 @@ impl Engine {
                 self.set_display_style(DisplayStyle {
                     format: DisplayFormat::Sci,
                     decimals,
+                    max_denominator: self.display_style.max_denominator,
                 });
                 let top = self.top();
                 Outcome::DisplayStyleChanged {
@@ -1223,6 +1231,19 @@ impl Engine {
                 self.set_display_style(DisplayStyle {
                     format: DisplayFormat::Eng,
                     decimals,
+                    max_denominator: self.display_style.max_denominator,
+                });
+                let top = self.top();
+                Outcome::DisplayStyleChanged {
+                    style: self.display_style,
+                    top,
+                }
+            }
+            Command::SetFrac(denominator) => {
+                self.set_display_style(DisplayStyle {
+                    format: DisplayFormat::Frac,
+                    decimals: self.display_style.decimals,
+                    max_denominator: denominator,
                 });
                 let top = self.top();
                 Outcome::DisplayStyleChanged {

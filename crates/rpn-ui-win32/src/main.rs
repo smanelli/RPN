@@ -287,6 +287,7 @@ mod tests {
         engine.set_display_style(DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         });
         assert_eq!(
             engine.display_style().indicator_label(),
