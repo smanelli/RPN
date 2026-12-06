@@ -14,6 +14,7 @@
 mod prefs;
 mod spec;
 mod ui;
+pub mod verify;
 
 #[cfg(not(windows))]
 fn main() {
@@ -28,8 +29,9 @@ fn main() {
         DispatchMessageW, GetMessageW, MSG, TranslateMessage,
     };
 
-    // Lettura argomenti CLI (--dump-png, --view) o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW)
+    // Lettura argomenti CLI (--dump-png, --verify-png, --view) o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW)
     let mut dump_arg = None;
+    let mut verify_arg = None;
     let mut view_arg = None;
     let args: Vec<String> = std::env::args().collect();
     let mut iter = args.into_iter().skip(1);
@@ -40,12 +42,55 @@ fn main() {
             }
         } else if let Some(path) = arg.strip_prefix("--dump-png=") {
             dump_arg = Some(path.to_string());
+        } else if arg == "--verify-png" {
+            if let Some(val) = iter.next() {
+                verify_arg = Some(val);
+            }
+        } else if let Some(path) = arg.strip_prefix("--verify-png=") {
+            verify_arg = Some(path.to_string());
         } else if arg == "--view" {
             if let Some(val) = iter.next() {
                 view_arg = Some(val);
             }
         } else if let Some(view) = arg.strip_prefix("--view=") {
             view_arg = Some(view.to_string());
+        }
+    }
+
+    // Modalità verifica screenshot: controlla in modo misurabile che l'immagine PNG
+    // contenga la tastiera (pulsanti, etichette e colori non di sfondo)
+    if let Some(verify_path) = verify_arg {
+        let path = PathBuf::from(verify_path);
+        match verify::verify_png_file(&path) {
+            Ok(report) => {
+                println!("=== VERIFICA SCREENSHOT WIN32 ===");
+                println!("File: {}", path.display());
+                println!("Dimensioni: {}x{}", report.width, report.height);
+                println!("Regione tastiera (y >= {}):", report.keyboard_y_start);
+                println!("  Pixel totali: {}", report.keyboard_pixels_total);
+                println!("  Pixel non di sfondo: {}", report.non_bg_pixels);
+                println!("  Colori distinti: {}", report.unique_colors);
+                println!(
+                    "  Colore sfondo stimato (BGR): 0x{:06X}",
+                    report.bg_color_bgr
+                );
+                if report.is_valid {
+                    println!("ESITO: OK (tastiera presente e verificata)");
+                    return;
+                }
+                eprintln!(
+                    "ESITO: FALLITO (immagine priva di controlli tastiera: {} pixel non di sfondo < {}, {} colori < {})",
+                    report.non_bg_pixels,
+                    verify::MIN_KEYBOARD_NON_BG_PIXELS,
+                    report.unique_colors,
+                    verify::MIN_KEYBOARD_UNIQUE_COLORS
+                );
+                std::process::exit(1);
+            }
+            Err(err) => {
+                eprintln!("rpn-app-win32: errore verifica PNG: {err}");
+                std::process::exit(1);
+            }
         }
     }
 
@@ -207,5 +252,41 @@ mod tests {
         assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
         // Riga capsule (y = 440, h = 28) => win_y = 660 - 440 - 28 = 192
         assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_window_dump_and_verify_has_keyboard() {
+        let prefs = crate::prefs::Preferences::default();
+        let hwnd =
+            crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
+        let temp_dir = std::env::temp_dir().join(format!(
+            "rpn_test_win_dump_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::SystemTime::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let png_path = temp_dir.join("test_screenshot.png");
+
+        unsafe {
+            crate::ui::win::dump_window_to_png(hwnd, &png_path).expect("dump window to png");
+        }
+
+        assert!(png_path.exists(), "Il file PNG deve essere stato creato");
+
+        let report = crate::verify::verify_png_file(&png_path).expect("verifica PNG");
+        assert!(
+            report.is_valid,
+            "Lo screenshot deve superare la verifica misurabile della tastiera: trovati {} pixel non di sfondo (min {}), {} colori (min {})",
+            report.non_bg_pixels,
+            crate::verify::MIN_KEYBOARD_NON_BG_PIXELS,
+            report.unique_colors,
+            crate::verify::MIN_KEYBOARD_UNIQUE_COLORS
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

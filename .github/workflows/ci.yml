@@ -54,6 +54,8 @@ jobs:
         run: cargo build --release -p rpn-ui-win32
       - name: Cattura screenshot della finestra (WIC PNG)
         run: ./target/release/rpn-app-win32.exe --dump-png=screenshot.png
+      - name: Controllo misurabile dello screenshot (tastiera non vuota)
+        run: ./target/release/rpn-app-win32.exe --verify-png=screenshot.png
       - name: Carica screenshot come artifact
         uses: actions/upload-artifact@v4
         if: always()

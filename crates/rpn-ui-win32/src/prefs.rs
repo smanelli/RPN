@@ -221,6 +221,7 @@ pub fn save_to_path(path: &Path, prefs: &Preferences) -> Result<(), String> {
 }
 
 /// Salva la modalità di visualizzazione nelle preferenze.
+#[allow(dead_code)]
 pub fn save_pref_view_mode(mode: ViewMode) {
     let mut prefs = load_preferences();
     prefs.view_mode = mode;
@@ -228,6 +229,7 @@ pub fn save_pref_view_mode(mode: ViewMode) {
 }
 
 /// Salva la modalità angolare nelle preferenze.
+#[allow(dead_code)]
 pub fn save_pref_angle_mode(mode: AngleMode) {
     let mut prefs = load_preferences();
     prefs.angle_mode = mode;
@@ -235,6 +237,7 @@ pub fn save_pref_angle_mode(mode: AngleMode) {
 }
 
 /// Salva la base del programmatore nelle preferenze.
+#[allow(dead_code)]
 pub fn save_pref_programmer_base(base: Base) {
     let mut prefs = load_preferences();
     prefs.programmer_base = base;
@@ -242,6 +245,7 @@ pub fn save_pref_programmer_base(base: Base) {
 }
 
 /// Salva lo stile di visualizzazione nelle preferenze.
+#[allow(dead_code)]
 pub fn save_pref_display_style(style: DisplayStyle) {
     let mut prefs = load_preferences();
     prefs.display_style = style;

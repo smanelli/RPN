@@ -15,20 +15,22 @@ pub mod win {
 
     use rpn_core::{AngleMode, Base, Command, DisplayFormat, Engine, Op, Value};
     use rpn_layout::*;
-    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{
+        COLORREF, E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    };
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT, COLOR_HIGHLIGHT,
-        COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWFRAME, COLOR_WINDOWTEXT,
+        BeginPaint, BitBlt, CAPTUREBLT, COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT,
+        COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWFRAME, COLOR_WINDOWTEXT,
         CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DT_CENTER,
         DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
         DrawTextW, EndPaint, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD,
-        FW_NORMAL, FillRect, GetDC, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
-        InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-        TRANSPARENT, UpdateWindow,
+        FW_NORMAL, FillRect, GetDC, GetPixel, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
+        InvalidateRect, PAINTSTRUCT, ROP_CODE, ReleaseDC, SRCCOPY, SelectObject, SetBkMode,
+        SetTextColor, TRANSPARENT, UpdateWindow,
     };
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatPng, IWICImagingFactory,
-        WICBitmapEncoderNoCache, WICBitmapUseAlpha,
+        WICBitmapEncoderNoCache, WICBitmapIgnoreAlpha,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -38,17 +40,27 @@ pub mod win {
     use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::WindowsAndMessaging::{
-        AdjustWindowRectEx, AppendMenuW, BS_OWNERDRAW, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
-        CW_USEDEFAULT, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
-        DefWindowProcW, DestroyWindow, DrawMenuBar, GWLP_USERDATA, GetClientRect,
-        GetWindowLongPtrW, HMENU, IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING,
+        AdjustWindowRectEx, AppendMenuW, BS_OWNERDRAW, BS_PUSHBUTTON, BringWindowToTop, CS_HREDRAW,
+        CS_VREDRAW, CW_USEDEFAULT, CheckMenuRadioItem, CreateMenu, CreatePopupMenu,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar,
+        GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW,
+        LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
         PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-        SendMessageW, SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-        WINDOW_STYLE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT,
-        WM_SETFONT, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX,
-        WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        SendMessageW, SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos,
+        SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE,
+        WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CHILD,
+        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+        WS_VISIBLE,
     };
     use windows::core::{PCWSTR, Result, w};
+
+    unsafe extern "system" {
+        fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL;
+    }
+
+    #[allow(dead_code)]
+    pub const PW_CLIENTONLY: u32 = 0x00000001;
+    pub const PW_RENDERFULLCONTENT: u32 = 0x00000002;
 
     use crate::prefs::{
         Preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
@@ -1610,47 +1622,94 @@ pub mod win {
     }
 
     /// Cattura la finestra corrente e la codifica in formato PNG usando WIC.
+    ///
+    /// Utilizza `PrintWindow` con il flag `PW_RENDERFULLCONTENT` (0x02) per delegare
+    /// a DWM il rendering completo della finestra con i controlli figli (la tastiera)
+    /// e gli elementi di sistema (barra del titolo e barra dei menu nativa).
+    ///
+    /// Se `PrintWindow` dovesse restituire errore o generare una regione uniforme priva di controlli,
+    /// esegue il fallback a caldo sulla cattura diretta del rettangolo finestra dallo schermo
+    /// tramite `BitBlt` con `CAPTUREBLT | SRCCOPY`.
     pub unsafe fn dump_window_to_png(hwnd: HWND, output_path: &Path) -> Result<()> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
+            // Porta la finestra in primo piano e forza il ridisegno
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = UpdateWindow(hwnd);
+
+            // Drena la coda messaggi Win32 per consentire l'elaborazione dei messaggi
+            // di creazione, layout e disegno di tutti i pulsanti figli (WM_CREATE, WM_PAINT, WM_DRAWITEM)
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+
             let mut rc = RECT::default();
-            GetClientRect(hwnd, &mut rc)?;
+            GetWindowRect(hwnd, &mut rc)?;
             let width = rc.right - rc.left;
             let height = rc.bottom - rc.top;
 
-            let hdc_window = GetDC(Some(hwnd));
-            let hdc_mem = CreateCompatibleDC(Some(hdc_window));
-            let hbmp = CreateCompatibleBitmap(hdc_window, width, height);
+            if width <= 0 || height <= 0 {
+                return Err(windows::core::Error::from_hresult(E_FAIL));
+            }
+
+            let hdc_screen = GetDC(None);
+            let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
+            let hbmp = CreateCompatibleBitmap(hdc_screen, width, height);
             let old_bmp = SelectObject(hdc_mem, hbmp.into());
 
-            // Ridisegna la finestra sul DC in memoria
-            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const AppState;
-            if !state_ptr.is_null() {
-                let state = &*state_ptr;
-                let bg_brush = GetSysColorBrush(COLOR_BTNFACE);
-                let _ = FillRect(hdc_mem, &rc, bg_brush);
-                paint_display(hwnd, hdc_mem, state);
-            } else {
+            // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
+            let print_ok = PrintWindow(hwnd, hdc_mem, PW_RENDERFULLCONTENT).as_bool();
+
+            // Verifica se PrintWindow ha prodotto contenuto reale o uno sfondo uniforme
+            let is_uniform = {
+                let sample_bg = GetPixel(hdc_mem, width / 2, height - 10);
+                let mut different = 0;
+                for step in 1..=10 {
+                    let y = (height * 35) / 100 + (height * 55 / 100) * step / 10;
+                    let x = (width * step) / 11;
+                    if GetPixel(hdc_mem, x, y) != sample_bg {
+                        different += 1;
+                    }
+                }
+                different == 0
+            };
+
+            // 2. Se PrintWindow fallisce o non ha renderizzato i controlli, fallback su screen BitBlt
+            if !print_ok || is_uniform {
+                let _ = SetForegroundWindow(hwnd);
+                let _ = BringWindowToTop(hwnd);
+                let _ = UpdateWindow(hwnd);
+                std::thread::sleep(std::time::Duration::from_millis(50));
                 let _ = BitBlt(
                     hdc_mem,
                     0,
                     0,
                     width,
                     height,
-                    Some(hdc_window),
-                    0,
-                    0,
-                    SRCCOPY,
+                    Some(hdc_screen),
+                    rc.left,
+                    rc.top,
+                    ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
                 );
             }
 
             let factory: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            // WICBitmapIgnoreAlpha assicura che il canale alpha a zero di GDI non renda trasparente l'immagine PNG
             let wic_bitmap = factory.CreateBitmapFromHBITMAP(
                 hbmp,
                 windows::Win32::Graphics::Gdi::HPALETTE::default(),
-                WICBitmapUseAlpha,
+                WICBitmapIgnoreAlpha,
             )?;
 
             use std::ffi::OsStr;
@@ -1680,7 +1739,7 @@ pub mod win {
             let _ = SelectObject(hdc_mem, old_bmp);
             let _ = DeleteObject(hbmp.into());
             let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(Some(hwnd), hdc_window);
+            let _ = ReleaseDC(None, hdc_screen);
 
             CoUninitialize();
             Ok(())

@@ -16,6 +16,7 @@ pub const WINDOW_HEIGHT_SCIENTIFIC_I32: i32 = WINDOW_HEIGHT_SCIENTIFIC as i32;
 pub const WINDOW_HEIGHT_PROGRAMMER_I32: i32 = WINDOW_HEIGHT_PROGRAMMER as i32;
 
 /// Prefissi identificativi delle 4 righe del display dall'alto in basso (T:, Z:, Y:, X:).
+#[allow(dead_code)]
 pub const DISPLAY_ROW_PREFIXES: [&str; 4] = ["T:", "Z:", "Y:", "X:"];
 
 /// Converte la coordinata Y dal sistema con origine in basso a sinistra (convenzione macOS/rpn-layout)
@@ -27,6 +28,7 @@ pub const fn to_win_y(window_height: f64, y: f64, height: f64) -> i32 {
 }
 
 /// Converte la coordinata X in i32 per Win32.
+#[allow(dead_code)]
 #[inline]
 #[must_use]
 pub const fn to_win_x(x: f64) -> i32 {
