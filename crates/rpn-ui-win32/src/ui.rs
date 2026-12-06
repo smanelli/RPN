@@ -44,9 +44,9 @@ pub mod win {
         CS_VREDRAW, CW_USEDEFAULT, CheckMenuRadioItem, CreateMenu, CreatePopupMenu,
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar,
         GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW,
-        LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
-        PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
-        SendMessageW, SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos,
+        LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PW_RENDERFULLCONTENT,
+        PeekMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOMOVE,
+        SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetMenu, SetWindowLongPtrW, SetWindowPos,
         SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_STYLE, WM_COMMAND, WM_CREATE,
         WM_DESTROY, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETFONT, WNDCLASSEXW, WS_CHILD,
         WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
@@ -54,13 +54,9 @@ pub mod win {
     };
     use windows::core::{PCWSTR, Result, w};
 
-    unsafe extern "system" {
-        fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL;
-    }
-
-    #[allow(dead_code)]
-    pub const PW_CLIENTONLY: u32 = 0x00000001;
-    pub const PW_RENDERFULLCONTENT: u32 = 0x00000002;
+    // Dichiarazione FFI con collegamento a user32.dll tramite la macro `windows::core::link!`
+    // fornita dalla versione in uso di `windows` (v0.101.0, che genera #[link(name = "user32.dll", kind = "raw-dylib")]).
+    windows::core::link!("user32.dll" "system" fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL);
 
     use crate::prefs::{
         Preferences, save_pref_angle_mode, save_pref_display_style, save_pref_programmer_base,
