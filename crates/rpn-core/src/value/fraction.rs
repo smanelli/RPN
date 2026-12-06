@@ -53,7 +53,7 @@ pub fn as_fraction(v: f64, max_denominator: u16) -> Option<(i64, u64, u64)> {
     }
 
     let (p, q) = if (q0 + q1) <= max_q {
-        let k = ((max_q - q0) / q1) as i64;
+        let k = (max_q - q0) / q1;
         let p2 = p0 + k * p1;
         let q2 = q0 + k * q1;
 
@@ -89,8 +89,8 @@ mod tests {
         assert_eq!(as_fraction(-1.25, 1000), Some((-1, 1, 4)));
 
         // Approssimazioni di pi
-        assert_eq!(as_fraction(3.14159265358979, 1000), Some((3, 355, 113)));
-        assert_eq!(as_fraction(3.14159265358979, 10), Some((3, 22, 7)));
+        assert_eq!(as_fraction(std::f64::consts::PI, 1000), Some((3, 16, 113)));
+        assert_eq!(as_fraction(std::f64::consts::PI, 10), Some((3, 1, 7)));
 
         // Interi
         assert_eq!(as_fraction(2.0, 1000), Some((2, 0, 1)));

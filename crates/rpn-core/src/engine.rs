@@ -5462,7 +5462,8 @@ mod tests {
             engine.display_style(),
             DisplayStyle {
                 format: DisplayFormat::Norm,
-                decimals: 4
+                decimals: 4,
+                max_denominator: 1000,
             }
         );
 
@@ -5478,7 +5479,8 @@ mod tests {
             engine.display_style(),
             DisplayStyle {
                 format: DisplayFormat::Fix,
-                decimals: 2
+                decimals: 2,
+                max_denominator: 1000,
             }
         );
         assert_eq!(engine.format_value(&engine.top().unwrap()), "0.33");
@@ -5489,7 +5491,8 @@ mod tests {
             engine.display_style(),
             DisplayStyle {
                 format: DisplayFormat::Sci,
-                decimals: 3
+                decimals: 3,
+                max_denominator: 1000,
             }
         );
         assert_eq!(engine.format_value(&engine.top().unwrap()), "3.333e-1");
@@ -5500,18 +5503,32 @@ mod tests {
             engine.display_style(),
             DisplayStyle {
                 format: DisplayFormat::Eng,
-                decimals: 4
+                decimals: 4,
+                max_denominator: 1000,
             }
         );
         assert_eq!(engine.format_value(&engine.top().unwrap()), "333.3333e-3");
 
-        // norm (preserva i decimali impostati)
+        // frac 1000
+        engine.eval_line("frac 1000").expect("frac 1000");
+        assert_eq!(
+            engine.display_style(),
+            DisplayStyle {
+                format: DisplayFormat::Frac,
+                decimals: 4,
+                max_denominator: 1000,
+            }
+        );
+        assert_eq!(engine.format_value(&engine.top().unwrap()), "1/3");
+
+        // norm (preserva i decimali impostati e max_denominator)
         engine.eval_line("norm").expect("norm");
         assert_eq!(
             engine.display_style(),
             DisplayStyle {
                 format: DisplayFormat::Norm,
-                decimals: 4
+                decimals: 4,
+                max_denominator: 1000,
             }
         );
         assert_eq!(

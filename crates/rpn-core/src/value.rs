@@ -213,7 +213,11 @@ fn format_frac(v: f64, max_denominator: u16) -> String {
         if integer != 0 && num != 0 {
             format!("{} {}/{}", integer, num, den)
         } else if integer == 0 && num != 0 {
-            format!("{}/{}", num, den)
+            if v.is_sign_negative() {
+                format!("-{}/{}", num, den)
+            } else {
+                format!("{}/{}", num, den)
+            }
         } else {
             format!("{}", integer)
         }
@@ -355,6 +359,7 @@ mod tests {
         let norm = DisplayStyle {
             format: DisplayFormat::Norm,
             decimals: 4,
+            max_denominator: 1000,
         };
         assert_eq!(
             format_value_styled(&v_third, Base::Dec, norm),
@@ -371,6 +376,7 @@ mod tests {
         let fix2 = DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(format_value_styled(&v_third, Base::Dec, fix2), "0.33");
         assert_eq!(format_value_styled(&v_12345, Base::Dec, fix2), "12345.68");
@@ -384,6 +390,7 @@ mod tests {
         let sci2 = DisplayStyle {
             format: DisplayFormat::Sci,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(format_value_styled(&v_third, Base::Dec, sci2), "3.33e-1");
         assert_eq!(format_value_styled(&v_12345, Base::Dec, sci2), "1.23e4");
@@ -394,11 +401,52 @@ mod tests {
         let eng2 = DisplayStyle {
             format: DisplayFormat::Eng,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(format_value_styled(&v_third, Base::Dec, eng2), "333.33e-3");
         assert_eq!(format_value_styled(&v_12345, Base::Dec, eng2), "12.35e3");
         assert_eq!(format_value_styled(&v_small, Base::Dec, eng2), "123.00e-6");
         assert_eq!(format_value_styled(&v_1e20, Base::Dec, eng2), "100.00e18");
+
+        // 5. Frac (approssimazione a frazione)
+        let frac1000 = DisplayStyle {
+            format: DisplayFormat::Frac,
+            decimals: 0,
+            max_denominator: 1000,
+        };
+        assert_eq!(
+            format_value_styled(&Value::Real(0.5), Base::Dec, frac1000),
+            "1/2"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(1.5), Base::Dec, frac1000),
+            "1 1/2"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(1.0 / 7.0), Base::Dec, frac1000),
+            "1/7"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(2.5), Base::Dec, frac1000),
+            "2 1/2"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(-1.25), Base::Dec, frac1000),
+            "-1 1/4"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(std::f64::consts::PI), Base::Dec, frac1000),
+            "3 16/113"
+        );
+        let frac10 = DisplayStyle {
+            format: DisplayFormat::Frac,
+            decimals: 0,
+            max_denominator: 10,
+        };
+        assert_eq!(
+            format_value_styled(&Value::Real(0.123456789), Base::Dec, frac10),
+            "1/8"
+        );
     }
 
     #[test]
@@ -416,6 +464,7 @@ mod tests {
             let style = DisplayStyle {
                 format: fmt,
                 decimals: 2,
+                max_denominator: 1000,
             };
             assert_eq!(format_value_styled(&v_nan, Base::Dec, style), "NaN");
             assert_eq!(format_value_styled(&v_inf, Base::Dec, style), "inf");
@@ -433,6 +482,7 @@ mod tests {
             let style = DisplayStyle {
                 format: fmt,
                 decimals: 2,
+                max_denominator: 1000,
             };
             assert_eq!(format_value_styled(&v_int, Base::Dec, style), "255");
             assert_eq!(format_value_styled(&v_int, Base::Hex, style), "FF");
@@ -451,14 +501,17 @@ mod tests {
         let fix0 = DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 0,
+            max_denominator: 1000,
         };
         let sci0 = DisplayStyle {
             format: DisplayFormat::Sci,
             decimals: 0,
+            max_denominator: 1000,
         };
         let eng0 = DisplayStyle {
             format: DisplayFormat::Eng,
             decimals: 0,
+            max_denominator: 1000,
         };
 
         assert_eq!(format_value_styled(&v_zero, Base::Dec, fix0), "0");
@@ -475,6 +528,7 @@ mod tests {
         let sci2 = DisplayStyle {
             format: DisplayFormat::Sci,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(format_value_styled(&v_round_sci, Base::Dec, sci2), "1.00e1");
 
@@ -482,6 +536,7 @@ mod tests {
         let eng2 = DisplayStyle {
             format: DisplayFormat::Eng,
             decimals: 2,
+            max_denominator: 1000,
         };
         assert_eq!(format_value_styled(&v_round_eng, Base::Dec, eng2), "1.00e3");
 
@@ -497,7 +552,8 @@ mod tests {
         assert_eq!(
             DisplayStyle {
                 format: DisplayFormat::Norm,
-                decimals: 4
+                decimals: 4,
+                max_denominator: 1000,
             }
             .indicator_label(),
             None
@@ -505,7 +561,8 @@ mod tests {
         assert_eq!(
             DisplayStyle {
                 format: DisplayFormat::Fix,
-                decimals: 2
+                decimals: 2,
+                max_denominator: 1000,
             }
             .indicator_label(),
             Some("FIX 2".to_string())
@@ -513,7 +570,8 @@ mod tests {
         assert_eq!(
             DisplayStyle {
                 format: DisplayFormat::Sci,
-                decimals: 3
+                decimals: 3,
+                max_denominator: 1000,
             }
             .indicator_label(),
             Some("SCI 3".to_string())
@@ -521,10 +579,20 @@ mod tests {
         assert_eq!(
             DisplayStyle {
                 format: DisplayFormat::Eng,
-                decimals: 6
+                decimals: 6,
+                max_denominator: 1000,
             }
             .indicator_label(),
             Some("ENG 6".to_string())
+        );
+        assert_eq!(
+            DisplayStyle {
+                format: DisplayFormat::Frac,
+                decimals: 0,
+                max_denominator: 1000,
+            }
+            .indicator_label(),
+            Some("FRAC 1000".to_string())
         );
     }
 }

@@ -3,6 +3,8 @@
 //! Questo modulo adotta le definizioni canoniche di `rpn-layout` ed è eseguibile
 //! ed esaminabile in modalità headless in qualsiasi ambiente, inclusa la CI senza display.
 
+#![allow(dead_code)]
+
 pub use rpn_layout::*;
 
 use rpn_core::{Command, Engine, Op, Value};
@@ -517,6 +519,7 @@ mod tests {
         engine.set_display_style(DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         });
         let (x, y, z, t) = compute_display_rows(&engine, "", PendingState::None);
         assert_eq!(x, "50.00");

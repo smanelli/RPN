@@ -48,6 +48,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
             }
         );
     }
@@ -69,6 +70,7 @@ mod tests {
             display_style: DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 5,
+                max_denominator: 1000,
             },
         };
 
@@ -80,6 +82,7 @@ mod tests {
         prefs.display_style = DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         };
         save_to_path(&file_path, &prefs).expect("secondo salvataggio riuscito");
         let reloaded2 = load_from_path(&file_path);
@@ -88,6 +91,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             }
         );
 
@@ -95,6 +99,7 @@ mod tests {
         prefs.display_style = DisplayStyle {
             format: DisplayFormat::Eng,
             decimals: 0,
+            max_denominator: 1000,
         };
         save_to_path(&file_path, &prefs).expect("terzo salvataggio riuscito");
         let reloaded3 = load_from_path(&file_path);
@@ -103,6 +108,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Eng,
                 decimals: 0,
+                max_denominator: 1000,
             }
         );
 
@@ -121,6 +127,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             }
         );
 
@@ -135,6 +142,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 7,
+                max_denominator: 1000,
             }
         );
     }
@@ -179,6 +187,7 @@ mod tests {
             display_style: DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             },
         };
 

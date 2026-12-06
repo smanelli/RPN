@@ -304,6 +304,7 @@ mod macos {
     pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
     pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
     pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
+    pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
 
     #[must_use]
     pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
@@ -312,6 +313,7 @@ mod macos {
             DisplayFormat::Fix => "fix",
             DisplayFormat::Sci => "sci",
             DisplayFormat::Eng => "eng",
+            DisplayFormat::Frac => "frac",
         }
     }
 
@@ -321,6 +323,7 @@ mod macos {
             "fix" => DisplayFormat::Fix,
             "sci" => DisplayFormat::Sci,
             "eng" => DisplayFormat::Eng,
+            "frac" => DisplayFormat::Frac,
             _ => DisplayFormat::Norm,
         }
     }
@@ -328,11 +331,24 @@ mod macos {
     #[cfg_attr(not(test), allow(dead_code))]
     #[must_use]
     pub fn display_style_from_str_lossy(s: &str) -> DisplayStyle {
-        let tokens: Vec<&str> = s.split_whitespace().collect();
+        let mut tokens: Vec<&str> = s.split_whitespace().collect();
         if tokens.is_empty() {
             return DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
+            };
+        }
+        if tokens[0].eq_ignore_ascii_case("format")
+            || tokens[0].eq_ignore_ascii_case("display_format")
+        {
+            tokens.remove(0);
+        }
+        if tokens.is_empty() {
+            return DisplayStyle {
+                format: DisplayFormat::Norm,
+                decimals: 4,
+                max_denominator: 1000,
             };
         }
         let (fmt, has_fmt) = match tokens[0].trim().to_ascii_lowercase().as_str() {
@@ -340,29 +356,73 @@ mod macos {
             "fix" => (DisplayFormat::Fix, true),
             "sci" => (DisplayFormat::Sci, true),
             "eng" => (DisplayFormat::Eng, true),
+            "frac" => (DisplayFormat::Frac, true),
             _ => (DisplayFormat::Norm, false),
         };
         if !has_fmt {
             return DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
             };
         }
-        if tokens.len() > 1 {
+        if fmt == DisplayFormat::Frac {
+            if tokens.len() > 1 {
+                let den_idx = if tokens.len() >= 3
+                    && [10, 100, 1000, 10000].contains(&tokens[2].parse::<u16>().unwrap_or(0))
+                {
+                    2
+                } else {
+                    1
+                };
+                match tokens[den_idx].parse::<u16>() {
+                    Ok(d) if [10, 100, 1000, 10000].contains(&d) => DisplayStyle {
+                        format: DisplayFormat::Frac,
+                        decimals: 4,
+                        max_denominator: d,
+                    },
+                    _ => DisplayStyle {
+                        format: DisplayFormat::Norm,
+                        decimals: 4,
+                        max_denominator: 1000,
+                    },
+                }
+            } else {
+                DisplayStyle {
+                    format: DisplayFormat::Frac,
+                    decimals: 4,
+                    max_denominator: 1000,
+                }
+            }
+        } else if tokens.len() > 1 {
             match tokens[1].parse::<u8>() {
-                Ok(d) if d <= 9 => DisplayStyle {
-                    format: fmt,
-                    decimals: d,
-                },
+                Ok(d) if d <= 9 => {
+                    let max_den = if tokens.len() > 2 {
+                        tokens[2]
+                            .parse::<u16>()
+                            .ok()
+                            .filter(|d| [10, 100, 1000, 10000].contains(d))
+                            .unwrap_or(1000)
+                    } else {
+                        1000
+                    };
+                    DisplayStyle {
+                        format: fmt,
+                        decimals: d,
+                        max_denominator: max_den,
+                    }
+                }
                 _ => DisplayStyle {
                     format: DisplayFormat::Norm,
                     decimals: 4,
+                    max_denominator: 1000,
                 },
             }
         } else {
             DisplayStyle {
                 format: fmt,
                 decimals: 4,
+                max_denominator: 1000,
             }
         }
     }
@@ -463,25 +523,29 @@ mod macos {
             .map_or(Base::Hex, |s| base_from_str_lossy(&s.to_string()))
     }
 
-    /// Salva lo stile di visualizzazione (formato e decimali) in `NSUserDefaults`.
+    /// Salva lo stile di visualizzazione (formato, decimali e denominatore massimo) in `NSUserDefaults`.
     pub fn save_pref_display_style(style: DisplayStyle) {
         let defaults = prefs_store();
         let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
         let val_fmt = NSString::from_str(display_format_as_str(style.format));
         let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
         let val_dec = NSString::from_str(&style.decimals.to_string());
+        let key_den = NSString::from_str(PREF_KEY_DISPLAY_MAX_DENOMINATOR);
+        let val_den = NSString::from_str(&style.max_denominator.to_string());
         unsafe {
             defaults.setObject_forKey(Some(&val_fmt), &key_fmt);
             defaults.setObject_forKey(Some(&val_dec), &key_dec);
+            defaults.setObject_forKey(Some(&val_den), &key_den);
         }
     }
 
-    /// Rilegge lo stile di visualizzazione da `NSUserDefaults` con fallback a `Norm 4`.
+    /// Rilegge lo stile di visualizzazione da `NSUserDefaults` con fallback a `Norm 4 1000`.
     #[must_use]
     pub fn load_pref_display_style() -> DisplayStyle {
         let defaults = prefs_store();
         let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
         let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
+        let key_den = NSString::from_str(PREF_KEY_DISPLAY_MAX_DENOMINATOR);
 
         let format = defaults
             .stringForKey(&key_fmt)
@@ -498,7 +562,20 @@ mod macos {
                 .unwrap_or(4)
         });
 
-        DisplayStyle { format, decimals }
+        let max_denominator = defaults.stringForKey(&key_den).map_or(1000, |s| {
+            s.to_string()
+                .trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|&d| [10, 100, 1000, 10000].contains(&d))
+                .unwrap_or(1000)
+        });
+
+        DisplayStyle {
+            format,
+            decimals,
+            max_denominator,
+        }
     }
 
     /// Modalità di aspetto dell'applicazione (Sistema -> Chiaro -> Scuro).
@@ -743,7 +820,9 @@ mod macos {
         pub fix: Retained<NSMenuItem>,
         pub sci: Retained<NSMenuItem>,
         pub eng: Retained<NSMenuItem>,
+        pub frac: Retained<NSMenuItem>,
         pub decimals: [Retained<NSMenuItem>; 10],
+        pub denominators: Vec<Retained<NSMenuItem>>,
     }
 
     /// Variabili d'istanza (ivars) della classe Objective-C `RpnController`.
@@ -922,6 +1001,23 @@ mod macos {
             #[unsafe(method(selectFormatEng:))]
             fn select_format_eng_action(&self, _sender: Option<&AnyObject>) {
                 self.select_format_eng();
+            }
+
+            /// Action per impostare il formato numerico Frac.
+            #[unsafe(method(selectFormatFrac:))]
+            fn select_format_frac_action(&self, _sender: Option<&AnyObject>) {
+                self.select_format_frac();
+            }
+
+            /// Action per impostare il denominatore massimo tramite tag del menu item.
+            #[unsafe(method(selectDenominator:))]
+            fn select_denominator_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    if tag > 0 {
+                        self.select_denominator(tag as u16);
+                    }
+                }
             }
 
             /// Action per impostare i decimali tramite tag del menu item (0..=9).
@@ -1289,6 +1385,11 @@ mod macos {
                 } else {
                     NSControlStateValueOff
                 });
+                items.frac.setState(if style.format == DisplayFormat::Frac {
+                    NSControlStateValueOn
+                } else {
+                    NSControlStateValueOff
+                });
 
                 for (d, item) in items.decimals.iter().enumerate() {
                     let is_sel = style.decimals == d as u8;
@@ -1298,14 +1399,36 @@ mod macos {
                         NSControlStateValueOff
                     });
                 }
+
+                for item in &items.denominators {
+                    let tag = item.tag();
+                    let is_sel = style.max_denominator as isize == tag;
+                    item.setState(if is_sel {
+                        NSControlStateValueOn
+                    } else {
+                        NSControlStateValueOff
+                    });
+                }
             }
         }
 
-        /// Imposta il formato numerico (Norm, Fix, Sci, Eng) e aggiorna UI e preferenze.
+        /// Imposta il formato numerico (Norm, Fix, Sci, Eng, Frac) e aggiorna UI e preferenze.
         pub fn select_format(&self, format: DisplayFormat) {
             let style = {
                 let mut engine = self.ivars().engine.borrow_mut();
                 engine.set_display_format(format);
+                engine.display_style()
+            };
+            save_pref_display_style(style);
+            self.update_format_menu_items();
+            self.update_display();
+        }
+
+        /// Imposta il denominatore massimo (10, 100, 1000, 10000) e aggiorna UI e preferenze.
+        pub fn select_denominator(&self, denominator: u16) {
+            let style = {
+                let mut engine = self.ivars().engine.borrow_mut();
+                engine.set_max_denominator(denominator);
                 engine.display_style()
             };
             save_pref_display_style(style);
@@ -1339,6 +1462,10 @@ mod macos {
 
         pub fn select_format_eng(&self) {
             self.select_format(DisplayFormat::Eng);
+        }
+
+        pub fn select_format_frac(&self) {
+            self.select_format(DisplayFormat::Frac);
         }
 
         pub fn convert_to_hms(&self) {
@@ -2393,6 +2520,36 @@ mod macos {
         unsafe { eng_item.setTarget(Some(controller)) };
         format_menu.addItem(&eng_item);
 
+        let frac_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                ns_string!("Frazione"),
+                Some(sel!(selectFormatFrac:)),
+                ns_string!(""),
+            )
+        };
+        unsafe { frac_item.setTarget(Some(controller)) };
+        format_menu.addItem(&frac_item);
+
+        format_menu.addItem(&NSMenuItem::separatorItem(mtm));
+
+        let mut den_items = Vec::with_capacity(4);
+        for &den in &[10, 100, 1000, 10000] {
+            let title = NSString::from_str(&den.to_string());
+            let item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &title,
+                    Some(sel!(selectDenominator:)),
+                    ns_string!(""),
+                )
+            };
+            item.setTag(den as isize);
+            unsafe { item.setTarget(Some(controller)) };
+            format_menu.addItem(&item);
+            den_items.push(item);
+        }
+
         format_menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let mut dec_items = Vec::with_capacity(10);
@@ -2417,6 +2574,7 @@ mod macos {
             fix: fix_item,
             sci: sci_item,
             eng: eng_item,
+            frac: frac_item,
             decimals: [
                 dec_items[0].clone(),
                 dec_items[1].clone(),
@@ -2429,6 +2587,7 @@ mod macos {
                 dec_items[8].clone(),
                 dec_items[9].clone(),
             ],
+            denominators: den_items,
         };
         controller.attach_format_menu(items);
 
@@ -5906,12 +6065,21 @@ mod tests {
         assert_eq!(item_eng.state(), NSControlStateValueOn);
         assert_eq!(item_sci.state(), NSControlStateValueOff);
 
+        // Seleziona Frac
+        let item_frac = format_menu
+            .itemWithTitle(ns_string!("Frazione"))
+            .expect("voce Frazione presente");
+        controller.select_format_frac();
+        assert_eq!(controller.display_style().format, DisplayFormat::Frac);
+        assert_eq!(item_frac.state(), NSControlStateValueOn);
+        assert_eq!(item_eng.state(), NSControlStateValueOff);
+
         // Ritorna a Norm (i decimali 2 rimangono salvati)
         controller.select_format_norm();
         assert_eq!(controller.display_style().format, DisplayFormat::Norm);
         assert_eq!(controller.display_style().decimals, 2);
         assert_eq!(item_norm.state(), NSControlStateValueOn);
-        assert_eq!(item_eng.state(), NSControlStateValueOff);
+        assert_eq!(item_frac.state(), NSControlStateValueOff);
         assert_eq!(item_dec2.state(), NSControlStateValueOn);
     }
 
@@ -5989,7 +6157,28 @@ mod tests {
             "ENG 6"
         );
 
-        // 5. Ritorno a Norm -> indicatore si nasconde e non mostra nulla
+        // 5. Frac 1000 -> indicatore compare con FRAC 1000
+        controller.select_format_frac();
+        assert!(!controller.format_indicator_label().isHidden());
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            "FRAC 1000"
+        );
+
+        // Frac 100 -> indicatore compare con FRAC 100
+        controller.select_denominator(100);
+        assert_eq!(
+            controller
+                .format_indicator_label()
+                .stringValue()
+                .to_string(),
+            "FRAC 100"
+        );
+
+        // 6. Ritorno a Norm -> indicatore si nasconde e non mostra nulla
         controller.select_format_norm();
         assert!(controller.format_indicator_label().isHidden());
         assert_eq!(
@@ -6004,13 +6193,14 @@ mod tests {
     #[test]
     fn test_display_style_persistence_and_unknown_fallback() {
         with_prefs(|| {
-            // Default da suite vuota -> Norm 4
+            // Default da suite vuota -> Norm 4 1000
             let initial = load_pref_display_style();
             assert_eq!(
                 initial,
                 DisplayStyle {
                     format: DisplayFormat::Norm,
-                    decimals: 4
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
 
@@ -6018,6 +6208,7 @@ mod tests {
             let fix2 = DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             };
             save_pref_display_style(fix2);
             assert_eq!(load_pref_display_style(), fix2);
@@ -6026,6 +6217,7 @@ mod tests {
             let sci5 = DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 5,
+                max_denominator: 1000,
             };
             save_pref_display_style(sci5);
             assert_eq!(load_pref_display_style(), sci5);
@@ -6034,25 +6226,39 @@ mod tests {
             let eng0 = DisplayStyle {
                 format: DisplayFormat::Eng,
                 decimals: 0,
+                max_denominator: 1000,
             };
             save_pref_display_style(eng0);
             assert_eq!(load_pref_display_style(), eng0);
 
-            // Valori sconosciuti in preferenze -> ripiego su Norm 4
+            // Salvataggio e lettura Frac 100
+            let frac100 = DisplayStyle {
+                format: DisplayFormat::Frac,
+                decimals: 4,
+                max_denominator: 100,
+            };
+            save_pref_display_style(frac100);
+            assert_eq!(load_pref_display_style(), frac100);
+
+            // Valori sconosciuti in preferenze -> ripiego su Norm 4 1000
             let defaults = prefs_store();
             let key_fmt = NSString::from_str(PREF_KEY_DISPLAY_FORMAT);
             let val_unknown = NSString::from_str("corrotto_boh");
             let key_dec = NSString::from_str(PREF_KEY_DISPLAY_DECIMALS);
             let val_bad_dec = NSString::from_str("999");
+            let key_den = NSString::from_str(PREF_KEY_DISPLAY_MAX_DENOMINATOR);
+            let val_bad_den = NSString::from_str("42");
             unsafe {
                 defaults.setObject_forKey(Some(&val_unknown), &key_fmt);
                 defaults.setObject_forKey(Some(&val_bad_dec), &key_dec);
+                defaults.setObject_forKey(Some(&val_bad_den), &key_den);
             }
             assert_eq!(
                 load_pref_display_style(),
                 DisplayStyle {
                     format: DisplayFormat::Norm,
-                    decimals: 4
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
 
@@ -6061,45 +6267,137 @@ mod tests {
                 display_style_from_str_lossy("unknown"),
                 DisplayStyle {
                     format: DisplayFormat::Norm,
-                    decimals: 4
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
             assert_eq!(
                 display_style_from_str_lossy(""),
                 DisplayStyle {
                     format: DisplayFormat::Norm,
-                    decimals: 4
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
             assert_eq!(
                 display_style_from_str_lossy("fix 2"),
                 DisplayStyle {
                     format: DisplayFormat::Fix,
-                    decimals: 2
+                    decimals: 2,
+                    max_denominator: 1000,
                 }
             );
             assert_eq!(
                 display_style_from_str_lossy("sci 9"),
                 DisplayStyle {
                     format: DisplayFormat::Sci,
-                    decimals: 9
+                    decimals: 9,
+                    max_denominator: 1000,
                 }
             );
             assert_eq!(
                 display_style_from_str_lossy("eng 3"),
                 DisplayStyle {
                     format: DisplayFormat::Eng,
-                    decimals: 3
+                    decimals: 3,
+                    max_denominator: 1000,
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("frac 100"),
+                DisplayStyle {
+                    format: DisplayFormat::Frac,
+                    decimals: 4,
+                    max_denominator: 100,
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("frac 42"),
+                DisplayStyle {
+                    format: DisplayFormat::Norm,
+                    decimals: 4,
+                    max_denominator: 1000,
+                }
+            );
+            assert_eq!(
+                display_style_from_str_lossy("frac"),
+                DisplayStyle {
+                    format: DisplayFormat::Frac,
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
             assert_eq!(
                 display_style_from_str_lossy("fix 10"),
                 DisplayStyle {
                     format: DisplayFormat::Norm,
-                    decimals: 4
+                    decimals: 4,
+                    max_denominator: 1000,
                 }
             );
         });
+    }
+
+    #[test]
+    fn test_format_menu_fraction_and_denominators() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        let (_format_menu_item, format_menu) = create_format_menu(&controller, mtm);
+
+        // 1. La voce Frazione esiste e ha come action selectFormatFrac:
+        let item_frac = format_menu
+            .itemWithTitle(ns_string!("Frazione"))
+            .expect("voce Frazione presente nel menu");
+        assert_eq!(item_frac.action(), Some(sel!(selectFormatFrac:)));
+
+        // 2. I quattro denominatori sono presenti e il tag di ciascuno è esattamente il suo valore
+        let den_values = [10, 100, 1000, 10000];
+        for &expected_den in &den_values {
+            let title = NSString::from_str(&expected_den.to_string());
+            let den_item = format_menu
+                .itemWithTitle(&title)
+                .unwrap_or_else(|| panic!("voce denominatore {expected_den} presente nel menu"));
+            assert_eq!(den_item.action(), Some(sel!(selectDenominator:)));
+            let actual_tag = den_item.tag();
+            assert_eq!(
+                actual_tag, expected_den as isize,
+                "il tag della voce {expected_den} deve essere letto dal menu item ed essere pari a {expected_den}"
+            );
+        }
+
+        // 3. Test esecuzione action sul controller: selezione Frac e cambio denominatore
+        controller.select_format_frac();
+        assert_eq!(controller.display_style().format, DisplayFormat::Frac);
+        assert_eq!(item_frac.state(), NSControlStateValueOn);
+
+        controller.select_denominator(100);
+        assert_eq!(controller.display_style().max_denominator, 100);
+
+        let item_100 = format_menu
+            .itemWithTitle(ns_string!("100"))
+            .expect("voce 100 presente");
+        assert_eq!(item_100.state(), NSControlStateValueOn);
+
+        let item_1000 = format_menu
+            .itemWithTitle(ns_string!("1000"))
+            .expect("voce 1000 presente");
+        assert_eq!(item_1000.state(), NSControlStateValueOff);
     }
 
     #[test]

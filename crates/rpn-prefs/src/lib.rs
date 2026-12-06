@@ -274,12 +274,20 @@ pub fn parse_ini(content: &str) -> Preferences {
             PREF_KEY_DISPLAY_FORMAT => {
                 let tokens: Vec<&str> = val.split_whitespace().collect();
                 if !tokens.is_empty() {
-                    prefs.display_style.format = display_format_from_str_lossy(tokens[0]);
-                    if tokens.len() >= 2
-                        && let Ok(d) = tokens[1].parse::<u8>()
-                        && d <= 9
-                    {
-                        prefs.display_style.decimals = d;
+                    let fmt = display_format_from_str_lossy(tokens[0]);
+                    prefs.display_style.format = fmt;
+                    if tokens.len() >= 2 {
+                        if fmt == DisplayFormat::Frac {
+                            if let Ok(den) = tokens[1].parse::<u16>()
+                                && [10, 100, 1000, 10000].contains(&den)
+                            {
+                                prefs.display_style.max_denominator = den;
+                            }
+                        } else if let Ok(d) = tokens[1].parse::<u8>()
+                            && d <= 9
+                        {
+                            prefs.display_style.decimals = d;
+                        }
                     }
                 }
             }
@@ -292,7 +300,13 @@ pub fn parse_ini(content: &str) -> Preferences {
             }
             PREF_KEY_DISPLAY_MAX_DENOMINATOR => {
                 if let Ok(d) = val.trim().parse::<u16>() {
-                    prefs.display_style.max_denominator = d;
+                    if [10, 100, 1000, 10000].contains(&d) {
+                        prefs.display_style.max_denominator = d;
+                    } else {
+                        prefs.display_style.max_denominator = 1000;
+                    }
+                } else {
+                    prefs.display_style.max_denominator = 1000;
                 }
             }
             _ => {}
@@ -474,6 +488,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Norm,
                 decimals: 4,
+                max_denominator: 1000,
             }
         );
     }
@@ -491,6 +506,7 @@ mod tests {
             display_style: DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 5,
+                max_denominator: 1000,
             },
         };
 
@@ -503,6 +519,7 @@ mod tests {
         prefs.display_style = DisplayStyle {
             format: DisplayFormat::Fix,
             decimals: 2,
+            max_denominator: 1000,
         };
         save_to_path(&file_path, &prefs).expect("secondo salvataggio riuscito");
         let reloaded2 = load_from_path(&file_path);
@@ -513,6 +530,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             }
         );
 
@@ -567,6 +585,7 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Fix,
                 decimals: 2,
+                max_denominator: 1000,
             }
         );
 
@@ -581,8 +600,50 @@ mod tests {
             DisplayStyle {
                 format: DisplayFormat::Sci,
                 decimals: 7,
+                max_denominator: 1000,
             }
         );
+    }
+
+    #[test]
+    fn test_max_denominator_roundtrip_and_unknown_fallback() {
+        let isolated_dir = unique_test_dir("rpn_pref_max_denominator");
+        let isolated_file = isolated_dir.join("prefs.ini");
+
+        with_injected_config_dir(&isolated_dir, || {
+            // 1. Scrittura e lettura di un valore valido (es. 100)
+            let mut prefs = load_preferences();
+            assert_eq!(prefs.display_style.max_denominator, 1000);
+            prefs.display_style.format = DisplayFormat::Frac;
+            prefs.display_style.max_denominator = 100;
+            save_preferences(&prefs).expect("salvataggio denominatore");
+            assert!(isolated_file.exists());
+
+            let reloaded = load_preferences();
+            assert_eq!(reloaded.display_style.format, DisplayFormat::Frac);
+            assert_eq!(reloaded.display_style.max_denominator, 100);
+
+            // 2. Valore ignoto / non valido nella stringa INI ripiega su 1000 senza toccare la config reale
+            let ini_corrupt = "
+                [preferences]
+                display_format = frac
+                display_max_denominator = 42
+            ";
+            let parsed_corrupt = parse_ini(ini_corrupt);
+            assert_eq!(parsed_corrupt.display_style.format, DisplayFormat::Frac);
+            assert_eq!(parsed_corrupt.display_style.max_denominator, 1000);
+
+            let ini_unknown_str = "
+                [preferences]
+                display_format = frac 99999
+                display_max_denominator = unknown
+            ";
+            let parsed_unknown = parse_ini(ini_unknown_str);
+            assert_eq!(parsed_unknown.display_style.format, DisplayFormat::Frac);
+            assert_eq!(parsed_unknown.display_style.max_denominator, 1000);
+        });
+
+        let _ = std::fs::remove_dir_all(&isolated_dir);
     }
 
     #[test]
@@ -621,6 +682,7 @@ mod tests {
                 display_style: DisplayStyle {
                     format: DisplayFormat::Eng,
                     decimals: 3,
+                    max_denominator: 1000,
                 },
             };
 

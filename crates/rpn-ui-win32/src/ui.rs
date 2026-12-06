@@ -97,12 +97,18 @@ pub mod win {
     pub const IDM_FORMAT_FIX: usize = 1031;
     pub const IDM_FORMAT_SCI: usize = 1032;
     pub const IDM_FORMAT_ENG: usize = 1033;
+    pub const IDM_FORMAT_FRAC: usize = 1034;
 
     pub const IDM_DECIMALS_BASE: usize = 1040; // 1040..1049 per decimali 0..9
 
     pub const IDM_APPEARANCE_SYSTEM: usize = 1050;
     pub const IDM_APPEARANCE_LIGHT: usize = 1051;
     pub const IDM_APPEARANCE_DARK: usize = 1052;
+
+    pub const IDM_DENOMINATOR_10: usize = 1060;
+    pub const IDM_DENOMINATOR_100: usize = 1061;
+    pub const IDM_DENOMINATOR_1000: usize = 1062;
+    pub const IDM_DENOMINATOR_10000: usize = 1063;
 
     #[repr(i32)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -697,7 +703,36 @@ pub mod win {
                 IDM_FORMAT_ENG,
                 w!("Ingegneristico (Eng)"),
             );
+            let _ = AppendMenuW(
+                menu_format,
+                MF_STRING,
+                IDM_FORMAT_FRAC,
+                w!("Frazione (Frac)"),
+            );
             let _ = AppendMenuW(menu_format, MF_SEPARATOR, 0, PCWSTR::null());
+
+            // Sottomenu denominatore massimo
+            let menu_denominators = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(menu_denominators, MF_STRING, IDM_DENOMINATOR_10, w!("10"));
+            let _ = AppendMenuW(menu_denominators, MF_STRING, IDM_DENOMINATOR_100, w!("100"));
+            let _ = AppendMenuW(
+                menu_denominators,
+                MF_STRING,
+                IDM_DENOMINATOR_1000,
+                w!("1000"),
+            );
+            let _ = AppendMenuW(
+                menu_denominators,
+                MF_STRING,
+                IDM_DENOMINATOR_10000,
+                w!("10000"),
+            );
+            let _ = AppendMenuW(
+                menu_format,
+                MF_POPUP,
+                menu_denominators.0 as usize,
+                w!("Denominatore massimo"),
+            );
 
             // Sottomenu decimali 0..9
             let menu_decimals = CreatePopupMenu().unwrap_or_default();
@@ -791,12 +826,28 @@ pub mod win {
                 DisplayFormat::Fix => IDM_FORMAT_FIX,
                 DisplayFormat::Sci => IDM_FORMAT_SCI,
                 DisplayFormat::Eng => IDM_FORMAT_ENG,
+                DisplayFormat::Frac => IDM_FORMAT_FRAC,
             };
             let _ = CheckMenuRadioItem(
                 menu_bar,
                 IDM_FORMAT_NORM as u32,
-                IDM_FORMAT_ENG as u32,
+                IDM_FORMAT_FRAC as u32,
                 active_format_id as u32,
+                0,
+            );
+
+            // Spunta Denominatore massimo
+            let active_denominator_id = match style.max_denominator {
+                10 => IDM_DENOMINATOR_10,
+                100 => IDM_DENOMINATOR_100,
+                10000 => IDM_DENOMINATOR_10000,
+                _ => IDM_DENOMINATOR_1000,
+            };
+            let _ = CheckMenuRadioItem(
+                menu_bar,
+                IDM_DENOMINATOR_10 as u32,
+                IDM_DENOMINATOR_10000 as u32,
+                active_denominator_id as u32,
                 0,
             );
 
@@ -2011,6 +2062,28 @@ pub mod win {
                 style.format = DisplayFormat::Eng;
                 state.engine.set_display_style(style);
                 save_pref_display_style(style);
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            IDM_FORMAT_FRAC => {
+                state.engine.set_display_format(DisplayFormat::Frac);
+                save_pref_display_style(state.engine.display_style());
+                unsafe {
+                    sync_menu_checks(state.menu_bar, state);
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+            den_id if (IDM_DENOMINATOR_10..=IDM_DENOMINATOR_10000).contains(&den_id) => {
+                let den = match den_id {
+                    IDM_DENOMINATOR_10 => 10,
+                    IDM_DENOMINATOR_100 => 100,
+                    IDM_DENOMINATOR_10000 => 10000,
+                    _ => 1000,
+                };
+                state.engine.set_max_denominator(den);
+                save_pref_display_style(state.engine.display_style());
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
                     let _ = InvalidateRect(Some(hwnd), None, true);
