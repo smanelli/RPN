@@ -1,0 +1,300 @@
+//! Tavola condivisa della tastiera, geometrie e catalogo dei tasti per RPN.
+//!
+//! Questo crate fornisce l'unica fonte di verità semantica e geometrica per
+//! le interfacce utente (macOS, GTK e future UI come Windows). Non contiene
+//! alcuna dipendenza da toolkit grafici (niente AppKit, niente GTK/GDK).
+
+pub mod action;
+pub mod capsule;
+pub mod catalog;
+pub mod cycle;
+pub mod genre;
+pub mod geometry;
+pub mod inverse;
+pub mod spec;
+
+pub use action::{Action, action_to_op, key_to_action, option_key_to_action};
+pub use capsule::{CAPSULES, CapsuleDef};
+pub use catalog::{
+    CATALOG_PROGRAMMER, CATALOG_SCIENTIFIC, CATALOG_STANDARD, KeyCatalogEntry, catalog_for_view,
+};
+pub use cycle::{
+    ViewMode, angle_mode_as_str, angle_mode_from_str_lossy, angle_mode_label, base_as_str,
+    base_from_str_lossy, next_angle_mode,
+};
+pub use genre::KeyGenre;
+pub use geometry::*;
+pub use inverse::{INVERSE_PAIRS, InversePair};
+pub use spec::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rpn_core::{AngleMode, Op};
+
+    #[test]
+    fn test_twelve_inverse_pairs_actions() {
+        assert_eq!(
+            INVERSE_PAIRS.len(),
+            12,
+            "devono esserci esattamente 12 coppie inverse"
+        );
+
+        let expected_ops = [
+            (Op::Square, Op::Sqrt),
+            (Op::Cube, Op::Cbrt),
+            (Op::Pow, Op::NthRoot),
+            (Op::Exp10, Op::Log10),
+            (Op::Exp, Op::Ln),
+            (Op::Sin, Op::Asin),
+            (Op::Cos, Op::Acos),
+            (Op::Tan, Op::Atan),
+            (Op::Sinh, Op::Asinh),
+            (Op::Cosh, Op::Acosh),
+            (Op::Tanh, Op::Atanh),
+            (Op::Inv, Op::Factorial),
+        ];
+
+        for (idx, &(expected_direct, expected_inverse)) in expected_ops.iter().enumerate() {
+            let pair = &INVERSE_PAIRS[idx];
+            assert_eq!(pair.slot, idx, "slot mismatch per indice {idx}");
+            assert_eq!(
+                pair.direct_op(),
+                Some(expected_direct),
+                "operazione diretta inattesa per slot {idx} ({})",
+                pair.direct_label
+            );
+            assert_eq!(
+                pair.inverse_op(),
+                Some(expected_inverse),
+                "operazione inversa inattesa per slot {idx} ({})",
+                pair.inverse_label
+            );
+            assert_eq!(
+                pair.ops(),
+                Some((expected_direct, expected_inverse)),
+                "coppia ops mismatch per slot {idx}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_catalog_complete_and_genres() {
+        // Vista Standard: 32 tasti
+        let std_cat = catalog_for_view(ViewMode::Standard);
+        assert_eq!(std_cat.len(), 32, "la vista standard deve avere 32 tasti");
+
+        let std_numbers = std_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Number)
+            .count();
+        let std_operators = std_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Operator)
+            .count();
+        let std_commands = std_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Command)
+            .count();
+        let std_capsules = std_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Capsule)
+            .count();
+        let std_toggles = std_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Toggle)
+            .count();
+
+        assert_eq!(std_numbers, 12, "standard: 10 cifre + virgola + EE");
+        assert_eq!(
+            std_operators, 10,
+            "standard: +/−, +, −, ×, ÷, %, MOD, nPr, nCr, Δ%"
+        );
+        assert_eq!(std_commands, 3, "standard: enter, ⌫, C");
+        assert_eq!(std_capsules, 5, "standard: 5 capsule");
+        assert_eq!(std_toggles, 2, "standard: commutatore vista e tasto 2º");
+        assert_eq!(
+            std_numbers + std_operators + std_commands + std_capsules + std_toggles,
+            32
+        );
+
+        // Vista Scientifica: 40 tasti
+        let sci_cat = catalog_for_view(ViewMode::Scientific);
+        assert_eq!(
+            sci_cat.len(),
+            40,
+            "la vista scientifica deve avere 40 tasti"
+        );
+
+        let sci_numbers = sci_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Number)
+            .count();
+        let sci_operators = sci_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Operator)
+            .count();
+        let sci_commands = sci_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Command)
+            .count();
+        let sci_capsules = sci_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Capsule)
+            .count();
+        let sci_toggles = sci_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Toggle)
+            .count();
+
+        assert_eq!(sci_numbers, 11, "scientifica: 10 cifre + virgola");
+        assert_eq!(
+            sci_operators, 18,
+            "scientifica: 6 base (+/−, +, −, ×, ÷, %) + 12 scientifici"
+        );
+        assert_eq!(sci_commands, 3, "scientifica: enter, ⌫, C");
+        assert_eq!(sci_capsules, 5, "scientifica: 5 capsule");
+        assert_eq!(
+            sci_toggles, 3,
+            "scientifica: commutatore vista, tasto 2º, commutatore Deg/Rad/Grad"
+        );
+        assert_eq!(
+            sci_numbers + sci_operators + sci_commands + sci_capsules + sci_toggles,
+            40
+        );
+
+        // Vista Programmatore: 109 tasti
+        let prog_cat = catalog_for_view(ViewMode::Programmer);
+        assert_eq!(
+            prog_cat.len(),
+            109,
+            "la vista programmatore deve avere 109 tasti"
+        );
+
+        let prog_numbers = prog_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Number)
+            .count();
+        let prog_operators = prog_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Operator)
+            .count();
+        let prog_commands = prog_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Command)
+            .count();
+        let prog_capsules = prog_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Capsule)
+            .count();
+        let prog_toggles = prog_cat
+            .iter()
+            .filter(|k| k.genre == KeyGenre::Toggle)
+            .count();
+
+        assert_eq!(
+            prog_numbers, 17,
+            "programmatore: 10 cifre + virgola + 6 hex A-F"
+        );
+        assert_eq!(prog_operators, 15, "programmatore: 6 base + 9 bit op");
+        assert_eq!(
+            prog_commands, 71,
+            "programmatore: enter, ⌫, C + 4 basi + 64 bit word"
+        );
+        assert_eq!(prog_capsules, 5, "programmatore: 5 capsule");
+        assert_eq!(prog_toggles, 1, "programmatore: commutatore vista");
+        assert_eq!(
+            prog_numbers + prog_operators + prog_commands + prog_capsules + prog_toggles,
+            109
+        );
+    }
+
+    #[test]
+    fn test_angle_and_view_cycles() {
+        // Ciclo delle viste: Standard → Scientific → Programmer → Standard
+        assert_eq!(ViewMode::Standard.cycle(), ViewMode::Scientific);
+        assert_eq!(ViewMode::Scientific.cycle(), ViewMode::Programmer);
+        assert_eq!(ViewMode::Programmer.cycle(), ViewMode::Standard);
+
+        // Etichette viste
+        assert_eq!(ViewMode::Standard.label(), "Std");
+        assert_eq!(ViewMode::Scientific.label(), "Sci");
+        assert_eq!(ViewMode::Programmer.label(), "Prog");
+
+        // Stringhe viste
+        assert_eq!(ViewMode::Standard.as_str(), "standard");
+        assert_eq!(ViewMode::Scientific.as_str(), "scientific");
+        assert_eq!(ViewMode::Programmer.as_str(), "programmer");
+
+        // Parsing tollerante viste
+        assert_eq!(ViewMode::from_str_lossy("standard"), ViewMode::Standard);
+        assert_eq!(ViewMode::from_str_lossy("sci"), ViewMode::Scientific);
+        assert_eq!(ViewMode::from_str_lossy("PROG"), ViewMode::Programmer);
+        assert_eq!(ViewMode::from_str_lossy("unknown"), ViewMode::Standard);
+
+        // Ciclo degli angoli: Deg → Rad → Grad → Deg
+        assert_eq!(next_angle_mode(AngleMode::Deg), AngleMode::Rad);
+        assert_eq!(next_angle_mode(AngleMode::Rad), AngleMode::Grad);
+        assert_eq!(next_angle_mode(AngleMode::Grad), AngleMode::Deg);
+
+        // Etichette angoli
+        assert_eq!(angle_mode_label(AngleMode::Deg), "Deg");
+        assert_eq!(angle_mode_label(AngleMode::Rad), "Rad");
+        assert_eq!(angle_mode_label(AngleMode::Grad), "Grad");
+
+        // Stringhe angoli
+        assert_eq!(angle_mode_as_str(AngleMode::Deg), "deg");
+        assert_eq!(angle_mode_as_str(AngleMode::Rad), "rad");
+        assert_eq!(angle_mode_as_str(AngleMode::Grad), "grad");
+
+        // Parsing tollerante angoli
+        assert_eq!(angle_mode_from_str_lossy("deg"), AngleMode::Deg);
+        assert_eq!(angle_mode_from_str_lossy("radianti"), AngleMode::Rad);
+        assert_eq!(angle_mode_from_str_lossy("GRAD"), AngleMode::Grad);
+        assert_eq!(angle_mode_from_str_lossy("altro"), AngleMode::Deg);
+    }
+
+    #[test]
+    fn test_target_geometry_exact_values() {
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
+        assert_eq!(
+            KEYPAD_COLS_SCIENTIFIC,
+            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
+        );
+
+        assert_eq!(WINDOW_WIDTH_STANDARD, 444.0);
+        assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
+        assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
+
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
+        assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
+
+        assert_eq!(TOGGLE_WIDTH, 45.0);
+        assert_eq!(TOGGLE_HEIGHT, 24.0);
+        assert_eq!(TOGGLE_SIZE, (45.0, 24.0));
+        assert_eq!(TOGGLE_BUTTON_X, 72.0);
+
+        // 5 Capsule
+        assert_eq!(CAPSULES.len(), 5);
+        assert_eq!(CAPSULES[0].label, "x⇄y");
+        assert_eq!(CAPSULES[1].label, "LSTx");
+        assert_eq!(CAPSULES[2].label, "drop");
+        assert_eq!(CAPSULES[3].label, "STO");
+        assert_eq!(CAPSULES[4].label, "RCL");
+
+        assert_eq!(CAPSULE_WIDTH, 40.0);
+        assert_eq!(CAPSULE_HEIGHT, 28.0);
+        assert_eq!(CAPSULE_SPACING, 8.0);
+        assert_eq!(CAPSULE_Y_STANDARD, 440.0);
+        assert_eq!(CAPSULE_Y_SCIENTIFIC, 524.0);
+        assert_eq!(CAPSULE_START_X_STANDARD, 16.0);
+        assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
+
+        // 2º sopra il ÷ a x = 268, y = 484
+        assert_eq!(BASE_SECOND_BUTTON_X, 268.0);
+        assert_eq!(BASE_SECOND_BUTTON_Y, 484.0);
+        assert_eq!(BASE_SECOND_BUTTON_WIDTH, 76.0);
+        assert_eq!(BASE_SECOND_BUTTON_HEIGHT, 24.0);
+    }
+}

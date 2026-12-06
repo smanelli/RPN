@@ -659,4 +659,87 @@ mod tests {
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 360);
     }
+
+    #[test]
+    fn test_drawn_labels_match_layout_table() {
+        // Verifica che le etichette disegnate dalla UI GTK corrispondano a quelle definite
+        // nella tavola condivisa rpn-layout. Questo test impedisce che GTK e rpn-layout divergano.
+
+        // 1. I 20 tasti del tastierino base GTK devono tutti corrispondere al catalogo condiviso
+        let keypad = keypad_button_specs();
+        let std_cat = rpn_layout::catalog_for_view(rpn_layout::ViewMode::Standard);
+        assert_eq!(keypad.len(), 20);
+
+        for btn in &keypad {
+            let found = std_cat.iter().any(|cat| cat.primary_label == btn.title);
+            assert!(
+                found,
+                "Tasto tastierino GTK '{}' non trovato nel catalogo condiviso",
+                btn.title
+            );
+        }
+
+        // 2. I 6 tasti esadecimali A-F devono corrispondere esattamente alla tavola
+        let hex_btns = hex_button_specs();
+        let layout_hex = rpn_layout::hex_button_specs();
+        assert_eq!(hex_btns.len(), 6);
+        for (i, btn) in hex_btns.iter().enumerate() {
+            assert_eq!(
+                btn.title, layout_hex[i].title,
+                "Tasto hex GTK [{i}] '{}' != layout '{}'",
+                btn.title, layout_hex[i].title
+            );
+        }
+
+        // 3. I 9 tasti bit op devono corrispondere esattamente alla tavola
+        let bit_btns = bit_op_button_specs();
+        let layout_bit = rpn_layout::bit_op_button_specs();
+        assert_eq!(bit_btns.len(), 9);
+        for (i, btn) in bit_btns.iter().enumerate() {
+            assert_eq!(
+                btn.title, layout_bit[i].title,
+                "Tasto bit GTK [{i}] '{}' != layout '{}'",
+                btn.title, layout_bit[i].title
+            );
+        }
+
+        // 4. I 4 tasti base devono corrispondere esattamente alla tavola
+        let base_btns = base_button_specs();
+        let layout_base = rpn_layout::base_button_specs();
+        assert_eq!(base_btns.len(), 4);
+        for (i, btn) in base_btns.iter().enumerate() {
+            assert_eq!(
+                btn.title, layout_base[i].title,
+                "Tasto base GTK [{i}] '{}' != layout '{}'",
+                btn.title, layout_base[i].title
+            );
+        }
+
+        // 5. Tasto 2º
+        let sec = second_button_spec(true);
+        assert_eq!(sec.title, rpn_layout::second_button_spec(true).title);
+
+        // 6. Tasto angolo Deg / Rad
+        let angle_deg = angle_button_spec(true);
+        assert_eq!(
+            angle_deg.title,
+            rpn_layout::angle_mode_label(rpn_core::AngleMode::Deg)
+        );
+        let angle_rad = angle_button_spec(false);
+        assert_eq!(
+            angle_rad.title,
+            rpn_layout::angle_mode_label(rpn_core::AngleMode::Rad)
+        );
+
+        // 7. Capsule comuni (drop, STO, RCL)
+        let capsules = capsule_button_specs();
+        for shared_name in &["drop", "STO", "RCL"] {
+            let in_gtk = capsules.iter().any(|c| c.title == *shared_name);
+            let in_layout = rpn_layout::CAPSULES.iter().any(|c| c.label == *shared_name);
+            assert!(
+                in_gtk && in_layout,
+                "Capsula '{shared_name}' deve essere presente in entrambe"
+            );
+        }
+    }
 }

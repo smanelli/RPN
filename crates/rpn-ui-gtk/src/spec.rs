@@ -130,153 +130,32 @@ impl PendingState {
 /// Specifiche dei 20 tasti del tastierino standard (4 colonne x 5 righe).
 #[must_use]
 pub fn keypad_button_specs() -> [ButtonSpec; 20] {
-    [
-        // Riga 0 (in alto: ⌫, C, %, ÷)
-        ButtonSpec {
-            title: "⌫",
-            tooltip: "cancella l'ultima cifra — ⌫",
-            shortcut: "Backspace / Delete",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "C",
-            tooltip: "azzera tutto — Esc",
-            shortcut: "Esc",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "%",
-            tooltip: "percento: divide per 100 — %",
-            shortcut: "%",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "÷",
-            tooltip: "diviso — /",
-            shortcut: "/",
-            is_orange: true,
-            font_size: 24.0,
-        },
-        // Riga 1 (7, 8, 9, ×)
-        ButtonSpec {
-            title: "7",
-            tooltip: "cifra 7 — 7",
-            shortcut: "7",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "8",
-            tooltip: "cifra 8 — 8",
-            shortcut: "8",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "9",
-            tooltip: "cifra 9 — 9",
-            shortcut: "9",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "×",
-            tooltip: "per — *",
-            shortcut: "*",
-            is_orange: true,
-            font_size: 24.0,
-        },
-        // Riga 2 (4, 5, 6, −)
-        ButtonSpec {
-            title: "4",
-            tooltip: "cifra 4 — 4",
-            shortcut: "4",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "5",
-            tooltip: "cifra 5 — 5",
-            shortcut: "5",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "6",
-            tooltip: "cifra 6 — 6",
-            shortcut: "6",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "−",
-            tooltip: "meno — -",
-            shortcut: "-",
-            is_orange: true,
-            font_size: 24.0,
-        },
-        // Riga 3 (1, 2, 3, +)
-        ButtonSpec {
-            title: "1",
-            tooltip: "cifra 1 — 1",
-            shortcut: "1",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "2",
-            tooltip: "cifra 2 — 2",
-            shortcut: "2",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "3",
-            tooltip: "cifra 3 — 3",
-            shortcut: "3",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "+",
-            tooltip: "più — +",
-            shortcut: "+",
-            is_orange: true,
-            font_size: 24.0,
-        },
-        // Riga 4 (in basso: +/−, 0, ,, enter)
-        ButtonSpec {
-            title: "+/−",
-            tooltip: "cambia segno — n",
-            shortcut: "n",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "0",
-            tooltip: "cifra 0 — 0",
-            shortcut: "0",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: ",",
-            tooltip: "separatore decimale — , oppure .",
-            shortcut: ", oppure .",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "enter",
-            tooltip: "impila il numero — ↩",
-            shortcut: "Return / Enter",
-            is_orange: true,
-            font_size: 18.0,
-        },
-    ]
+    let layout_keys = rpn_layout::keypad_button_specs(true);
+    let order = [
+        16, 17, 18, 19, // ⌫, C, %, ÷
+        12, 13, 14, 15, // 7, 8, 9, ×
+        8, 9, 10, 11, // 4, 5, 6, −
+        4, 5, 6, 7, // 1, 2, 3, +
+        0, 1, 2, 3, // +/−, 0, ,, enter
+    ];
+    let mut specs = [ButtonSpec {
+        title: "",
+        tooltip: "",
+        shortcut: "",
+        is_orange: false,
+        font_size: 24.0,
+    }; 20];
+    for (i, &idx) in order.iter().enumerate() {
+        let k = &layout_keys[idx];
+        specs[i] = ButtonSpec {
+            title: k.title,
+            tooltip: k.tooltip,
+            shortcut: k.shortcut,
+            is_orange: k.is_orange,
+            font_size: k.font_size,
+        };
+    }
+    specs
 }
 
 /// Specifiche delle 7 capsule di gestione stack e registri (40x28).
@@ -625,186 +504,106 @@ pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
 
 /// Specifica del tasto per commutare la seconda funzione (2º, 76x28).
 #[must_use]
-pub fn second_button_spec(scientific: bool) -> ButtonSpec {
-    let _ = scientific;
+pub fn second_button_spec(_scientific: bool) -> ButtonSpec {
+    let spec = rpn_layout::second_button_spec(true);
     ButtonSpec {
-        title: "2º",
-        tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
-        shortcut: "⌥2",
-        is_orange: false,
-        font_size: 13.0,
+        title: spec.title,
+        tooltip: spec.tooltip,
+        shortcut: spec.shortcut,
+        is_orange: spec.is_orange,
+        font_size: spec.font_size,
     }
 }
 
 /// Specifica del tasto commutatore gradi/radianti (nel display a sinistra, 44x24).
 #[must_use]
 pub fn angle_button_spec(deg: bool) -> ButtonSpec {
-    let (title, tooltip) = if deg {
-        ("Deg", "unità degli angoli: gradi — ⌥A")
+    let mode = if deg {
+        rpn_core::AngleMode::Deg
     } else {
-        ("Rad", "unità degli angoli: radianti — ⌥A")
+        rpn_core::AngleMode::Rad
     };
+    let spec = rpn_layout::angle_button_spec(mode);
     ButtonSpec {
-        title,
-        tooltip,
-        shortcut: "⌥A",
-        is_orange: false,
-        font_size: 11.0,
+        title: spec.title,
+        tooltip: if deg {
+            "unità degli angoli: gradi — ⌥A"
+        } else {
+            "unità degli angoli: radianti — ⌥A"
+        },
+        shortcut: spec.shortcut,
+        is_orange: spec.is_orange,
+        font_size: spec.font_size,
     }
 }
 
 /// Specifiche dei 6 tasti esadecimali A-F in colonna 1 (76x76).
 #[must_use]
 pub fn hex_button_specs() -> [ButtonSpec; 6] {
-    [
-        ButtonSpec {
-            title: "A",
-            tooltip: "cifra esadecimale A — A",
-            shortcut: "A",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "B",
-            tooltip: "cifra esadecimale B — B",
-            shortcut: "B",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "C",
-            tooltip: "cifra esadecimale C — C",
-            shortcut: "C",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "D",
-            tooltip: "cifra esadecimale D — D",
-            shortcut: "D",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "E",
-            tooltip: "cifra esadecimale E — E",
-            shortcut: "E",
-            is_orange: false,
-            font_size: 24.0,
-        },
-        ButtonSpec {
-            title: "F",
-            tooltip: "cifra esadecimale F — F",
-            shortcut: "F",
-            is_orange: false,
-            font_size: 24.0,
-        },
-    ]
+    let layout_keys = rpn_layout::hex_button_specs();
+    let mut specs = [ButtonSpec {
+        title: "",
+        tooltip: "",
+        shortcut: "",
+        is_orange: false,
+        font_size: 24.0,
+    }; 6];
+    for (i, k) in layout_keys.iter().enumerate() {
+        specs[i] = ButtonSpec {
+            title: k.title,
+            tooltip: k.tooltip,
+            shortcut: k.shortcut,
+            is_orange: k.is_orange,
+            font_size: k.font_size,
+        };
+    }
+    specs
 }
 
 /// Specifiche dei 9 tasti delle operazioni sui bit in colonna 0 (76x42).
 #[must_use]
 pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
-    [
-        ButtonSpec {
-            title: "NOT",
-            tooltip: "negazione bit a bit — not",
-            shortcut: "not",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "AND",
-            tooltip: "AND bit a bit — and",
-            shortcut: "and",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "OR",
-            tooltip: "OR bit a bit — or",
-            shortcut: "or",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "XOR",
-            tooltip: "XOR bit a bit — xor",
-            shortcut: "xor",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "<<",
-            tooltip: "scorrimento a sinistra — <<",
-            shortcut: "<<",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: ">>",
-            tooltip: "scorrimento a destra — >>",
-            shortcut: ">>",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "ROL",
-            tooltip: "rotazione a sinistra — rol",
-            shortcut: "rol",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "ROR",
-            tooltip: "rotazione a destra — ror",
-            shortcut: "ror",
-            is_orange: false,
-            font_size: 14.0,
-        },
-        ButtonSpec {
-            title: "BSWAP",
-            tooltip: "inversione dell'ordine dei byte — bswap",
-            shortcut: "bswap",
-            is_orange: false,
-            font_size: 14.0,
-        },
-    ]
+    let layout_keys = rpn_layout::bit_op_button_specs();
+    let mut specs = [ButtonSpec {
+        title: "",
+        tooltip: "",
+        shortcut: "",
+        is_orange: false,
+        font_size: 14.0,
+    }; 9];
+    for (i, k) in layout_keys.iter().enumerate() {
+        specs[i] = ButtonSpec {
+            title: k.title,
+            tooltip: k.tooltip,
+            shortcut: k.shortcut,
+            is_orange: k.is_orange,
+            font_size: k.font_size,
+        };
+    }
+    specs
 }
 
 /// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, 118x28).
 #[must_use]
 pub fn base_button_specs() -> [ButtonSpec; 4] {
-    [
-        ButtonSpec {
-            title: "HEX",
-            tooltip: "base esadecimale — hex",
-            shortcut: "hex",
-            is_orange: false,
-            font_size: 13.0,
-        },
-        ButtonSpec {
-            title: "DEC",
-            tooltip: "base decimale — dec",
-            shortcut: "dec",
-            is_orange: false,
-            font_size: 13.0,
-        },
-        ButtonSpec {
-            title: "OCT",
-            tooltip: "base ottale — oct",
-            shortcut: "oct",
-            is_orange: false,
-            font_size: 13.0,
-        },
-        ButtonSpec {
-            title: "BIN",
-            tooltip: "base binaria — bin",
-            shortcut: "bin",
-            is_orange: false,
-            font_size: 13.0,
-        },
-    ]
+    let layout_keys = rpn_layout::base_button_specs();
+    let mut specs = [ButtonSpec {
+        title: "",
+        tooltip: "",
+        shortcut: "",
+        is_orange: false,
+        font_size: 13.0,
+    }; 4];
+    for (i, k) in layout_keys.iter().enumerate() {
+        specs[i] = ButtonSpec {
+            title: k.title,
+            tooltip: k.tooltip,
+            shortcut: k.shortcut,
+            is_orange: k.is_orange,
+            font_size: k.font_size,
+        };
+    }
+    specs
 }
 
 /// Tooltip per i 64 bit (MSB 63 a LSB 0).
@@ -1023,56 +822,7 @@ pub fn all_app_button_specs() -> Vec<ButtonSpec> {
 /// Mappa un'azione testuale nell'operazione corrispondente del motore RPN.
 #[must_use]
 pub fn action_to_op(action: &str) -> Option<Op> {
-    match action {
-        "+" => Some(Op::Add),
-        "-" | "−" => Some(Op::Sub),
-        "*" | "×" => Some(Op::Mul),
-        "/" | "÷" => Some(Op::Div),
-        "%" => Some(Op::Percent),
-        "+/−" | "neg" => Some(Op::Neg),
-        "x↔y" | "swap" => Some(Op::Swap),
-        "dup" => Some(Op::Dup),
-        "drop" => Some(Op::Drop),
-        "R↓" | "rd" => Some(Op::RollDown),
-        "R↑" | "ru" => Some(Op::RollUp),
-        // Scientifici Livello 1
-        "x²" | "sq" => Some(Op::Square),
-        "x³" | "cube" => Some(Op::Cube),
-        "xʸ" | "pow" => Some(Op::Pow),
-        "10ˣ" | "exp10" => Some(Op::Exp10),
-        "EE" | "ee" => Some(Op::Ee),
-        "√" | "sqrt" => Some(Op::Sqrt),
-        "∛" | "cbrt" => Some(Op::Cbrt),
-        "ln" => Some(Op::Ln),
-        "log" => Some(Op::Log10),
-        "sin" => Some(Op::Sin),
-        "cos" => Some(Op::Cos),
-        "tan" => Some(Op::Tan),
-        // Scientifici Livello 2
-        "1/x" | "inv" => Some(Op::Inv),
-        "e^x" | "exp" => Some(Op::Exp),
-        "ʸ√x" | "yroot" => Some(Op::NthRoot),
-        "π" | "pi" => Some(Op::Pi),
-        "e" => Some(Op::E),
-        "x!" | "fact" | "!" => Some(Op::Factorial),
-        "sinh" => Some(Op::Sinh),
-        "cosh" => Some(Op::Cosh),
-        "tanh" => Some(Op::Tanh),
-        "sin⁻¹" | "asin" => Some(Op::Asin),
-        "cos⁻¹" | "acos" => Some(Op::Acos),
-        "tan⁻¹" | "atan" => Some(Op::Atan),
-        // Operazioni sui bit
-        "NOT" | "not" | "~" => Some(Op::BitNot),
-        "AND" | "and" | "&" => Some(Op::BitAnd),
-        "OR" | "or" | "|" => Some(Op::BitOr),
-        "XOR" | "xor" | "^" => Some(Op::BitXor),
-        "<<" | "shl" => Some(Op::Shl),
-        ">>" | "shr" => Some(Op::Shr),
-        "ROL" | "rol" => Some(Op::RotateLeft),
-        "ROR" | "ror" => Some(Op::RotateRight),
-        "BSWAP" | "bswap" => Some(Op::ByteFlip),
-        _ => None,
-    }
+    rpn_layout::action_to_op(action)
 }
 
 /// Mappa le scorciatoie con il tasto Alt/Option (scientifico, registri, 2º e Deg/Rad).

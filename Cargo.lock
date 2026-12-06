@@ -688,12 +688,20 @@ name = "rpn-core"
 version = "0.5.0"
 
 [[package]]
+name = "rpn-layout"
+version = "0.5.0"
+dependencies = [
+ "rpn-core",
+]
+
+[[package]]
 name = "rpn-ui-gtk"
 version = "0.5.0"
 dependencies = [
  "gtk4",
  "libadwaita",
  "rpn-core",
+ "rpn-layout",
 ]
 
 [[package]]
@@ -704,6 +712,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "rpn-core",
+ "rpn-layout",
 ]
 
 [[package]]

@@ -8,6 +8,8 @@
 
 #[cfg(not(target_os = "macos"))]
 use rpn_core as _;
+#[cfg(not(target_os = "macos"))]
+use rpn_layout as _;
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
@@ -27,13 +29,15 @@ mod macos {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
+    #[cfg(test)]
+    use objc2_app_kit::NSAttributedStringNSStringDrawing;
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-        NSAttributedStringNSStringDrawing, NSAutoresizingMaskOptions, NSBackingStoreType,
-        NSBezelStyle, NSBox, NSBoxType, NSButton, NSButtonType, NSColor, NSControlStateValueOff,
-        NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSFont, NSFontAttributeName,
-        NSFontWeightRegular, NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
+        NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
+        NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
+        NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontWeightRegular,
+        NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
         NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPasteboard,
         NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView, NSWindow,
         NSWindowStyleMask,
@@ -45,29 +49,10 @@ mod macos {
     pub use rpn_core::{
         AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
     };
-
-    pub const WINDOW_WIDTH_STANDARD: f64 = 444.0;
-    pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
-    pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
-    pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
-    pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 744.0;
-    pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const WINDOW_HEIGHT: f64 = 660.0;
-
-    pub const KEYPAD_COLS_STANDARD: [f64; 5] = [16.0, 100.0, 184.0, 268.0, 352.0];
-    pub const KEYPAD_COLS_SCIENTIFIC: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
-
-    pub const CAPSULE_WIDTH: f64 = 40.0;
-    pub const CAPSULE_HEIGHT: f64 = 28.0;
-    pub const CAPSULE_FONT_SIZE: f64 = 12.0;
-
-    pub const TOGGLE_BUTTON_X: f64 = 72.0;
-    pub const TOGGLE_BUTTON_HEIGHT: f64 = 24.0;
-    pub const TOGGLE_BUTTON_FONT_SIZE: f64 = 11.0;
-    pub const TOGGLE_BUTTON_MARGIN: f64 = 20.0;
+    pub use rpn_layout::*;
 
     /// Misura la larghezza renderizzata di una stringa con NSFont di dimensione specificata.
+    #[cfg(test)]
     #[must_use]
     pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
         let text_ns = NSString::from_str(text);
@@ -82,6 +67,7 @@ mod macos {
     }
 
     /// Larghezza misurata del testo più lungo del commutatore («Prog») con font 11 pt.
+    #[cfg(test)]
     #[must_use]
     pub fn measured_prog_width() -> f64 {
         measure_text_width("Prog", TOGGLE_BUTTON_FONT_SIZE)
@@ -95,31 +81,11 @@ mod macos {
     }
 
     /// Larghezza del pulsante commutatore vista calcolata dinamicamente sulla larghezza di «Prog» più margine.
+    #[cfg(test)]
     #[must_use]
     pub fn toggle_button_width() -> f64 {
         (measured_prog_width() + TOGGLE_BUTTON_MARGIN).ceil()
     }
-
-    pub const BASE_SECOND_BUTTON_X: f64 = 268.0;
-    pub const BASE_SECOND_BUTTON_Y: f64 = 484.0;
-    pub const BASE_SECOND_BUTTON_WIDTH: f64 = 76.0;
-    pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 24.0;
-
-    pub const DISPLAY_WIDTH_STANDARD: f64 = 248.0;
-    pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
-
-    pub const DIGIT_1_BUTTON_INDEX: usize = 4;
-    pub const DIGIT_2_BUTTON_INDEX: usize = 5;
-    pub const BACKSPACE_BUTTON_INDEX: usize = 16;
-    pub const EE_BUTTON_INDEX: usize = 20;
-    pub const MOD_BUTTON_INDEX: usize = 21;
-    pub const NPR_BUTTON_INDEX: usize = 22;
-    pub const NCR_BUTTON_INDEX: usize = 23;
-    pub const DPCT_BUTTON_INDEX: usize = 24;
-
-    pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
-    pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
-    pub const SECOND_BUTTON_Y: f64 = 524.0;
 
     /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º sotto apparenza scura.
     pub const DARK_SECOND_RED: f64 = 0.1176;
@@ -333,101 +299,6 @@ mod macos {
         button.setAttributedTitle(&attr_title);
     }
 
-    pub const ANGLE_BUTTON_WIDTH: f64 = 44.0;
-    pub const ANGLE_BUTTON_HEIGHT: f64 = 24.0;
-    pub const ANGLE_BUTTON_X: f64 = 20.0;
-    pub const ANGLE_BUTTON_Y: f64 = 568.0;
-
-    /// Modalità di visualizzazione dell'interfaccia.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub enum ViewMode {
-        #[default]
-        Standard,
-        Scientific,
-        Programmer,
-    }
-
-    impl ViewMode {
-        #[must_use]
-        pub fn cycle(self) -> Self {
-            match self {
-                Self::Standard => Self::Scientific,
-                Self::Scientific => Self::Programmer,
-                Self::Programmer => Self::Standard,
-            }
-        }
-
-        #[must_use]
-        pub fn is_scientific(self) -> bool {
-            matches!(self, Self::Scientific)
-        }
-
-        #[must_use]
-        pub fn is_programmer(self) -> bool {
-            matches!(self, Self::Programmer)
-        }
-
-        #[must_use]
-        pub fn window_width(self) -> f64 {
-            match self {
-                Self::Standard => WINDOW_WIDTH_STANDARD,
-                Self::Scientific => WINDOW_WIDTH_SCIENTIFIC,
-                Self::Programmer => WINDOW_WIDTH_PROGRAMMER,
-            }
-        }
-
-        #[must_use]
-        pub fn window_height(self) -> f64 {
-            match self {
-                Self::Standard => WINDOW_HEIGHT_STANDARD,
-                Self::Scientific => WINDOW_HEIGHT_SCIENTIFIC,
-                Self::Programmer => WINDOW_HEIGHT_PROGRAMMER,
-            }
-        }
-
-        #[must_use]
-        pub fn capsule_y(self) -> f64 {
-            match self {
-                Self::Standard => 440.0,
-                Self::Scientific | Self::Programmer => 524.0,
-            }
-        }
-
-        #[must_use]
-        pub fn display_base_y(self) -> f64 {
-            match self {
-                Self::Standard => 480.0,
-                Self::Scientific => 564.0,
-                Self::Programmer => 660.0,
-            }
-        }
-
-        #[cfg_attr(not(test), allow(dead_code))]
-        #[must_use]
-        pub fn display_rows(self) -> [f64; 4] {
-            let base = self.display_base_y();
-            [base, base + 31.0, base + 62.0, base + 93.0]
-        }
-
-        #[must_use]
-        pub const fn as_str(self) -> &'static str {
-            match self {
-                Self::Standard => "standard",
-                Self::Scientific => "scientific",
-                Self::Programmer => "programmer",
-            }
-        }
-
-        #[must_use]
-        pub fn from_str_lossy(s: &str) -> Self {
-            match s.trim().to_ascii_lowercase().as_str() {
-                "scientific" | "sci" => Self::Scientific,
-                "programmer" | "prog" => Self::Programmer,
-                _ => Self::Standard,
-            }
-        }
-    }
-
     pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
     pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
     pub const PREF_KEY_PROGRAMMER_BASE: &str = "programmer_base";
@@ -493,44 +364,6 @@ mod macos {
                 format: fmt,
                 decimals: 4,
             }
-        }
-    }
-
-    #[must_use]
-    pub const fn angle_mode_as_str(mode: AngleMode) -> &'static str {
-        match mode {
-            AngleMode::Deg => "deg",
-            AngleMode::Rad => "rad",
-            AngleMode::Grad => "grad",
-        }
-    }
-
-    #[must_use]
-    pub fn angle_mode_from_str_lossy(s: &str) -> AngleMode {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "rad" | "radianti" => AngleMode::Rad,
-            "grad" | "gradi centesimali" | "grd" => AngleMode::Grad,
-            _ => AngleMode::Deg,
-        }
-    }
-
-    #[must_use]
-    pub const fn base_as_str(base: Base) -> &'static str {
-        match base {
-            Base::Hex => "hex",
-            Base::Dec => "dec",
-            Base::Oct => "oct",
-            Base::Bin => "bin",
-        }
-    }
-
-    #[must_use]
-    pub fn base_from_str_lossy(s: &str) -> Base {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "hex" | "16" => Base::Hex,
-            "oct" | "8" => Base::Oct,
-            "bin" | "2" => Base::Bin,
-            _ => Base::Dec,
         }
     }
 
@@ -822,224 +655,6 @@ mod macos {
         }
     }
 
-    /// Specifica di configurazione per un singolo pulsante dell'interfaccia.
-    #[derive(Debug, Clone, Copy, PartialEq)]
-    pub struct ButtonSpec {
-        pub title: &'static str,
-        pub tooltip: &'static str,
-        pub shortcut: &'static str,
-        pub is_orange: bool,
-        pub font_size: f64,
-        pub x: f64,
-        pub y: f64,
-        pub width: f64,
-        pub height: f64,
-    }
-
-    struct KeyDef {
-        title: &'static str,
-        tooltip: &'static str,
-        shortcut: &'static str,
-        is_orange: bool,
-        font_size: f64,
-    }
-
-    /// Specifica di uno dei 12 slot scientifici (2 colonne x 6 righe), contenente entrambe le funzioni (livello 1 e 2).
-    #[derive(Debug, Clone, Copy, PartialEq)]
-    pub struct SciKeySlot {
-        pub slot: usize,
-        pub x: f64,
-        pub y: f64,
-        pub level1_title: &'static str,
-        pub level1_desc: &'static str,
-        pub level1_shortcut: &'static str,
-        pub level2_title: &'static str,
-        pub level2_desc: &'static str,
-        pub level2_shortcut: &'static str,
-        pub tooltip: &'static str,
-    }
-
-    /// Tabella delle 12 posizioni scientifiche stabili con le funzioni del livello 1 (sotto) e del livello 2 (sopra).
-    pub const SCI_SLOTS: [SciKeySlot; 12] = [
-        // Pos 1 (Col 0, Row 5, y = 436)
-        SciKeySlot {
-            slot: 0,
-            x: 16.0,
-            y: 436.0,
-            level1_title: "x²",
-            level1_desc: "quadrato",
-            level1_shortcut: "⌥U",
-            level2_title: "√x",
-            level2_desc: "radice quadrata",
-            level2_shortcut: "⌥Q",
-            tooltip: "quadrato — ⌥U · con 2º: radice quadrata (⌥Q)",
-        },
-        // Pos 2 (Col 0, Row 4, y = 352)
-        SciKeySlot {
-            slot: 1,
-            x: 16.0,
-            y: 352.0,
-            level1_title: "x³",
-            level1_desc: "cubo",
-            level1_shortcut: "⌥3",
-            level2_title: "∛x",
-            level2_desc: "radice cubica",
-            level2_shortcut: "⌥B",
-            tooltip: "cubo — ⌥3 · con 2º: radice cubica (⌥B)",
-        },
-        // Pos 3 (Col 0, Row 3, y = 268)
-        SciKeySlot {
-            slot: 2,
-            x: 16.0,
-            y: 268.0,
-            level1_title: "xʸ",
-            level1_desc: "x elevato a y",
-            level1_shortcut: "⌥W",
-            level2_title: "ʸ√x",
-            level2_desc: "radice y-esima di x",
-            level2_shortcut: "⌥Y",
-            tooltip: "x elevato a y — ⌥W · con 2º: radice y-esima di x (⌥Y)",
-        },
-        // Pos 4 (Col 0, Row 2, y = 184)
-        SciKeySlot {
-            slot: 3,
-            x: 16.0,
-            y: 184.0,
-            level1_title: "10ˣ",
-            level1_desc: "10 elevato a x",
-            level1_shortcut: "⌥D",
-            level2_title: "log",
-            level2_desc: "logaritmo in base 10",
-            level2_shortcut: "⌥G",
-            tooltip: "10 elevato a x — ⌥D · con 2º: logaritmo in base 10 (⌥G)",
-        },
-        // Pos 5 (Col 0, Row 1, y = 100)
-        SciKeySlot {
-            slot: 4,
-            x: 16.0,
-            y: 100.0,
-            level1_title: "eˣ",
-            level1_desc: "e elevato a x",
-            level1_shortcut: "⌥X",
-            level2_title: "ln",
-            level2_desc: "logaritmo naturale",
-            level2_shortcut: "⌥L",
-            tooltip: "e elevato a x — ⌥X · con 2º: logaritmo naturale (⌥L)",
-        },
-        // Pos 6 (Col 0, Row 0, y = 16)
-        SciKeySlot {
-            slot: 5,
-            x: 16.0,
-            y: 16.0,
-            level1_title: "sin",
-            level1_desc: "seno",
-            level1_shortcut: "⌥S",
-            level2_title: "sin⁻¹",
-            level2_desc: "arcoseno",
-            level2_shortcut: "⌥J",
-            tooltip: "seno — ⌥S · con 2º: arcoseno (⌥J)",
-        },
-        // Pos 7 (Col 1, Row 5, y = 436)
-        SciKeySlot {
-            slot: 6,
-            x: 100.0,
-            y: 436.0,
-            level1_title: "cos",
-            level1_desc: "coseno",
-            level1_shortcut: "⌥C",
-            level2_title: "cos⁻¹",
-            level2_desc: "arcocoseno",
-            level2_shortcut: "⌥K",
-            tooltip: "coseno — ⌥C · con 2º: arcocoseno (⌥K)",
-        },
-        // Pos 8 (Col 1, Row 4, y = 352)
-        SciKeySlot {
-            slot: 7,
-            x: 100.0,
-            y: 352.0,
-            level1_title: "tan",
-            level1_desc: "tangente",
-            level1_shortcut: "⌥T",
-            level2_title: "tan⁻¹",
-            level2_desc: "arcotangente",
-            level2_shortcut: "⌥V",
-            tooltip: "tangente — ⌥T · con 2º: arcotangente (⌥V)",
-        },
-        // Pos 9 (Col 1, Row 3, y = 268)
-        SciKeySlot {
-            slot: 8,
-            x: 100.0,
-            y: 268.0,
-            level1_title: "sinh",
-            level1_desc: "seno iperbolico",
-            level1_shortcut: "⌥H",
-            level2_title: "sinh⁻¹",
-            level2_desc: "arcoseno iperbolico",
-            level2_shortcut: "⌥4",
-            tooltip: "seno iperbolico — ⌥H · con 2º: arcoseno iperbolico (⌥4)",
-        },
-        // Pos 10 (Col 1, Row 2, y = 184)
-        SciKeySlot {
-            slot: 9,
-            x: 100.0,
-            y: 184.0,
-            level1_title: "cosh",
-            level1_desc: "coseno iperbolico",
-            level1_shortcut: "⌥O",
-            level2_title: "cosh⁻¹",
-            level2_desc: "arcocoseno iperbolico",
-            level2_shortcut: "⌥5",
-            tooltip: "coseno iperbolico — ⌥O · con 2º: arcocoseno iperbolico (⌥5)",
-        },
-        // Pos 11 (Col 1, Row 1, y = 100)
-        SciKeySlot {
-            slot: 10,
-            x: 100.0,
-            y: 100.0,
-            level1_title: "tanh",
-            level1_desc: "tangente iperbolica",
-            level1_shortcut: "⌥Z",
-            level2_title: "tanh⁻¹",
-            level2_desc: "arcotangente iperbolica",
-            level2_shortcut: "⌥6",
-            tooltip: "tangente iperbolica — ⌥Z · con 2º: arcotangente iperbolica (⌥6)",
-        },
-        // Pos 12 (Col 1, Row 0, y = 16)
-        SciKeySlot {
-            slot: 11,
-            x: 100.0,
-            y: 16.0,
-            level1_title: "1/x",
-            level1_desc: "uno su X",
-            level1_shortcut: "⌥I",
-            level2_title: "x!",
-            level2_desc: "fattoriale",
-            level2_shortcut: "⌥F",
-            tooltip: "uno su X — ⌥I · con 2º: fattoriale (⌥F)",
-        },
-    ];
-
-    /// Risolve l'azione testuale per uno slot scientifico (0..12) e un livello (1 se false, 2 se true),
-    /// in modo completamente indipendente dal testo visualizzato sul pulsante.
-    #[must_use]
-    pub fn scientific_action_for_slot(slot: usize, is_second: bool) -> Option<&'static str> {
-        if slot >= SCI_SLOTS.len() {
-            return None;
-        }
-        if is_second {
-            Some(SCI_SLOTS[slot].level2_title)
-        } else {
-            Some(SCI_SLOTS[slot].level1_title)
-        }
-    }
-
-    /// Risolve l'operazione (`Op`) per uno slot scientifico e un livello.
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn scientific_op_for_slot(slot: usize, is_second: bool) -> Option<Op> {
-        scientific_action_for_slot(slot, is_second).and_then(action_to_op)
-    }
-
     /// Crea il titolo attribuito a due righe per un tasto scientifico:
     /// Crea il titolo attribuito a due righe per un tasto scientifico:
     /// funzione livello 2 (14 pt, giallo a contrasto garantito WCAG AA, sopra) e funzione livello 1 (21 pt, sotto).
@@ -1119,838 +734,6 @@ mod macos {
             is_second,
             is_dark_appearance(appearance),
         )
-    }
-
-    /// Specifiche dei 12 tasti scientifici (2 colonne x 6 righe) in base al livello attivo (1 o 2).
-    #[must_use]
-    pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 21.0,
-            x: 0.0,
-            y: 0.0,
-            width: 76.0,
-            height: 76.0,
-        }; 12];
-
-        for i in 0..12 {
-            let slot = &SCI_SLOTS[i];
-            let (title, shortcut) = if is_second {
-                (slot.level2_title, slot.level2_shortcut)
-            } else {
-                (slot.level1_title, slot.level1_shortcut)
-            };
-            specs[i] = ButtonSpec {
-                title,
-                tooltip: slot.tooltip,
-                shortcut,
-                is_orange: false,
-                font_size: 21.0,
-                x: slot.x,
-                y: slot.y,
-                width: 76.0,
-                height: 76.0,
-            };
-        }
-
-        specs
-    }
-
-    /// Specifiche dei 12 tasti scientifici al livello base (livello 1).
-    #[must_use]
-    pub fn scientific_button_specs() -> [ButtonSpec; 12] {
-        scientific_button_specs_level(false)
-    }
-
-    /// Specifica del tasto per commutare la seconda funzione (2º).
-    /// In vista scientifica sta sopra la colonna scientifica (x = 16, y = 524, 76x28).
-    /// In vista base sta sopra il tasto di divisione (x = 268, y = 484, 76x24).
-    #[must_use]
-    pub fn second_button_spec(scientific: bool) -> ButtonSpec {
-        second_button_spec_for_mode(if scientific {
-            ViewMode::Scientific
-        } else {
-            ViewMode::Standard
-        })
-    }
-
-    /// Specifica del tasto seconda funzione (2º) in base alla modalità di visualizzazione.
-    #[must_use]
-    pub fn second_button_spec_for_mode(mode: ViewMode) -> ButtonSpec {
-        match mode {
-            ViewMode::Standard => ButtonSpec {
-                title: "2º",
-                tooltip: "seconda funzione: attiva CLX — ⌥2",
-                shortcut: "⌥2",
-                is_orange: false,
-                font_size: 13.0,
-                x: BASE_SECOND_BUTTON_X,
-                y: BASE_SECOND_BUTTON_Y,
-                width: BASE_SECOND_BUTTON_WIDTH,
-                height: BASE_SECOND_BUTTON_HEIGHT,
-            },
-            ViewMode::Scientific | ViewMode::Programmer => ButtonSpec {
-                title: "2º",
-                tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
-                shortcut: "⌥2",
-                is_orange: false,
-                font_size: 13.0,
-                x: 16.0,
-                y: SECOND_BUTTON_Y,
-                width: SECOND_BUTTON_WIDTH,
-                height: SECOND_BUTTON_HEIGHT,
-            },
-        }
-    }
-
-    /// Specifica del tasto commutatore gradi/radianti/gradi centesimali (nel display a sinistra, y = 568).
-    #[must_use]
-    pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
-        let (title, tooltip) = match mode {
-            AngleMode::Deg => ("Deg", "passa a radianti — ⌥A"),
-            AngleMode::Rad => ("Rad", "passa a gradi centesimali — ⌥A"),
-            AngleMode::Grad => ("Grad", "passa a gradi — ⌥A"),
-        };
-        ButtonSpec {
-            title,
-            tooltip,
-            shortcut: "⌥A",
-            is_orange: false,
-            font_size: 11.0,
-            x: ANGLE_BUTTON_X,
-            y: ANGLE_BUTTON_Y,
-            width: ANGLE_BUTTON_WIDTH,
-            height: ANGLE_BUTTON_HEIGHT,
-        }
-    }
-
-    /// Specifiche dei tasti del tastierino standard (25 in base a 5 colonne, 20 in scientifica/programmatore).
-    #[must_use]
-    pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
-        const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
-            // Riga 0 (y = 16)
-            [
-                KeyDef {
-                    title: "+/−",
-                    tooltip: "cambia segno — n",
-                    shortcut: "n",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "0",
-                    tooltip: "cifra 0 — 0",
-                    shortcut: "0",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: ",",
-                    tooltip: "separatore decimale — , oppure .",
-                    shortcut: ", oppure .",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "enter",
-                    tooltip: "impila il numero — ↩",
-                    shortcut: "Return / Enter",
-                    is_orange: true,
-                    font_size: 18.0,
-                },
-            ],
-            // Riga 1 (y = 100)
-            [
-                KeyDef {
-                    title: "1",
-                    tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
-                    shortcut: "1",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "2",
-                    tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
-                    shortcut: "2",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "3",
-                    tooltip: "cifra 3 — 3",
-                    shortcut: "3",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "+",
-                    tooltip: "più — +",
-                    shortcut: "+",
-                    is_orange: true,
-                    font_size: 24.0,
-                },
-            ],
-            // Riga 2 (y = 184)
-            [
-                KeyDef {
-                    title: "4",
-                    tooltip: "cifra 4 — 4",
-                    shortcut: "4",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "5",
-                    tooltip: "cifra 5 — 5",
-                    shortcut: "5",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "6",
-                    tooltip: "cifra 6 — 6",
-                    shortcut: "6",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "−",
-                    tooltip: "meno — -",
-                    shortcut: "-",
-                    is_orange: true,
-                    font_size: 24.0,
-                },
-            ],
-            // Riga 3 (y = 268)
-            [
-                KeyDef {
-                    title: "7",
-                    tooltip: "cifra 7 — 7",
-                    shortcut: "7",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "8",
-                    tooltip: "cifra 8 — 8",
-                    shortcut: "8",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "9",
-                    tooltip: "cifra 9 — 9",
-                    shortcut: "9",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "×",
-                    tooltip: "moltiplicato — *",
-                    shortcut: "*",
-                    is_orange: true,
-                    font_size: 24.0,
-                },
-            ],
-            // Riga 4 (y = 352)
-            [
-                KeyDef {
-                    title: "⌫",
-                    tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
-                    shortcut: "Backspace / Delete",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "C",
-                    tooltip: "azzera tutto — Esc",
-                    shortcut: "Esc",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "%",
-                    tooltip: "percentuale di un valore — %",
-                    shortcut: "%",
-                    is_orange: false,
-                    font_size: 24.0,
-                },
-                KeyDef {
-                    title: "÷",
-                    tooltip: "diviso — /",
-                    shortcut: "/",
-                    is_orange: true,
-                    font_size: 24.0,
-                },
-            ],
-        ];
-
-        let cols = if scientific {
-            [
-                KEYPAD_COLS_SCIENTIFIC[2],
-                KEYPAD_COLS_SCIENTIFIC[3],
-                KEYPAD_COLS_SCIENTIFIC[4],
-                KEYPAD_COLS_SCIENTIFIC[5],
-            ]
-        } else {
-            [
-                KEYPAD_COLS_STANDARD[0],
-                KEYPAD_COLS_STANDARD[1],
-                KEYPAD_COLS_STANDARD[2],
-                KEYPAD_COLS_STANDARD[3],
-            ]
-        };
-
-        let mut specs = Vec::with_capacity(if scientific { 20 } else { 25 });
-
-        for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
-            let y = 16.0 + row_idx as f64 * 84.0;
-            for (col_idx, def) in row.iter().enumerate() {
-                let x = cols[col_idx];
-                specs.push(ButtonSpec {
-                    title: def.title,
-                    tooltip: def.tooltip,
-                    shortcut: def.shortcut,
-                    is_orange: def.is_orange,
-                    font_size: def.font_size,
-                    x,
-                    y,
-                    width: 76.0,
-                    height: 76.0,
-                });
-            }
-        }
-
-        if !scientific {
-            // Quinta colonna (x = 352):
-            // - EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×) [index 20]
-            // - MOD alla riga y = 16 (riga 0, accanto a +/− 0 , enter) [index 21]
-            // - nPr alla riga y = 100 (riga 1, accanto a 1 2 3 +) [index 22]
-            // - nCr alla riga y = 184 (riga 2, accanto a 4 5 6 −) [index 23]
-            // - Δ% alla riga y = 352 (riga 4, accanto a ⌫ C % ÷) [index 24]
-            specs.push(ButtonSpec {
-                title: "EE",
-                tooltip: "notazione scientifica — ⌥N",
-                shortcut: "⌥N",
-                is_orange: false,
-                font_size: 21.0,
-                x: KEYPAD_COLS_STANDARD[4],
-                y: 268.0,
-                width: 76.0,
-                height: 76.0,
-            });
-            specs.push(ButtonSpec {
-                title: "MOD",
-                tooltip: "resto con il segno del divisore — m",
-                shortcut: "m",
-                is_orange: false,
-                font_size: 21.0,
-                x: KEYPAD_COLS_STANDARD[4],
-                y: 16.0,
-                width: 76.0,
-                height: 76.0,
-            });
-            specs.push(ButtonSpec {
-                title: "nPr",
-                tooltip: "disposizioni di Y su X — ⇧P",
-                shortcut: "⇧P",
-                is_orange: false,
-                font_size: 21.0,
-                x: KEYPAD_COLS_STANDARD[4],
-                y: 100.0,
-                width: 76.0,
-                height: 76.0,
-            });
-            specs.push(ButtonSpec {
-                title: "nCr",
-                tooltip: "combinazioni di Y su X — ⇧C",
-                shortcut: "⇧C",
-                is_orange: false,
-                font_size: 21.0,
-                x: KEYPAD_COLS_STANDARD[4],
-                y: 184.0,
-                width: 76.0,
-                height: 76.0,
-            });
-            specs.push(ButtonSpec {
-                title: "Δ%",
-                tooltip: "variazione percentuale — ⌥%",
-                shortcut: "⌥%",
-                is_orange: false,
-                font_size: 21.0,
-                x: KEYPAD_COLS_STANDARD[4],
-                y: 352.0,
-                width: 76.0,
-                height: 76.0,
-            });
-        }
-
-        specs
-    }
-
-    /// Specifiche delle 5 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
-    #[must_use]
-    pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 5] {
-        const CAPSULE_DEFS: [(&str, &str, &str); 5] = [
-            ("x⇄y", "scambia X e Y — x", "x"),
-            ("LSTx", "richiama l'ultimo X — L", "L"),
-            ("drop", "elimina la cima — ⇧D", "⇧D"),
-            (
-                "STO",
-                "memorizza X in un registro (premi cifra, oppure operazione +, −, ×, ÷ e cifra) — ⌥M",
-                "⌥M",
-            ),
-            (
-                "RCL",
-                "richiama un registro: premi e poi la cifra — ⌥R",
-                "⌥R",
-            ),
-        ];
-
-        let start_x = if scientific { 184.0 } else { 16.0 };
-        let y = if scientific { 524.0 } else { 440.0 };
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: CAPSULE_FONT_SIZE,
-            x: 0.0,
-            y,
-            width: CAPSULE_WIDTH,
-            height: CAPSULE_HEIGHT,
-        }; 5];
-
-        for (idx, &(title, tooltip, shortcut)) in CAPSULE_DEFS.iter().enumerate() {
-            let x = start_x + idx as f64 * (CAPSULE_WIDTH + 8.0);
-            specs[idx] = ButtonSpec {
-                title,
-                tooltip,
-                shortcut,
-                is_orange: false,
-                font_size: CAPSULE_FONT_SIZE,
-                x,
-                y,
-                width: CAPSULE_WIDTH,
-                height: CAPSULE_HEIGHT,
-            };
-        }
-
-        specs
-    }
-
-    /// Tooltip per i 64 bit (MSB 63 a LSB 0).
-    pub const BIT_TOOLTIPS: [&str; 64] = [
-        "bit 63 — clicca per capovolgere",
-        "bit 62 — clicca per capovolgere",
-        "bit 61 — clicca per capovolgere",
-        "bit 60 — clicca per capovolgere",
-        "bit 59 — clicca per capovolgere",
-        "bit 58 — clicca per capovolgere",
-        "bit 57 — clicca per capovolgere",
-        "bit 56 — clicca per capovolgere",
-        "bit 55 — clicca per capovolgere",
-        "bit 54 — clicca per capovolgere",
-        "bit 53 — clicca per capovolgere",
-        "bit 52 — clicca per capovolgere",
-        "bit 51 — clicca per capovolgere",
-        "bit 50 — clicca per capovolgere",
-        "bit 49 — clicca per capovolgere",
-        "bit 48 — clicca per capovolgere",
-        "bit 47 — clicca per capovolgere",
-        "bit 46 — clicca per capovolgere",
-        "bit 45 — clicca per capovolgere",
-        "bit 44 — clicca per capovolgere",
-        "bit 43 — clicca per capovolgere",
-        "bit 42 — clicca per capovolgere",
-        "bit 41 — clicca per capovolgere",
-        "bit 40 — clicca per capovolgere",
-        "bit 39 — clicca per capovolgere",
-        "bit 38 — clicca per capovolgere",
-        "bit 37 — clicca per capovolgere",
-        "bit 36 — clicca per capovolgere",
-        "bit 35 — clicca per capovolgere",
-        "bit 34 — clicca per capovolgere",
-        "bit 33 — clicca per capovolgere",
-        "bit 32 — clicca per capovolgere",
-        "bit 31 — clicca per capovolgere",
-        "bit 30 — clicca per capovolgere",
-        "bit 29 — clicca per capovolgere",
-        "bit 28 — clicca per capovolgere",
-        "bit 27 — clicca per capovolgere",
-        "bit 26 — clicca per capovolgere",
-        "bit 25 — clicca per capovolgere",
-        "bit 24 — clicca per capovolgere",
-        "bit 23 — clicca per capovolgere",
-        "bit 22 — clicca per capovolgere",
-        "bit 21 — clicca per capovolgere",
-        "bit 20 — clicca per capovolgere",
-        "bit 19 — clicca per capovolgere",
-        "bit 18 — clicca per capovolgere",
-        "bit 17 — clicca per capovolgere",
-        "bit 16 — clicca per capovolgere",
-        "bit 15 — clicca per capovolgere",
-        "bit 14 — clicca per capovolgere",
-        "bit 13 — clicca per capovolgere",
-        "bit 12 — clicca per capovolgere",
-        "bit 11 — clicca per capovolgere",
-        "bit 10 — clicca per capovolgere",
-        "bit 9 — clicca per capovolgere",
-        "bit 8 — clicca per capovolgere",
-        "bit 7 — clicca per capovolgere",
-        "bit 6 — clicca per capovolgere",
-        "bit 5 — clicca per capovolgere",
-        "bit 4 — clicca per capovolgere",
-        "bit 3 — clicca per capovolgere",
-        "bit 2 — clicca per capovolgere",
-        "bit 1 — clicca per capovolgere",
-        "bit 0 — clicca per capovolgere",
-    ];
-
-    /// Scorciatoie per i 64 bit (MSB 63 a LSB 0).
-    pub const BIT_SHORTCUTS: [&str; 64] = [
-        "bit 63", "bit 62", "bit 61", "bit 60", "bit 59", "bit 58", "bit 57", "bit 56", "bit 55",
-        "bit 54", "bit 53", "bit 52", "bit 51", "bit 50", "bit 49", "bit 48", "bit 47", "bit 46",
-        "bit 45", "bit 44", "bit 43", "bit 42", "bit 41", "bit 40", "bit 39", "bit 38", "bit 37",
-        "bit 36", "bit 35", "bit 34", "bit 33", "bit 32", "bit 31", "bit 30", "bit 29", "bit 28",
-        "bit 27", "bit 26", "bit 25", "bit 24", "bit 23", "bit 22", "bit 21", "bit 20", "bit 19",
-        "bit 18", "bit 17", "bit 16", "bit 15", "bit 14", "bit 13", "bit 12", "bit 11", "bit 10",
-        "bit 9", "bit 8", "bit 7", "bit 6", "bit 5", "bit 4", "bit 3", "bit 2", "bit 1", "bit 0",
-    ];
-
-    /// Specifica del pulsante di commutazione della vista (x = 72, stessa riga di Deg/Rad).
-    /// Mostra l'etichetta della vista corrente (Std, Sci, Prog); il click cicla la vista.
-    #[must_use]
-    pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
-        let (title, tooltip) = match mode {
-            ViewMode::Standard => (
-                "Std",
-                "vista corrente: standard — premi per scientifica — ⌘K",
-            ),
-            ViewMode::Scientific => (
-                "Sci",
-                "vista corrente: scientifica — premi per programmatore — ⌘K",
-            ),
-            ViewMode::Programmer => (
-                "Prog",
-                "vista corrente: programmatore — premi per standard — ⌘K",
-            ),
-        };
-        let x = TOGGLE_BUTTON_X;
-        let y = mode.display_base_y() + 4.0;
-
-        ButtonSpec {
-            title,
-            tooltip,
-            shortcut: "⌘K",
-            is_orange: false,
-            font_size: TOGGLE_BUTTON_FONT_SIZE,
-            x,
-            y,
-            width: toggle_button_width(),
-            height: TOGGLE_BUTTON_HEIGHT,
-        }
-    }
-
-    /// Specifiche dei 6 tasti esadecimali A-F in colonna 1 (x = 100.0).
-    #[must_use]
-    pub fn hex_button_specs() -> [ButtonSpec; 6] {
-        const HEX_DEFS: [(&str, &str, &str, f64); 6] = [
-            ("A", "cifra esadecimale A — A", "A", 436.0),
-            ("B", "cifra esadecimale B — B", "B", 352.0),
-            ("C", "cifra esadecimale C — C", "C", 268.0),
-            ("D", "cifra esadecimale D — D", "D", 184.0),
-            ("E", "cifra esadecimale E — E", "E", 100.0),
-            ("F", "cifra esadecimale F — F", "F", 16.0),
-        ];
-
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 24.0,
-            x: 100.0,
-            y: 0.0,
-            width: 76.0,
-            height: 76.0,
-        }; 6];
-
-        for (idx, def) in HEX_DEFS.iter().enumerate() {
-            specs[idx] = ButtonSpec {
-                title: def.0,
-                tooltip: def.1,
-                shortcut: def.2,
-                is_orange: false,
-                font_size: 24.0,
-                x: 100.0,
-                y: def.3,
-                width: 76.0,
-                height: 76.0,
-            };
-        }
-
-        specs
-    }
-
-    /// Specifiche dei 9 tasti delle operazioni sui bit in colonna 0 (x = 16.0, larghezza 76, altezza 42, passo 50).
-    #[must_use]
-    pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
-        const BIT_OP_DEFS: [(&str, &str, &str, f64); 9] = [
-            ("NOT", "negazione bit a bit — not", "not", 466.0),
-            ("AND", "AND bit a bit — and", "and", 416.0),
-            ("OR", "OR bit a bit — or", "or", 366.0),
-            ("XOR", "XOR bit a bit — xor", "xor", 316.0),
-            ("<<", "scorrimento a sinistra — <<", "<<", 266.0),
-            (">>", "scorrimento a destra — >>", ">>", 216.0),
-            ("ROL", "rotazione a sinistra — rol", "rol", 166.0),
-            ("ROR", "rotazione a destra — ror", "ror", 116.0),
-            (
-                "BSWAP",
-                "inversione dell'ordine dei byte — bswap",
-                "bswap",
-                66.0,
-            ),
-        ];
-
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 14.0,
-            x: 16.0,
-            y: 0.0,
-            width: 76.0,
-            height: 42.0,
-        }; 9];
-
-        for (idx, def) in BIT_OP_DEFS.iter().enumerate() {
-            specs[idx] = ButtonSpec {
-                title: def.0,
-                tooltip: def.1,
-                shortcut: def.2,
-                is_orange: false,
-                font_size: 14.0,
-                x: 16.0,
-                y: def.3,
-                width: 76.0,
-                height: 42.0,
-            };
-        }
-
-        specs
-    }
-
-    /// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, y = 620.0).
-    #[must_use]
-    pub fn base_button_specs() -> [ButtonSpec; 4] {
-        const BASE_DEFS: [(&str, &str, &str); 4] = [
-            ("HEX", "base esadecimale — hex", "hex"),
-            ("DEC", "base decimale — dec", "dec"),
-            ("OCT", "base ottale — oct", "oct"),
-            ("BIN", "base binaria — bin", "bin"),
-        ];
-
-        let mut specs = [ButtonSpec {
-            title: "",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 13.0,
-            x: 0.0,
-            y: 620.0,
-            width: 118.0,
-            height: 28.0,
-        }; 4];
-
-        for (idx, def) in BASE_DEFS.iter().enumerate() {
-            let x = 16.0 + idx as f64 * (118.0 + 8.0);
-            specs[idx] = ButtonSpec {
-                title: def.0,
-                tooltip: def.1,
-                shortcut: def.2,
-                is_orange: false,
-                font_size: 13.0,
-                x,
-                y: 620.0,
-                width: 118.0,
-                height: 28.0,
-            };
-        }
-
-        specs
-    }
-
-    /// Specifiche dei 64 elementi della parola a 64 bit (y = 564.0, altezza 44.0).
-    #[must_use]
-    pub fn bit_row_specs() -> [ButtonSpec; 64] {
-        let mut specs = [ButtonSpec {
-            title: "0",
-            tooltip: "",
-            shortcut: "",
-            is_orange: false,
-            font_size: 9.0,
-            x: 0.0,
-            y: 564.0,
-            width: 6.0,
-            height: 44.0,
-        }; 64];
-
-        for (idx, spec) in specs.iter_mut().enumerate() {
-            let byte_idx = idx / 8;
-            let bit_in_byte = idx % 8;
-            let x = 16.0 + byte_idx as f64 * (55.0 + 8.0) + bit_in_byte as f64 * (6.0 + 1.0);
-            *spec = ButtonSpec {
-                title: "0",
-                tooltip: BIT_TOOLTIPS[idx],
-                shortcut: BIT_SHORTCUTS[idx],
-                is_orange: false,
-                font_size: 9.0,
-                x,
-                y: 564.0,
-                width: 6.0,
-                height: 44.0,
-            };
-        }
-
-        specs
-    }
-
-    /// Restituisce i pulsanti visibili per ciascuna vista specifica.
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
-        match mode {
-            ViewMode::Standard => {
-                let mut v = Vec::with_capacity(32);
-                v.extend(keypad_button_specs(false));
-                v.extend(capsule_button_specs(false));
-                v.push(toggle_button_spec(mode));
-                v.push(second_button_spec_for_mode(mode));
-                v
-            }
-            ViewMode::Scientific => {
-                let mut v = Vec::with_capacity(39);
-                v.extend(keypad_button_specs(true));
-                v.extend(capsule_button_specs(true));
-                v.extend(scientific_button_specs());
-                v.push(toggle_button_spec(mode));
-                v.push(second_button_spec_for_mode(mode));
-                v
-            }
-            ViewMode::Programmer => {
-                let mut v = Vec::with_capacity(109);
-                v.extend(keypad_button_specs(true));
-                v.extend(hex_button_specs());
-                v.extend(bit_op_button_specs());
-                v.extend(capsule_button_specs(true));
-                v.extend(base_button_specs());
-                v.extend(bit_row_specs());
-                v.push(toggle_button_spec(mode));
-                v
-            }
-        }
-    }
-
-    /// Restituisce le specifiche di tutti i 127 pulsanti creati nell'applicazione.
-    #[must_use]
-    pub fn all_button_specs() -> Vec<ButtonSpec> {
-        let mut specs = Vec::with_capacity(127);
-        for k in keypad_button_specs(false) {
-            specs.push(k);
-        }
-        for c in capsule_button_specs(false) {
-            specs.push(c);
-        }
-        for s in scientific_button_specs() {
-            specs.push(s);
-        }
-        specs.push(toggle_button_spec(ViewMode::Standard));
-        specs.push(second_button_spec(false));
-        for h in hex_button_specs() {
-            specs.push(h);
-        }
-        for b in bit_op_button_specs() {
-            specs.push(b);
-        }
-        for base in base_button_specs() {
-            specs.push(base);
-        }
-        for bit in bit_row_specs() {
-            specs.push(bit);
-        }
-        specs
-    }
-
-    /// Mappa un'azione testuale nell'operazione corrispondente del motore RPN.
-    #[must_use]
-    pub fn action_to_op(action: &str) -> Option<Op> {
-        match action {
-            "+" => Some(Op::Add),
-            "-" | "−" => Some(Op::Sub),
-            "*" | "×" => Some(Op::Mul),
-            "/" | "÷" => Some(Op::Div),
-            "%" => Some(Op::Percent),
-            "+/−" | "neg" => Some(Op::Neg),
-            "x↔y" | "x⇄y" | "swap" => Some(Op::Swap),
-            "dup" => Some(Op::Dup),
-            "drop" => Some(Op::Drop),
-            "R↓" | "rd" => Some(Op::RollDown),
-            "R↑" | "ru" => Some(Op::RollUp),
-            "lastx" | "LASTx" | "last_x" | "LSTx" | "lstx" => Some(Op::LastX),
-            "clx" | "CLx" | "CLX" | "clear_x" => Some(Op::ClearX),
-            "MOD" | "mod" => Some(Op::Mod),
-            "nPr" | "npr" => Some(Op::Perm),
-            "nCr" | "ncr" => Some(Op::Comb),
-            "Δ%" | "dpct" => Some(Op::PercentChange),
-            // Scientifici Livello 1
-            "x²" | "sq" => Some(Op::Square),
-            "x³" | "cube" => Some(Op::Cube),
-            "xʸ" | "pow" => Some(Op::Pow),
-            "10ˣ" | "exp10" => Some(Op::Exp10),
-            "eˣ" | "e^x" | "exp" => Some(Op::Exp),
-            "EE" | "ee" => Some(Op::Ee),
-            "√" | "√x" | "sqrt" => Some(Op::Sqrt),
-            "∛" | "∛x" | "cbrt" => Some(Op::Cbrt),
-            "ln" => Some(Op::Ln),
-            "log" => Some(Op::Log10),
-            "sin" => Some(Op::Sin),
-            "cos" => Some(Op::Cos),
-            "tan" => Some(Op::Tan),
-            "sinh" => Some(Op::Sinh),
-            "cosh" => Some(Op::Cosh),
-            "tanh" => Some(Op::Tanh),
-            // Scientifici Livello 2
-            "1/x" | "inv" => Some(Op::Inv),
-            "ʸ√x" | "yroot" => Some(Op::NthRoot),
-            "π" | "pi" => Some(Op::Pi),
-            "e" => Some(Op::E),
-            "x!" | "fact" | "!" => Some(Op::Factorial),
-            "sin⁻¹" | "asin" => Some(Op::Asin),
-            "cos⁻¹" | "acos" => Some(Op::Acos),
-            "tan⁻¹" | "atan" => Some(Op::Atan),
-            "sinh⁻¹" | "asinh" => Some(Op::Asinh),
-            "cosh⁻¹" | "acosh" => Some(Op::Acosh),
-            "tanh⁻¹" | "atanh" => Some(Op::Atanh),
-            // Operazioni sui bit
-            "NOT" | "not" | "~" => Some(Op::BitNot),
-            "AND" | "and" | "&" => Some(Op::BitAnd),
-            "OR" | "or" | "|" => Some(Op::BitOr),
-            "XOR" | "xor" | "^" => Some(Op::BitXor),
-            "<<" | "shl" => Some(Op::Shl),
-            ">>" | "shr" => Some(Op::Shr),
-            "ROL" | "rol" => Some(Op::RotateLeft),
-            "ROR" | "ror" => Some(Op::RotateRight),
-            "BSWAP" | "bswap" => Some(Op::ByteFlip),
-            // Conversioni gradi/ore ↔ minuti/secondi (Fase 8t)
-            "→HMS" | "->HMS" | "hms" | "HMS" => Some(Op::ToHms),
-            "→H" | "->H" | "h" | "H" => Some(Op::ToH),
-            _ => None,
-        }
     }
 
     /// Riferimenti alle voci del menu Formato numerico per aggiornare le spunte.
@@ -3284,94 +2067,6 @@ mod macos {
                 eprintln!("niente da annullare");
             }
             self.update_display_with(&engine, &buffer, *pending);
-        }
-    }
-
-    /// Mappa le scorciatoie con il modificatore `⌥` (Option + lettera o cifra).
-    #[must_use]
-    pub fn option_key_to_action(key: &str) -> Option<&'static str> {
-        match key {
-            // Funzioni scientifiche Livello 1 (12)
-            "u" | "U" => Some("x²"),
-            "3" => Some("x³"),
-            "w" | "W" => Some("xʸ"),
-            "d" | "D" => Some("10ˣ"),
-            "x" | "X" => Some("eˣ"),
-            "s" | "S" => Some("sin"),
-            "c" | "C" => Some("cos"),
-            "t" | "T" => Some("tan"),
-            "h" | "H" => Some("sinh"),
-            "o" | "O" => Some("cosh"),
-            "z" | "Z" => Some("tanh"),
-            "i" | "I" => Some("1/x"),
-            // Funzioni scientifiche Livello 2 (12)
-            "q" | "Q" => Some("√x"),
-            "b" | "B" => Some("∛x"),
-            "y" | "Y" => Some("ʸ√x"),
-            "g" | "G" => Some("log"),
-            "l" | "L" => Some("ln"),
-            "j" | "J" => Some("sin⁻¹"),
-            "k" | "K" => Some("cos⁻¹"),
-            "v" | "V" => Some("tan⁻¹"),
-            "4" => Some("sinh⁻¹"),
-            "5" => Some("cosh⁻¹"),
-            "6" => Some("tanh⁻¹"),
-            "f" | "F" => Some("x!"),
-            // Costanti e notazione (seconda funzione di 1 e 2, tasto EE)
-            "p" | "P" => Some("π"),
-            "e" | "E" => Some("e"),
-            "n" | "N" => Some("EE"),
-            // Comandi registri di memoria
-            "m" | "M" => Some("STO"),
-            "r" | "R" => Some("RCL"),
-            // Tasto seconda funzione (2º)
-            "2" => Some("2º"),
-            // Commutatore angolare gradi/radianti
-            "a" | "A" => Some("deg_rad_toggle"),
-            // Variazione percentuale (tasto Δ%, quinta colonna)
-            "%" => Some("Δ%"),
-            _ => None,
-        }
-    }
-
-    /// Mappa l'input da tastiera (NSEvent::charactersIgnoringModifiers) nell'azione corrispondente.
-    #[must_use]
-    pub fn key_to_action(key: &str) -> Option<&'static str> {
-        match key {
-            "0" => Some("0"),
-            "1" => Some("1"),
-            "2" => Some("2"),
-            "3" => Some("3"),
-            "4" => Some("4"),
-            "5" => Some("5"),
-            "6" => Some("6"),
-            "7" => Some("7"),
-            "8" => Some("8"),
-            "9" => Some("9"),
-            "," => Some(","),
-            "." => Some("."),
-            "\r" | "\n" | "\u{3}" => Some("enter"),
-            "+" => Some("+"),
-            "-" => Some("−"),
-            "*" => Some("×"),
-            "/" => Some("÷"),
-            "%" => Some("%"),
-            "&" => Some("AND"),
-            "|" => Some("OR"),
-            "^" => Some("XOR"),
-            "~" => Some("NOT"),
-            "\u{1b}" => Some("C"),
-            "\u{8}" | "\u{7f}" => Some("⌫"),
-            "n" => Some("+/−"),
-            "x" => Some("x↔y"),
-            "l" | "L" => Some("LSTx"),
-            "D" => Some("drop"),
-            "r" => Some("R↓"),
-            "R" => Some("R↑"),
-            "m" | "M" => Some("MOD"),
-            "C" => Some("nCr"),
-            "P" => Some("nPr"),
-            _ => None,
         }
     }
 
@@ -6880,33 +5575,21 @@ mod tests {
     #[test]
     fn test_scientific_twelve_inverse_pairs_actions() {
         // Verifica per ognuno dei 12 tasti la coppia (azione di 1º, azione di 2º)
-        // controllando l'effettiva operazione RPN associata (Op)
-        let expected_pairs = [
-            (Op::Square, Op::Sqrt),   // 1: x² / √x
-            (Op::Cube, Op::Cbrt),     // 2: x³ / ∛x
-            (Op::Pow, Op::NthRoot),   // 3: xʸ / ʸ√x
-            (Op::Exp10, Op::Log10),   // 4: 10ˣ / log
-            (Op::Exp, Op::Ln),        // 5: eˣ / ln
-            (Op::Sin, Op::Asin),      // 6: sin / sin⁻¹
-            (Op::Cos, Op::Acos),      // 7: cos / cos⁻¹
-            (Op::Tan, Op::Atan),      // 8: tan / tan⁻¹
-            (Op::Sinh, Op::Asinh),    // 9: sinh / sinh⁻¹
-            (Op::Cosh, Op::Acosh),    // 10: cosh / cosh⁻¹
-            (Op::Tanh, Op::Atanh),    // 11: tanh / tanh⁻¹
-            (Op::Inv, Op::Factorial), // 12: 1/x / x!
-        ];
+        // controllando la perfetta corrispondenza con la tavola condivisa INVERSE_PAIRS
+        assert_eq!(INVERSE_PAIRS.len(), 12);
 
-        for (idx, &(expected_op1, expected_op2)) in expected_pairs.iter().enumerate() {
-            let op1 = scientific_op_for_slot(idx, false)
-                .unwrap_or_else(|| panic!("Slot {idx} livello 1 deve avere un'operazione"));
-            let op2 = scientific_op_for_slot(idx, true)
-                .unwrap_or_else(|| panic!("Slot {idx} livello 2 deve avere un'operazione"));
+        for pair in &INVERSE_PAIRS {
+            let op1 = scientific_op_for_slot(pair.slot, false)
+                .unwrap_or_else(|| panic!("Slot {} livello 1 deve avere un'operazione", pair.slot));
+            let op2 = scientific_op_for_slot(pair.slot, true)
+                .unwrap_or_else(|| panic!("Slot {} livello 2 deve avere un'operazione", pair.slot));
 
+            let (expected_op1, expected_op2) = pair.ops().unwrap();
             assert_eq!(
                 op1,
                 expected_op1,
                 "Slot {} livello 1: {:?} != {:?}",
-                idx + 1,
+                pair.slot + 1,
                 op1,
                 expected_op1
             );
@@ -6914,7 +5597,7 @@ mod tests {
                 op2,
                 expected_op2,
                 "Slot {} livello 2: {:?} != {:?}",
-                idx + 1,
+                pair.slot + 1,
                 op2,
                 expected_op2
             );
@@ -7591,5 +6274,75 @@ mod tests {
             "220"
         );
         assert_eq!(controller.ivars().display_y.stringValue().to_string(), "");
+    }
+
+    #[test]
+    fn test_drawn_labels_match_layout_table() {
+        // Verifica che le etichette disegnate su macOS corrispondano a quelle definite nella tavola condivisa rpn-layout.
+        // Questo test impedisce che macOS e rpn-layout divergano in futuro.
+
+        // 1. Vista Standard: tutti i 32 tasti disegnati devono corrispondere al catalogo
+        let std_buttons = buttons_for_view(ViewMode::Standard);
+        let std_catalog = catalog_for_view(ViewMode::Standard);
+        assert_eq!(std_buttons.len(), 32);
+        assert_eq!(std_catalog.len(), 32);
+
+        for btn in &std_buttons {
+            let found = std_catalog.iter().any(|cat| cat.primary_label == btn.title);
+            assert!(
+                found,
+                "Tasto standard con etichetta '{}' non trovato nel catalogo condiviso",
+                btn.title
+            );
+        }
+
+        // Verifica le seconde funzioni bivalenti di standard (1 -> π, 2 -> e, ⌫ -> CLX)
+        let cat_1 = std_catalog.iter().find(|k| k.primary_label == "1").unwrap();
+        assert_eq!(cat_1.secondary_label, Some("π"));
+        let cat_2 = std_catalog.iter().find(|k| k.primary_label == "2").unwrap();
+        assert_eq!(cat_2.secondary_label, Some("e"));
+        let cat_bs = std_catalog.iter().find(|k| k.primary_label == "⌫").unwrap();
+        assert_eq!(cat_bs.secondary_label, Some("CLX"));
+
+        // 2. Vista Scientifica: i 12 slot scientifici mostrano entrambe le etichette delle 12 coppie inverse
+        for pair in &INVERSE_PAIRS {
+            let slot = &SCI_SLOTS[pair.slot];
+            assert_eq!(slot.level1_title, pair.direct_label);
+            assert_eq!(slot.level2_title, pair.inverse_label);
+        }
+
+        let sci_buttons = buttons_for_view(ViewMode::Scientific);
+        let sci_catalog = catalog_for_view(ViewMode::Scientific);
+        for btn in &sci_buttons {
+            let found = sci_catalog.iter().any(|cat| {
+                cat.primary_label == btn.title || cat.secondary_label == Some(btn.title)
+            });
+            assert!(
+                found,
+                "Tasto scientifico con etichetta '{}' non trovato nel catalogo",
+                btn.title
+            );
+        }
+
+        // Tasto angolare nel display scientifico
+        let angle_btn = angle_button_spec(AngleMode::Deg);
+        assert_eq!(angle_btn.title, angle_mode_label(AngleMode::Deg));
+
+        // 3. Vista Programmatore: tutti i 109 tasti disegnati corrispondono al catalogo
+        let prog_buttons = buttons_for_view(ViewMode::Programmer);
+        let prog_catalog = catalog_for_view(ViewMode::Programmer);
+        assert_eq!(prog_buttons.len(), 109);
+        assert_eq!(prog_catalog.len(), 109);
+
+        for btn in &prog_buttons {
+            let found = prog_catalog
+                .iter()
+                .any(|cat| cat.primary_label == btn.title);
+            assert!(
+                found,
+                "Tasto programmatore con etichetta '{}' non trovato nel catalogo",
+                btn.title
+            );
+        }
     }
 }

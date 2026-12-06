@@ -1,0 +1,11 @@
+[package]
+name = "rpn-layout"
+description = "Tavola condivisa della tastiera, geometrie e catalogo dei tasti per RPN."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+rpn-core.workspace = true
