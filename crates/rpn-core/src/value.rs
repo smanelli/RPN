@@ -438,6 +438,20 @@ mod tests {
             format_value_styled(&Value::Real(std::f64::consts::PI), Base::Dec, frac1000),
             "3 16/113"
         );
+        // Negativi interi: il segno non deve sparire. Misurato sul codice del primo
+        // tentativo: `-3` usciva `3` (il ritorno anticipato di `as_fraction` perdeva il segno).
+        assert_eq!(
+            format_value_styled(&Value::Real(-3.0), Base::Dec, frac1000),
+            "-3"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(-1.0), Base::Dec, frac1000),
+            "-1"
+        );
+        assert_eq!(
+            format_value_styled(&Value::Real(-0.5), Base::Dec, frac1000),
+            "-1/2"
+        );
         let frac10 = DisplayStyle {
             format: DisplayFormat::Frac,
             decimals: 0,

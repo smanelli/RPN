@@ -20,11 +20,14 @@ pub fn as_fraction(v: f64, max_denominator: u16) -> Option<(i64, u64, u64)> {
     let mut x = x.fract();
 
     if x < f64::EPSILON {
-        return if integer_part == 0 {
-            Some((0, 0, 1))
+        // Il segno va applicato anche qui: `integer_part` viene da `x.abs()`, quindi un
+        // intero negativo usciva positivo (misurato: -3 -> "3" in formato Frac).
+        let signed_integer = if v.is_sign_negative() {
+            -integer_part
         } else {
-            Some((integer_part, 0, 1))
+            integer_part
         };
+        return Some((signed_integer, 0, 1));
     }
 
     let mut p0 = 0i64;
