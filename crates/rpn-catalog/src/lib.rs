@@ -12,6 +12,14 @@ pub struct Conversion {
     pub kind: ConversionKind,
 }
 
+impl Conversion {
+    /// Restituisce l'etichetta sintetica per la presentazione nei menu (es. "m → ft").
+    #[must_use]
+    pub fn menu_label(&self) -> String {
+        format!("{} → {}", self.symbol_from, self.symbol_to)
+    }
+}
+
 /// Il tipo di conversione: lineare (fattore di scala) o affine (fattore di scala + offset).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ConversionKind {
@@ -51,6 +59,18 @@ pub struct Family {
     pub conversions: &'static [Conversion],
 }
 
+impl Family {
+    /// Restituisce il nome formattato per la presentazione nei menu (es. "Lunghezza", "Massa").
+    #[must_use]
+    pub fn menu_title(&self) -> String {
+        let mut chars = self.name.chars();
+        match chars.next() {
+            None => String::new(),
+            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        }
+    }
+}
+
 /// Una costante fisica fondamentale o standard.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Constant {
@@ -58,6 +78,14 @@ pub struct Constant {
     pub name: &'static str,
     pub value: f64,
     pub unit: &'static str,
+}
+
+impl Constant {
+    /// Restituisce l'etichetta per la presentazione nei menu (es. "c — velocità della luce nel vuoto").
+    #[must_use]
+    pub fn menu_label(&self) -> String {
+        format!("{} — {}", self.symbol, self.name)
+    }
 }
 
 // ============================================================================
@@ -891,6 +919,12 @@ pub fn get_conversion(index: u16) -> Option<&'static Conversion> {
     CONVERSIONS.get(index as usize)
 }
 
+/// Trova l'indice `u16` della conversione all'interno della tabella piatta `CONVERSIONS`.
+#[must_use]
+pub fn find_conversion_index(conv: &Conversion) -> Option<u16> {
+    CONVERSIONS.iter().position(|c| c == conv).map(|i| i as u16)
+}
+
 /// Restituisce la famiglia di appartenenza della conversione all'indice dato, o `None`.
 #[must_use]
 pub fn get_conversion_family(index: u16) -> Option<&'static str> {
@@ -909,6 +943,12 @@ pub fn get_conversion_family(index: u16) -> Option<&'static str> {
 #[must_use]
 pub fn get_constant(index: u16) -> Option<&'static Constant> {
     CONSTANTS.get(index as usize)
+}
+
+/// Trova l'indice `u16` della costante all'interno di `CONSTANTS`.
+#[must_use]
+pub fn find_constant_index(c: &Constant) -> Option<u16> {
+    CONSTANTS.iter().position(|k| k == c).map(|i| i as u16)
 }
 
 /// Errore di ricerca conversione nel catalogo.
@@ -1266,5 +1306,29 @@ mod tests {
         let ft_val = m_to_ft.kind.convert(m_init);
         let m_back = ft_to_m.kind.convert(ft_val);
         assert!((m_back - m_init).abs() < 1e-14);
+    }
+
+    #[test]
+    fn test_menu_presentation_and_index_lookup() {
+        // Verifica che tutte le famiglie abbiano un titolo non vuoto con iniziale maiuscola
+        for fam in FAMILIES {
+            let title = fam.menu_title();
+            assert!(!title.is_empty());
+            assert!(title.chars().next().unwrap().is_uppercase());
+        }
+
+        // Verifica che tutte le conversioni abbiano etichetta formato "from → to"
+        for (i, conv) in CONVERSIONS.iter().enumerate() {
+            let label = conv.menu_label();
+            assert_eq!(label, format!("{} → {}", conv.symbol_from, conv.symbol_to));
+            assert_eq!(find_conversion_index(conv), Some(i as u16));
+        }
+
+        // Verifica che tutte le costanti abbiano etichetta formato "simbolo — nome"
+        for (i, c) in CONSTANTS.iter().enumerate() {
+            let label = c.menu_label();
+            assert_eq!(label, format!("{} — {}", c.symbol, c.name));
+            assert_eq!(find_constant_index(c), Some(i as u16));
+        }
     }
 }

@@ -110,6 +110,9 @@ pub mod win {
     pub const IDM_DENOMINATOR_1000: usize = 1062;
     pub const IDM_DENOMINATOR_10000: usize = 1063;
 
+    pub const IDM_CONV_BASE: usize = 2000;
+    pub const IDM_CONST_BASE: usize = 3000;
+
     #[repr(i32)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     #[allow(dead_code)]
@@ -464,6 +467,28 @@ pub mod win {
             }
         }
 
+        pub fn apply_conversion(&mut self, hwnd: HWND, index: u16) {
+            self.pending = PendingState::None;
+            self.push_number();
+            let _ = self.engine.apply(Op::Conv(index));
+            if !hwnd.is_invalid() {
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+        }
+
+        pub fn apply_constant(&mut self, hwnd: HWND, index: u16) {
+            self.pending = PendingState::None;
+            self.push_number();
+            let _ = self.engine.apply(Op::Const(index));
+            if !hwnd.is_invalid() {
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, true);
+                }
+            }
+        }
+
         fn push_number(&mut self) {
             if !self.buffer.is_empty() {
                 let normalized = self.buffer.replace(',', ".");
@@ -759,7 +784,59 @@ pub mod win {
             );
             let _ = AppendMenuW(menu_bar, MF_POPUP, menu_format.0 as usize, w!("&Formato"));
 
-            // 5. Menu Aspetto
+            // 5. Menu Conversioni
+            let menu_conv = CreatePopupMenu().unwrap_or_default();
+            let conv_specs =
+                crate::spec::build_conversion_menu_spec(rpn_core::rpn_catalog::FAMILIES);
+            for fam in &conv_specs {
+                let fam_menu = CreatePopupMenu().unwrap_or_default();
+                for item in &fam.items {
+                    let label_wide: Vec<u16> = item
+                        .label
+                        .encode_utf16()
+                        .chain(std::iter::once(0))
+                        .collect();
+                    let _ = AppendMenuW(
+                        fam_menu,
+                        MF_STRING,
+                        IDM_CONV_BASE + item.index as usize,
+                        PCWSTR(label_wide.as_ptr()),
+                    );
+                }
+                let fam_wide: Vec<u16> = fam
+                    .family_name
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = AppendMenuW(
+                    menu_conv,
+                    MF_POPUP,
+                    fam_menu.0 as usize,
+                    PCWSTR(fam_wide.as_ptr()),
+                );
+            }
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_conv.0 as usize, w!("&Conversioni"));
+
+            // 6. Menu Costanti
+            let menu_const = CreatePopupMenu().unwrap_or_default();
+            let const_specs =
+                crate::spec::build_constant_menu_spec(rpn_core::rpn_catalog::CONSTANTS);
+            for item in &const_specs {
+                let label_wide: Vec<u16> = item
+                    .label
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let _ = AppendMenuW(
+                    menu_const,
+                    MF_STRING,
+                    IDM_CONST_BASE + item.index as usize,
+                    PCWSTR(label_wide.as_ptr()),
+                );
+            }
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_const.0 as usize, w!("C&ostanti"));
+
+            // 7. Menu Aspetto
             let menu_appearance = CreatePopupMenu().unwrap_or_default();
             let _ = AppendMenuW(
                 menu_appearance,
@@ -2106,6 +2183,20 @@ pub mod win {
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, true);
                 }
+            }
+            conv_id
+                if (IDM_CONV_BASE..IDM_CONV_BASE + rpn_core::rpn_catalog::CONVERSIONS.len())
+                    .contains(&conv_id) =>
+            {
+                let index = (conv_id - IDM_CONV_BASE) as u16;
+                state.apply_conversion(hwnd, index);
+            }
+            const_id
+                if (IDM_CONST_BASE..IDM_CONST_BASE + rpn_core::rpn_catalog::CONSTANTS.len())
+                    .contains(&const_id) =>
+            {
+                let index = (const_id - IDM_CONST_BASE) as u16;
+                state.apply_constant(hwnd, index);
             }
             IDC_BTN_TOGGLE => {
                 let next_mode = state.view_mode.cycle();

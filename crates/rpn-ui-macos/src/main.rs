@@ -1041,6 +1041,28 @@ mod macos {
             fn convert_to_h_action(&self, _sender: Option<&AnyObject>) {
                 self.convert_to_h();
             }
+
+            /// Action per applicare una conversione del catalogo tramite tag del menu item.
+            #[unsafe(method(applyConversion:))]
+            fn apply_conversion_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    if tag >= 0 && tag <= u16::MAX as isize {
+                        self.apply_conversion(tag as u16);
+                    }
+                }
+            }
+
+            /// Action per inserire una costante del catalogo tramite tag del menu item.
+            #[unsafe(method(applyConstant:))]
+            fn apply_constant_action(&self, sender: Option<&AnyObject>) {
+                if let Some(obj) = sender {
+                    let tag: isize = unsafe { msg_send![obj, tag] };
+                    if tag >= 0 && tag <= u16::MAX as isize {
+                        self.apply_constant(tag as u16);
+                    }
+                }
+            }
         }
     );
 
@@ -1474,6 +1496,30 @@ mod macos {
 
         pub fn convert_to_h(&self) {
             self.handle_action("→H");
+        }
+
+        pub fn apply_conversion(&self, index: u16) {
+            let mut pending = self.ivars().pending.borrow_mut();
+            let mut engine = self.ivars().engine.borrow_mut();
+            let mut buffer = self.ivars().buffer.borrow_mut();
+            *pending = PendingState::None;
+            Self::push_number(&mut engine, &mut buffer);
+            if let Err(err) = engine.apply(Op::Conv(index)) {
+                eprintln!("rpn: {err}");
+            }
+            self.update_display_with(&engine, &buffer, *pending);
+        }
+
+        pub fn apply_constant(&self, index: u16) {
+            let mut pending = self.ivars().pending.borrow_mut();
+            let mut engine = self.ivars().engine.borrow_mut();
+            let mut buffer = self.ivars().buffer.borrow_mut();
+            *pending = PendingState::None;
+            Self::push_number(&mut engine, &mut buffer);
+            if let Err(err) = engine.apply(Op::Const(index)) {
+                eprintln!("rpn: {err}");
+            }
+            self.update_display_with(&engine, &buffer, *pending);
         }
 
         #[cfg_attr(not(test), allow(dead_code))]
@@ -2467,6 +2513,141 @@ mod macos {
         field
     }
 
+    /// Specifica per una voce del menu conversioni.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ConversionMenuItemSpec {
+        pub label: String,
+        pub index: u16,
+        pub op: Op,
+    }
+
+    /// Specifica per un sottomenu di famiglia di conversioni.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ConversionFamilyMenuSpec {
+        pub family_name: String,
+        pub items: Vec<ConversionMenuItemSpec>,
+    }
+
+    /// Specifica per una voce del menu costanti.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ConstantMenuItemSpec {
+        pub label: String,
+        pub index: u16,
+        pub op: Op,
+    }
+
+    /// Costruisce l'elenco delle voci di menu per le conversioni a partire dalle famiglie del catalogo.
+    #[must_use]
+    pub fn build_conversion_menu_spec(
+        families: &[rpn_core::rpn_catalog::Family],
+    ) -> Vec<ConversionFamilyMenuSpec> {
+        let mut result = Vec::with_capacity(families.len());
+        let mut fallback_idx: u16 = 0;
+        for family in families {
+            let mut items = Vec::with_capacity(family.conversions.len());
+            for conv in family.conversions {
+                let idx =
+                    rpn_core::rpn_catalog::find_conversion_index(conv).unwrap_or(fallback_idx);
+                items.push(ConversionMenuItemSpec {
+                    label: conv.menu_label(),
+                    index: idx,
+                    op: Op::Conv(idx),
+                });
+                fallback_idx += 1;
+            }
+            result.push(ConversionFamilyMenuSpec {
+                family_name: family.menu_title(),
+                items,
+            });
+        }
+        result
+    }
+
+    /// Costruisce l'elenco delle voci di menu per le costanti a partire dalle costanti del catalogo.
+    #[must_use]
+    pub fn build_constant_menu_spec(
+        constants: &[rpn_core::rpn_catalog::Constant],
+    ) -> Vec<ConstantMenuItemSpec> {
+        let mut items = Vec::with_capacity(constants.len());
+        for (i, c) in constants.iter().enumerate() {
+            let idx = rpn_core::rpn_catalog::find_constant_index(c).unwrap_or(i as u16);
+            items.push(ConstantMenuItemSpec {
+                label: c.menu_label(),
+                index: idx,
+                op: Op::Const(idx),
+            });
+        }
+        items
+    }
+
+    /// Crea il menu Conversioni con un sottomenu per ogni famiglia e una voce per ciascuna conversione.
+    pub fn create_conversion_menu(
+        controller: &Retained<RpnController>,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSMenuItem> {
+        let menu_item = NSMenuItem::new(mtm);
+        menu_item.setTitle(ns_string!("Conversioni"));
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Conversioni"));
+
+        let conv_specs = build_conversion_menu_spec(rpn_core::rpn_catalog::FAMILIES);
+        for fam in conv_specs {
+            let fam_item = NSMenuItem::new(mtm);
+            let fam_title = NSString::from_str(&fam.family_name);
+            fam_item.setTitle(&fam_title);
+            let fam_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &fam_title);
+
+            for item in fam.items {
+                let item_title = NSString::from_str(&item.label);
+                let conv_item = unsafe {
+                    NSMenuItem::initWithTitle_action_keyEquivalent(
+                        NSMenuItem::alloc(mtm),
+                        &item_title,
+                        Some(sel!(applyConversion:)),
+                        ns_string!(""),
+                    )
+                };
+                conv_item.setTag(item.index as isize);
+                unsafe { conv_item.setTarget(Some(controller)) };
+                fam_menu.addItem(&conv_item);
+            }
+
+            fam_item.setSubmenu(Some(&fam_menu));
+            menu.addItem(&fam_item);
+        }
+
+        menu_item.setSubmenu(Some(&menu));
+        menu_item
+    }
+
+    /// Crea il menu Costanti con una voce per ciascuna costante fisica fondamentale.
+    pub fn create_constant_menu(
+        controller: &Retained<RpnController>,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSMenuItem> {
+        let menu_item = NSMenuItem::new(mtm);
+        menu_item.setTitle(ns_string!("Costanti"));
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Costanti"));
+
+        let const_specs = build_constant_menu_spec(rpn_core::rpn_catalog::CONSTANTS);
+        for item in const_specs {
+            let item_title = NSString::from_str(&item.label);
+            let const_item = unsafe {
+                NSMenuItem::initWithTitle_action_keyEquivalent(
+                    NSMenuItem::alloc(mtm),
+                    &item_title,
+                    Some(sel!(applyConstant:)),
+                    ns_string!(""),
+                )
+            };
+            const_item.setTag(item.index as isize);
+            unsafe { const_item.setTarget(Some(controller)) };
+            menu.addItem(&const_item);
+        }
+
+        menu_item.setSubmenu(Some(&menu));
+        menu_item
+    }
+
     /// Crea il sottomenu Formato numerico con le voci Norm, Fix, Sci, Eng e i decimali 0..=9.
     pub fn create_format_menu(
         controller: &Retained<RpnController>,
@@ -2836,7 +3017,15 @@ mod macos {
         let (format_menu_item, _format_menu) = create_format_menu(&controller, mtm);
         main_menu.addItem(&format_menu_item);
 
-        // 5. Menu Finestra (Riduci e Zoom)
+        // 5. Menu Conversioni
+        let conversion_menu_item = create_conversion_menu(&controller, mtm);
+        main_menu.addItem(&conversion_menu_item);
+
+        // 6. Menu Costanti
+        let constant_menu_item = create_constant_menu(&controller, mtm);
+        main_menu.addItem(&constant_menu_item);
+
+        // 7. Menu Finestra (Riduci e Zoom)
         let window_menu_item = NSMenuItem::new(mtm);
         let window_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Finestra"));
 
@@ -3252,7 +3441,7 @@ mod macos {
 mod tests {
     use super::macos::*;
     use objc2::rc::Retained;
-    use objc2::{DefinedClass, MainThreadOnly, sel};
+    use objc2::{DefinedClass, MainThreadOnly, msg_send, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSAttributedStringNSStringDrawing, NSButton, NSColor, NSColorSpace, NSControlStateValueOff,
@@ -6641,6 +6830,255 @@ mod tests {
                 "Tasto programmatore con etichetta '{}' non trovato nel catalogo",
                 btn.title
             );
+        }
+    }
+
+    #[test]
+    fn test_macos_menu_counts_and_labels_match_catalog() {
+        use rpn_core::rpn_catalog::{CONSTANTS, CONVERSIONS, FAMILIES};
+
+        let conv_menu = build_conversion_menu_spec(FAMILIES);
+        assert_eq!(conv_menu.len(), FAMILIES.len(), "numero famiglie identico");
+
+        let total_conv_items: usize = conv_menu.iter().map(|f| f.items.len()).sum();
+        assert_eq!(
+            total_conv_items,
+            CONVERSIONS.len(),
+            "numero conversioni identico: nè una in più nè una in meno"
+        );
+
+        for (fam_idx, fam_spec) in conv_menu.iter().enumerate() {
+            let expected_fam = &FAMILIES[fam_idx];
+            assert_eq!(fam_spec.family_name, expected_fam.menu_title());
+            assert_eq!(fam_spec.items.len(), expected_fam.conversions.len());
+
+            for (conv_idx, item) in fam_spec.items.iter().enumerate() {
+                let expected_conv = &expected_fam.conversions[conv_idx];
+                assert_eq!(item.label, expected_conv.menu_label());
+                assert_eq!(item.op, Op::Conv(item.index));
+            }
+        }
+
+        let const_menu = build_constant_menu_spec(CONSTANTS);
+        assert_eq!(
+            const_menu.len(),
+            CONSTANTS.len(),
+            "numero costanti identico: nè una in più nè una in meno"
+        );
+
+        for (i, item) in const_menu.iter().enumerate() {
+            let expected_const = &CONSTANTS[i];
+            assert_eq!(item.label, expected_const.menu_label());
+            assert_eq!(item.index, i as u16);
+            assert_eq!(item.op, Op::Const(i as u16));
+        }
+
+        // Verifica anche la generazione reale degli elementi NSMenu / NSMenuItem
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        let conv_menu_item = create_conversion_menu(&controller, mtm);
+        let conv_nsmenu = conv_menu_item.submenu().expect("submenu conversioni");
+        assert_eq!(conv_nsmenu.numberOfItems(), FAMILIES.len() as isize);
+
+        let mut actual_conv_count = 0;
+        for fam_idx in 0..conv_nsmenu.numberOfItems() {
+            let fam_item = conv_nsmenu.itemAtIndex(fam_idx).expect("item famiglia");
+            let fam_sub = fam_item.submenu().expect("sottomenu famiglia");
+            actual_conv_count += fam_sub.numberOfItems();
+        }
+        assert_eq!(actual_conv_count, CONVERSIONS.len() as isize);
+
+        let const_menu_item = create_constant_menu(&controller, mtm);
+        let const_nsmenu = const_menu_item.submenu().expect("submenu costanti");
+        assert_eq!(const_nsmenu.numberOfItems(), CONSTANTS.len() as isize);
+    }
+
+    #[test]
+    fn test_macos_conversion_index_not_off_by_one() {
+        use rpn_core::rpn_catalog::FAMILIES;
+
+        let conv_menu = build_conversion_menu_spec(FAMILIES);
+        let item_10 = &conv_menu[0].items[9];
+        assert_eq!(item_10.index, 9);
+        assert_eq!(item_10.label, "km → nmi");
+
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        controller.handle_action("1");
+        controller.handle_action(".");
+        controller.handle_action("8");
+        controller.handle_action("5");
+        controller.handle_action("2");
+        controller.apply_conversion(item_10.index);
+
+        let top = controller.ivars().engine.borrow().top().unwrap();
+        match top {
+            Value::Real(v) => assert!((v - 1.0).abs() < 1e-12, "1.852 km == 1.0 nmi"),
+            _ => panic!("atteso valore reale"),
+        }
+    }
+
+    #[test]
+    fn test_macos_menu_divergence_fails_when_catalog_changes() {
+        use rpn_core::rpn_catalog::{
+            CONSTANTS, CONVERSIONS, Constant, Conversion, ConversionKind, FAMILIES, Family,
+        };
+
+        let extra_conv = Conversion {
+            from: "anno luce",
+            to: "chilometro",
+            symbol_from: "ly",
+            symbol_to: "km",
+            kind: ConversionKind::Linear(9.4607304725808e12),
+        };
+        let extra_conversions: &'static [Conversion] =
+            Box::leak(vec![extra_conv].into_boxed_slice());
+        let extra_family = Family {
+            name: "astronomia",
+            conversions: extra_conversions,
+        };
+
+        let mut dynamic_families = FAMILIES.to_vec();
+        dynamic_families.push(extra_family);
+
+        let augmented_menu = build_conversion_menu_spec(&dynamic_families);
+        assert_eq!(augmented_menu.len(), 11);
+        assert_ne!(augmented_menu.len(), FAMILIES.len());
+
+        let total_aug_items: usize = augmented_menu.iter().map(|f| f.items.len()).sum();
+        assert_eq!(total_aug_items, CONVERSIONS.len() + 1);
+        assert_ne!(total_aug_items, CONVERSIONS.len());
+
+        let extra_const = Constant {
+            symbol: "eps_0",
+            name: "costante dielettrica del vuoto",
+            value: 8.8541878128e-12,
+            unit: "F/m",
+        };
+        let mut dynamic_constants = CONSTANTS.to_vec();
+        dynamic_constants.push(extra_const);
+
+        let augmented_constants = build_constant_menu_spec(&dynamic_constants);
+        assert_eq!(augmented_constants.len(), 11);
+        assert_ne!(augmented_constants.len(), CONSTANTS.len());
+    }
+
+    #[test]
+    fn test_macos_action_independent_of_displayed_label() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        // Creiamo un NSMenuItem con titolo completamente falso/modificato
+        let fake_title = NSString::from_str("ETICHETTA_FALSA_COMPLETAMENTE_MODIFICATA");
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &fake_title,
+                Some(sel!(applyConversion:)),
+                ns_string!(""),
+            )
+        };
+        // Tag 9 = km → nmi
+        item.setTag(9);
+
+        controller.handle_action("1");
+        controller.handle_action(".");
+        controller.handle_action("8");
+        controller.handle_action("5");
+        controller.handle_action("2");
+
+        // Invoca l'action Objective-C tramite msg_send passando il menu item come sender
+        unsafe {
+            let _: () = msg_send![&*controller, applyConversion: &*item];
+        }
+
+        let top = controller.ivars().engine.borrow().top().unwrap();
+        match top {
+            Value::Real(v) => assert!(
+                (v - 1.0).abs() < 1e-12,
+                "L'azione usa il tag 9, non il testo"
+            ),
+            _ => panic!("atteso reale"),
+        }
+
+        // Modifica solo il tag a 0 (m → ft) lasciando l'etichetta falsa
+        item.setTag(0);
+        controller.handle_action("1");
+        controller.handle_action("0");
+        controller.handle_action("0");
+        unsafe {
+            let _: () = msg_send![&*controller, applyConversion: &*item];
+        }
+        let top2 = controller.ivars().engine.borrow().top().unwrap();
+        match top2 {
+            Value::Real(v) => assert!((v - 328.0839895).abs() < 1e-3, "L'azione segue il tag 0"),
+            _ => panic!("atteso reale"),
+        }
+
+        // Costante con etichetta falsa e tag 0 (c)
+        let const_item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &fake_title,
+                Some(sel!(applyConstant:)),
+                ns_string!(""),
+            )
+        };
+        const_item.setTag(0);
+        unsafe {
+            let _: () = msg_send![&*controller, applyConstant: &*const_item];
+        }
+        let top_const = controller.ivars().engine.borrow().top().unwrap();
+        match top_const {
+            Value::Real(v) => assert_eq!(v, 299_792_458.0),
+            _ => panic!("atteso valore di c"),
         }
     }
 }

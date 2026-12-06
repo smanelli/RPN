@@ -498,6 +498,8 @@ pub struct UiWidgets {
     pub decimals_action: gio::SimpleAction,
     pub denominator_action: gio::SimpleAction,
     pub appearance_action: gio::SimpleAction,
+    pub conversion_action: gio::SimpleAction,
+    pub constant_action: gio::SimpleAction,
     pub angle_button: gtk4::Button,
     pub toggle_button: gtk4::Button,
     pub second_button: gtk4::Button,
@@ -975,6 +977,38 @@ impl AppController {
         );
     }
 
+    /// Applica una conversione dal catalogo all'indice specificato.
+    pub fn apply_conversion(&self, index: u16) {
+        let mut pending = self.0.pending.borrow_mut();
+        let mut engine = self.0.engine.borrow_mut();
+        let mut buffer = self.0.buffer.borrow_mut();
+        *pending = PendingState::None;
+        Self::push_number(&mut engine, &mut buffer);
+        if let Err(err) = engine.apply(Op::Conv(index)) {
+            eprintln!("rpn: {err}");
+        }
+        drop(engine);
+        drop(buffer);
+        drop(pending);
+        self.update_display();
+    }
+
+    /// Applica una costante dal catalogo all'indice specificato.
+    pub fn apply_constant(&self, index: u16) {
+        let mut pending = self.0.pending.borrow_mut();
+        let mut engine = self.0.engine.borrow_mut();
+        let mut buffer = self.0.buffer.borrow_mut();
+        *pending = PendingState::None;
+        Self::push_number(&mut engine, &mut buffer);
+        if let Err(err) = engine.apply(Op::Const(index)) {
+            eprintln!("rpn: {err}");
+        }
+        drop(engine);
+        drop(buffer);
+        drop(pending);
+        self.update_display();
+    }
+
     /// Gestione del clic su uno dei 12 slot scientifici stabili.
     pub fn handle_sci_click(&self, slot: usize) {
         let is_second = *self.0.second_function.borrow();
@@ -1305,11 +1339,15 @@ pub fn build_ui(
         Some(glib::VariantTy::STRING),
         &initial_appearance.as_str().to_variant(),
     );
+    let conversion_action = gio::SimpleAction::new("conversion", Some(glib::VariantTy::INT32));
+    let constant_action = gio::SimpleAction::new("constant", Some(glib::VariantTy::INT32));
 
     window.add_action(&format_action);
     window.add_action(&decimals_action);
     window.add_action(&denominator_action);
     window.add_action(&appearance_action);
+    window.add_action(&conversion_action);
+    window.add_action(&constant_action);
 
     // Modello di menu per le impostazioni di formato e aspetto
     let menu = gio::Menu::new();
@@ -1348,8 +1386,34 @@ pub fn build_ui(
     appearance_section.append(Some("Scuro"), Some("win.appearance::dark"));
     menu.append_section(Some("Aspetto"), &appearance_section);
 
+    // Sottomenu Conversioni generato iterando il catalogo
+    let conv_menu = gio::Menu::new();
+    let conv_specs = crate::spec::build_conversion_menu_spec(rpn_core::rpn_catalog::FAMILIES);
+    for fam in conv_specs {
+        let fam_menu = gio::Menu::new();
+        for item in fam.items {
+            fam_menu.append(
+                Some(&item.label),
+                Some(&format!("win.conversion::{}", item.index)),
+            );
+        }
+        conv_menu.append_submenu(Some(&fam.family_name), &fam_menu);
+    }
+    menu.append_submenu(Some("Conversioni"), &conv_menu);
+
+    // Sottomenu Costanti generato iterando il catalogo
+    let const_menu = gio::Menu::new();
+    let const_specs = crate::spec::build_constant_menu_spec(rpn_core::rpn_catalog::CONSTANTS);
+    for item in const_specs {
+        const_menu.append(
+            Some(&item.label),
+            Some(&format!("win.constant::{}", item.index)),
+        );
+    }
+    menu.append_submenu(Some("Costanti"), &const_menu);
+
     let menu_btn = gtk4::MenuButton::new();
-    menu_btn.set_tooltip_text(Some("Formato numerico, decimali e aspetto"));
+    menu_btn.set_tooltip_text(Some("Formato numerico, conversioni, costanti e aspetto"));
     menu_btn.set_menu_model(Some(&menu));
     menu_btn.add_css_class("calc-btn");
     menu_btn.add_css_class("menu-btn");
@@ -1574,6 +1638,8 @@ pub fn build_ui(
         decimals_action: decimals_action.clone(),
         denominator_action: denominator_action.clone(),
         appearance_action: appearance_action.clone(),
+        conversion_action: conversion_action.clone(),
+        constant_action: constant_action.clone(),
         angle_button: angle_button.clone(),
         toggle_button: toggle_btn.clone(),
         second_button: second_button.clone(),
@@ -1638,6 +1704,28 @@ pub fn build_ui(
             act.set_state(&val.to_variant());
             let mode = crate::prefs::AppearanceMode::from_str_lossy(&val);
             ctrl_for_app.set_appearance(mode);
+        }
+    });
+
+    // Collega l'azione di conversione unità
+    let ctrl_for_conv = controller.clone();
+    conversion_action.connect_activate(move |_act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<i32>())
+            && val >= 0
+            && val <= u16::MAX as i32
+        {
+            ctrl_for_conv.apply_conversion(val as u16);
+        }
+    });
+
+    // Collega l'azione di inserimento costanti
+    let ctrl_for_const = controller.clone();
+    constant_action.connect_activate(move |_act, param| {
+        if let Some(val) = param.and_then(|p| p.get::<i32>())
+            && val >= 0
+            && val <= u16::MAX as i32
+        {
+            ctrl_for_const.apply_constant(val as u16);
         }
     });
 
