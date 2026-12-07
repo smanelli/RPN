@@ -399,7 +399,7 @@ mod tests {
     fn test_window_receives_wm_keydown_and_updates_state() {
         use windows::Win32::Foundation::{LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{
-            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_KEYDOWN,
+            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_CHAR, WM_KEYDOWN,
         };
 
         let prefs = crate::prefs::Preferences::default();
@@ -407,17 +407,18 @@ mod tests {
             crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
 
         unsafe {
-            // 1. Invia digitazione '5' (VK_5 = 0x35)
+            // 1. Invia digitazione '5' (coppia reale Win32: WM_KEYDOWN + WM_CHAR con '5')
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('5' as usize)), Some(LPARAM(0)));
             let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
             assert!(!state_ptr.is_null());
             assert_eq!(
                 (*state_ptr).controller.buffer,
                 "5",
-                "Dopo WM_KEYDOWN con '5', il buffer deve contenere '5'"
+                "Dopo WM_KEYDOWN + WM_CHAR con '5', il buffer deve contenere '5'"
             );
 
-            // 2. Invia Enter (VK_RETURN = 0x0D)
+            // 2. Invia Enter (VK_RETURN = 0x0D, tasto di controllo gestito in WM_KEYDOWN senza WM_CHAR)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0)));
             assert_eq!(
                 (*state_ptr).controller.buffer,
@@ -426,7 +427,7 @@ mod tests {
             );
             // Dopo Enter il buffer viene riversato E la cima viene duplicata: e' il comportamento
             // HP, quello chiesto da Stefano (`enter` duplica la cima: `5 enter +` -> 10, e con il
-            // buffer vuoto `enter` lascia due livelli uguali). Quindi X = 5 e Y = 5.
+            // buffer vuoto `enter` leaves due livelli uguali). Quindi X = 5 e Y = 5.
             assert_eq!(
                 (*state_ptr).controller.engine.stack().len(),
                 2,
@@ -439,11 +440,12 @@ mod tests {
             };
             assert!(top_is_five, "Dopo Enter la cima deve valere 5");
 
-            // 3. Invia '3' (VK_3 = 0x33)
+            // 3. Invia '3' (VK_3 = 0x33 + WM_CHAR '3')
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('3' as usize)), Some(LPARAM(0)));
             assert_eq!((*state_ptr).controller.buffer, "3");
 
-            // 4. Invia '+' (VK_ADD = 0x6B)
+            // 4. Invia '+' (VK_ADD = 0x6B, operatore tastierino gestito direttamente in WM_KEYDOWN)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x6B)), Some(LPARAM(0)));
             assert_eq!((*state_ptr).controller.buffer, "");
             assert_eq!((*state_ptr).controller.engine.stack().len(), 1);
@@ -475,6 +477,7 @@ mod tests {
 
             // 6. Invia '7' poi Escape (VK_ESCAPE = 0x1B): azzera
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x37)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('7' as usize)), Some(LPARAM(0)));
             assert_eq!((*state_ptr).controller.buffer, "7");
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x1B)), Some(LPARAM(0)));
             assert_eq!(
@@ -484,7 +487,7 @@ mod tests {
             );
             assert_eq!((*state_ptr).controller.engine.stack().len(), 0);
 
-            // 7. Passaggio a vista Programmatore e digitazione 'C' (VK_C = 0x43):
+            // 7. Passaggio a vista Programmatore e digitazione 'C' (VK_C = 0x43 + WM_CHAR 'C'):
             // In vista Programmatore 'C' inserisce la cifra esadecimale C (C_hex), NON cancella lo stack!
             use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
             SendMessageW(
@@ -499,6 +502,7 @@ mod tests {
             );
 
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x43)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('C' as usize)), Some(LPARAM(0)));
             assert_eq!(
                 (*state_ptr).controller.buffer,
                 "C",
@@ -519,6 +523,149 @@ mod tests {
             assert_eq!(
                 (*state_ptr).controller.view_mode,
                 rpn_layout::ViewMode::Standard
+            );
+
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_physical_keyboard_message_pairs_no_duplication() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_CHAR, WM_KEYDOWN,
+        };
+
+        let prefs = crate::prefs::Preferences::default();
+        let hwnd =
+            crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
+
+        unsafe {
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
+            assert!(!state_ptr.is_null());
+
+            // 1. WM_KEYDOWN con VK_1, poi WM_CHAR con '1' -> il buffer deve contenere "1", non "11"
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x31)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('1' as usize)), Some(LPARAM(0)));
+            assert_eq!(
+                (*state_ptr).controller.buffer,
+                "1",
+                "Digitazione '1' da tastiera fisica (WM_KEYDOWN + WM_CHAR) non deve raddoppiare"
+            );
+
+            // 2. Operatore del tastierino (VK_ADD + suo WM_CHAR) -> un solo effetto
+            // Reset buffer e stack, prepariamo: 5 enter 3
+            (*state_ptr).controller.buffer.clear();
+            (*state_ptr).controller.engine.clear();
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('5' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0))); // Enter (senza WM_CHAR)
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('3' as usize)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "3");
+
+            // Invio VK_ADD (0x6B) + suo WM_CHAR('+')
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x6B)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('+' as usize)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "");
+            assert_eq!(
+                (*state_ptr).controller.engine.stack().len(),
+                1,
+                "VK_ADD + WM_CHAR('+') deve eseguire una sola addizione"
+            );
+            let top_val = match (*state_ptr).controller.engine.top() {
+                Some(rpn_core::Value::Real(v)) => v,
+                Some(rpn_core::Value::Int(i)) => i as f64,
+                _ => 0.0,
+            };
+            assert!(
+                (top_val - 8.0).abs() < 1e-12,
+                "5 + 3 con tastierino deve dare 8.0"
+            );
+
+            // Verifica operatore del tastierino anche SENZA WM_CHAR (configurazioni dove WM_CHAR non viene emesso)
+            // Stack ha [8.0]. Inseriamo 2 e poi solo WM_KEYDOWN(VK_ADD):
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x32)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('2' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x6B)), Some(LPARAM(0))); // solo WM_KEYDOWN
+            assert_eq!((*state_ptr).controller.engine.stack().len(), 1);
+            let top_val2 = match (*state_ptr).controller.engine.top() {
+                Some(rpn_core::Value::Real(v)) => v,
+                Some(rpn_core::Value::Int(i)) => i as f64,
+                _ => 0.0,
+            };
+            assert!(
+                (top_val2 - 10.0).abs() < 1e-12,
+                "VK_ADD senza WM_CHAR deve comunque sommare (8 + 2 = 10)"
+            );
+
+            // 3. Invio e Backspace senza WM_CHAR (è così che arrivano) -> devono continuare a funzionare
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x37)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('7' as usize)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "7");
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x08)), Some(LPARAM(0))); // Backspace senza WM_CHAR
+            assert_eq!(
+                (*state_ptr).controller.buffer,
+                "",
+                "Backspace senza WM_CHAR cancella il buffer"
+            );
+
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x39)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('9' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0))); // Enter senza WM_CHAR
+            assert_eq!(
+                (*state_ptr).controller.buffer,
+                "",
+                "Enter senza WM_CHAR riversa il buffer nello stack"
+            );
+
+            // Escape senza WM_CHAR azzera stack e buffer
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x1B)), Some(LPARAM(0))); // Escape senza WM_CHAR
+            assert_eq!((*state_ptr).controller.buffer, "");
+            assert_eq!((*state_ptr).controller.engine.stack().len(), 0);
+
+            // 4. I simboli che richiedono Shift ('!', '%') -> devono funzionare una volta sola
+            // Fattoriale '!': 3 enter ! -> 6
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('3' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0))); // Enter
+            // Su tastiera italiana Shift+1 produce '!': arriva WM_KEYDOWN con VK_1 e poi WM_CHAR con '!'
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x31)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('!' as usize)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "");
+            let fact_val = match (*state_ptr).controller.engine.top() {
+                Some(rpn_core::Value::Real(v)) => v,
+                Some(rpn_core::Value::Int(i)) => i as f64,
+                _ => 0.0,
+            };
+            assert!(
+                (fact_val - 6.0).abs() < 1e-12,
+                "3! deve fare 6 (fattoriale applicato una sola volta)"
+            );
+
+            // Percentuale '%': 50 enter 10 % -> 5
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('5' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x30)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('0' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0))); // Enter
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x31)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('1' as usize)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x30)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('0' as usize)), Some(LPARAM(0)));
+            // Shift+5 produce '%': arriva WM_KEYDOWN con VK_5 e poi WM_CHAR con '%'
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('%' as usize)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "");
+            let pct_val = match (*state_ptr).controller.engine.top() {
+                Some(rpn_core::Value::Real(v)) => v,
+                Some(rpn_core::Value::Int(i)) => i as f64,
+                _ => 0.0,
+            };
+            assert!(
+                (pct_val - 5.0).abs() < 1e-12,
+                "10% di 50 deve fare 5 (percentuale applicata una sola volta)"
             );
 
             let _ = DestroyWindow(hwnd);

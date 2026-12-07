@@ -35,9 +35,9 @@ pub mod win {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, GetKeyboardState, MAP_VIRTUAL_KEY_TYPE, MapVirtualKeyW, ReleaseCapture,
-        SetCapture, ToUnicode, VK_ADD, VK_BACK, VK_CONTROL, VK_DECIMAL, VK_DIVIDE, VK_ESCAPE,
-        VK_MENU, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_RETURN, VK_SHIFT, VK_SUBTRACT,
+        GetKeyState, GetKeyboardLayout, GetKeyboardState, MAP_VIRTUAL_KEY_TYPE, MapVirtualKeyW,
+        ReleaseCapture, SetCapture, ToUnicodeEx, VK_ADD, VK_BACK, VK_CONTROL, VK_DECIMAL,
+        VK_DIVIDE, VK_ESCAPE, VK_MENU, VK_MULTIPLY, VK_RETURN, VK_SHIFT, VK_SUBTRACT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AdjustWindowRectEx, AppendMenuW, BringWindowToTop, CheckMenuRadioItem, CreateMenu,
@@ -450,6 +450,7 @@ pub mod win {
         pub palette: ThemePalette,
         pub pressed_key_id: Option<String>,
         pub gdiplus_token: usize,
+        pub last_handled_keypad_vk: Option<u32>,
     }
 
     impl AppState {
@@ -472,6 +473,7 @@ pub mod win {
                 palette,
                 pressed_key_id: None,
                 gdiplus_token: 0,
+                last_handled_keypad_vk: None,
             }
         }
 
@@ -1259,79 +1261,54 @@ pub mod win {
         }
     }
 
-    unsafe fn resolve_keyboard_action(
-        vk: u32,
-        lparam: isize,
-        view_mode: ViewMode,
-    ) -> Option<&'static str> {
-        let is_alt = unsafe { (GetKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 };
-        let is_shift = unsafe { (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 };
-        let is_ctrl = unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 };
-        let modifiers = KeyModifiers {
-            is_alt,
-            is_shift,
-            is_ctrl,
-        };
+    /// Risolve gli operatori del tastierino numerico (VK_ADD, VK_SUBTRACT, VK_MULTIPLY, VK_DIVIDE, VK_DECIMAL).
+    /// Questi tasti devono continuare a funzionare sia con NumLock attivo sia spento, e su alcune configurazioni
+    /// non producono WM_CHAR. Vengono quindi gestiti direttamente in WM_KEYDOWN.
+    fn resolve_keypad_action(vk: u32) -> Option<&'static str> {
+        match vk {
+            k if k == VK_ADD.0 as u32 => Some("+"),
+            k if k == VK_SUBTRACT.0 as u32 => Some("−"),
+            k if k == VK_MULTIPLY.0 as u32 => Some("×"),
+            k if k == VK_DIVIDE.0 as u32 => Some("÷"),
+            k if k == VK_DECIMAL.0 as u32 => Some("."),
+            _ => None,
+        }
+    }
 
-        if vk == VK_RETURN.0 as u32 {
-            return Some("enter");
+    /// Risolve i tasti di controllo non stampabili (Invio, Backspace, Esc).
+    fn resolve_control_action(vk: u32) -> Option<&'static str> {
+        match vk {
+            k if k == VK_RETURN.0 as u32 => Some("enter"),
+            k if k == VK_BACK.0 as u32 => Some("⌫"),
+            k if k == VK_ESCAPE.0 as u32 => Some("C"),
+            _ => None,
         }
-        if vk == VK_BACK.0 as u32 {
-            return Some("⌫");
-        }
-        if vk == VK_ESCAPE.0 as u32 {
-            return Some("C");
-        }
-        if vk == VK_ADD.0 as u32 {
-            return Some("+");
-        }
-        if vk == VK_SUBTRACT.0 as u32 {
-            return Some("−");
-        }
-        if vk == VK_MULTIPLY.0 as u32 {
-            return Some("×");
-        }
-        if vk == VK_DIVIDE.0 as u32 {
-            return Some("÷");
-        }
-        if vk == VK_DECIMAL.0 as u32 {
-            return Some(".");
-        }
-        if (VK_NUMPAD0.0 as u32..=VK_NUMPAD9.0 as u32).contains(&vk) {
-            let digit = (b'0' + (vk - VK_NUMPAD0.0 as u32) as u8) as char;
-            return translate_char_to_action(digit, modifiers, view_mode);
-        }
+    }
 
-        if is_alt {
-            let char_code = unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(2)) };
-            if char_code > 0
-                && let Some(ch) = char::from_u32(char_code)
-            {
-                return translate_char_to_action(ch, modifiers, view_mode);
-            }
-        }
-
+    /// Determina se il tasto produce un carattere stampabile tramite GetKeyboardState e ToUnicodeEx,
+    /// con ripiego su MapVirtualKeyW per messaggi sintetici nei test.
+    /// Se produce un carattere stampabile, non viene gestito in WM_KEYDOWN ma lasciato interamente a WM_CHAR.
+    unsafe fn key_produces_printable_char(vk: u32, lparam: isize) -> bool {
         let mut key_state = [0u8; 256];
         unsafe {
             let _ = GetKeyboardState(&mut key_state);
         }
         let scan_code = ((lparam >> 16) & 0xFF) as u32;
         let mut buf = [0u16; 8];
-        let len = unsafe { ToUnicode(vk, scan_code, Some(&key_state), &mut buf, 0) };
+        let hkl = unsafe { GetKeyboardLayout(0) };
+        let len = unsafe { ToUnicodeEx(vk, scan_code, &key_state, &mut buf, 0, Some(hkl)) };
         if len > 0
             && let Some(Ok(ch)) = char::decode_utf16(buf[..len as usize].iter().copied()).next()
         {
-            return translate_char_to_action(ch, modifiers, view_mode);
+            return !ch.is_control();
         }
-
         let char_code = unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(2)) };
         if char_code > 0
             && let Some(ch) = char::from_u32(char_code)
         {
-            return translate_char_to_action(ch, modifiers, view_mode);
+            return !ch.is_control();
         }
-
-        None
+        false
     }
 
     unsafe extern "system" fn wndproc(
@@ -1397,6 +1374,9 @@ pub mod win {
                     let state = unsafe { &mut *state_ptr };
                     let vk = wparam.0 as u32;
 
+                    // Azzera la memoria del tastierino ad ogni nuovo tasto fisico
+                    state.last_handled_keypad_vk = None;
+
                     // Scorciatoie Vista: Ctrl+1, Ctrl+2, Ctrl+3
                     let is_ctrl =
                         unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 };
@@ -1448,11 +1428,43 @@ pub mod win {
                         return LRESULT(0);
                     }
 
-                    if let Some(action) =
-                        resolve_keyboard_action(vk, lparam.0, state.controller.view_mode)
-                    {
+                    // Scorciatoie con Alt (funzioni scientifiche ecc.)
+                    if is_alt && !is_ctrl {
+                        let char_code = unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(2)) };
+                        if char_code > 0
+                            && let Some(ch) = char::from_u32(char_code)
+                        {
+                            let modifiers = KeyModifiers {
+                                is_alt: true,
+                                is_shift,
+                                is_ctrl: false,
+                            };
+                            if let Some(action) =
+                                translate_char_to_action(ch, modifiers, state.controller.view_mode)
+                            {
+                                state.handle_action(hwnd, action);
+                                return LRESULT(0);
+                            }
+                        }
+                    }
+
+                    // Operatori del tastierino numerico (+, -, *, /, .)
+                    if let Some(action) = resolve_keypad_action(vk) {
+                        state.last_handled_keypad_vk = Some(vk);
                         state.handle_action(hwnd, action);
                         return LRESULT(0);
+                    }
+
+                    // Tasti di controllo non stampabili (Invio, Backspace, Esc)
+                    if let Some(action) = resolve_control_action(vk) {
+                        state.handle_action(hwnd, action);
+                        return LRESULT(0);
+                    }
+
+                    // Se il tasto produce un carattere stampabile, NON lo gestiamo in WM_KEYDOWN:
+                    // lasciamo che TranslateMessage generi WM_CHAR che lo gestirà in un unico posto.
+                    if unsafe { key_produces_printable_char(vk, lparam.0) } {
+                        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
                     }
                 }
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -1461,6 +1473,12 @@ pub mod win {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
                     let state = unsafe { &mut *state_ptr };
+
+                    // Se il carattere proviene da un operatore del tastierino appena gestito in WM_KEYDOWN, lo scartiamo
+                    if state.last_handled_keypad_vk.take().is_some() {
+                        return LRESULT(0);
+                    }
+
                     let ch = char::from_u32(wparam.0 as u32).unwrap_or('\0');
                     if !ch.is_control() {
                         let is_alt =
