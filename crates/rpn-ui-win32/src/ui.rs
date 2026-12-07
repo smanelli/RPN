@@ -580,7 +580,11 @@ pub mod win {
                     } else if !self.buffer.is_empty() {
                         self.buffer.pop();
                     } else {
-                        let _ = self.engine.apply(Op::Drop);
+                        // Con il buffer vuoto `⌫` applica `ClearX` (cima = 0), NON un `Drop`:
+                        // e' la regola documentata in hp-stack-enter-lastx-clx.md («buffer non
+                        // vuoto -> backspace, altrimenti Op::ClearX») ed e' cio' che fanno macOS e
+                        // GTK. Il `Drop` toglierebbe l'elemento, e la pila si svuoterebbe.
+                        let _ = self.engine.apply(Op::ClearX);
                     }
                 }
                 "STO" => {
