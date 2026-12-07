@@ -29,13 +29,14 @@ fn main() {
         DispatchMessageW, GetMessageW, MSG, TranslateMessage,
     };
 
-    // Lettura argomenti CLI (--dump-png, --verify-png, --verify-themes, --view, --appearance) o variabili d'ambiente
+    // Lettura argomenti CLI (--dump-png, --verify-png, --verify-themes, --view, --appearance, --dpi-info) o variabili d'ambiente
     let mut dump_arg = None;
     let mut verify_arg = None;
     let mut verify_themes_arg = None;
     let mut view_arg = None;
     let mut appearance_arg = None;
     let mut is_dark_arg = false;
+    let mut dpi_info_arg = false;
     let args: Vec<String> = std::env::args().collect();
     let mut iter = args.into_iter().skip(1);
     while let Some(arg) = iter.next() {
@@ -77,7 +78,35 @@ fn main() {
             appearance_arg = Some(app_str.to_string());
         } else if arg == "--is-dark" {
             is_dark_arg = true;
+        } else if arg == "--dpi-info" {
+            dpi_info_arg = true;
         }
+    }
+
+    // Modalità interrogazione consapevolezza DPI
+    if dpi_info_arg {
+        let _ = ui::win::init_dpi_awareness();
+        let (code, desc) = ui::win::query_dpi_awareness();
+        let dummy_prefs = prefs::load_preferences();
+        let hwnd_opt = ui::win::create_main_window(&dummy_prefs).ok();
+        let dpi = hwnd_opt.map(ui::win::get_window_dpi).unwrap_or_else(|| {
+            ui::win::get_window_dpi(windows::Win32::Foundation::HWND(std::ptr::null_mut()))
+        });
+        if let Some(h) = hwnd_opt {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(h);
+            }
+        }
+        println!("=== INFORMAZIONI DPI WIN32 ===");
+        println!("GetProcessDpiAwareness: {} ({})", code, desc);
+        println!("DPI rilevato: {}", dpi);
+        println!("Fattore di scala: {:.2}", dpi as f64 / 96.0);
+        if code == 0 {
+            eprintln!("ERRORE: la consapevolezza DPI è 0 (PROCESS_DPI_UNAWARE)");
+            std::process::exit(1);
+        }
+        println!("ESITO: CONFORME (consapevolezza DPI attiva: {})", desc);
+        return;
     }
 
     // Modalità verifica contrasto tra screenshot Chiaro e Scuro
@@ -363,5 +392,89 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_window_receives_wm_keydown_and_updates_state() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_KEYDOWN,
+        };
+
+        let prefs = crate::prefs::Preferences::default();
+        let hwnd =
+            crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
+
+        unsafe {
+            // 1. Invia digitazione '5' (VK_5 = 0x35)
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
+            assert!(!state_ptr.is_null());
+            assert_eq!(
+                (*state_ptr).buffer,
+                "5",
+                "Dopo WM_KEYDOWN con '5', il buffer deve contenere '5'"
+            );
+
+            // 2. Invia Enter (VK_RETURN = 0x0D)
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0)));
+            assert_eq!(
+                (*state_ptr).buffer,
+                "",
+                "Dopo Enter, il buffer viene riversato nello stack"
+            );
+            assert_eq!(
+                (*state_ptr).engine.stack().len(),
+                1,
+                "Lo stack deve contenere 1 elemento"
+            );
+
+            // 3. Invia '3' (VK_3 = 0x33)
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).buffer, "3");
+
+            // 4. Invia '+' (VK_ADD = 0x6B)
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x6B)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).buffer, "");
+            assert_eq!((*state_ptr).engine.stack().len(), 1);
+            if let Some(rpn_core::Value::Real(v)) = (*state_ptr).engine.top() {
+                assert!(
+                    (v - 8.0).abs() < 1e-12,
+                    "5 + 3 deve produrre 8.0 nello stack"
+                );
+            } else {
+                panic!("Atteso valore reale 8.0 in cima allo stack");
+            }
+
+            // 5. Invia Backspace (VK_BACK = 0x08): con buffer vuoto fa Drop dello stack
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x08)), Some(LPARAM(0)));
+            assert_eq!(
+                (*state_ptr).engine.stack().len(),
+                0,
+                "Backspace con buffer vuoto fa drop dell'elemento"
+            );
+
+            // 6. Invia '7' poi Escape (VK_ESCAPE = 0x1B): azzera
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x37)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).buffer, "7");
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x1B)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).buffer, "", "Escape azzera il buffer");
+            assert_eq!((*state_ptr).engine.stack().len(), 0);
+
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_dpi_awareness_is_active_and_not_unaware() {
+        let _level = crate::ui::win::init_dpi_awareness();
+        let (awareness, desc) = crate::ui::win::query_dpi_awareness();
+        assert_ne!(
+            awareness, 0,
+            "La consapevolezza DPI non deve essere 0 (unaware): {}",
+            desc
+        );
     }
 }

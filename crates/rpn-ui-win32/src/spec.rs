@@ -47,6 +47,110 @@ pub const fn to_win_x(x: f64) -> i32 {
     x as i32
 }
 
+/// Calcola il fattore di scala DPI rispetto alla risoluzione standard di 96 DPI.
+#[inline]
+#[must_use]
+pub fn dpi_scale_factor(dpi: u32) -> f64 {
+    dpi as f64 / 96.0
+}
+
+/// Converte una coordinata o dimensione espressa in DIP (Device Independent Pixels)
+/// nei corrispondenti pixel fisici in base al DPI effettivo.
+#[inline]
+#[must_use]
+pub fn scale_dip(value: f64, dpi: u32) -> i32 {
+    (value * dpi_scale_factor(dpi)).round() as i32
+}
+
+/// Restituisce la dimensione scalata (larghezza, altezza) dell'area cliente in pixel
+/// per una determinata modalità di visualizzazione e un valore DPI.
+#[must_use]
+pub fn scaled_window_dimensions_for_view(mode: ViewMode, dpi: u32) -> (i32, i32) {
+    let (w, h) = match mode {
+        ViewMode::Standard => (WINDOW_WIDTH_STANDARD, WINDOW_HEIGHT_STANDARD),
+        ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC, WINDOW_HEIGHT_SCIENTIFIC),
+        ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER, WINDOW_HEIGHT_PROGRAMMER),
+    };
+    (scale_dip(w, dpi), scale_dip(h, dpi))
+}
+
+/// Converte la coordinata Y dal sistema con origine in basso a sinistra (DIP)
+/// al sistema Win32 con origine in alto a sinistra (pixel fisici scalati).
+#[inline]
+#[must_use]
+pub fn to_win_y_dpi(win_height: i32, y: f64, height: f64, dpi: u32) -> i32 {
+    win_height - scale_dip(y, dpi) - scale_dip(height, dpi)
+}
+
+/// Converte la coordinata X in pixel fisici scalati per Win32.
+#[inline]
+#[must_use]
+pub fn to_win_x_dpi(x: f64, dpi: u32) -> i32 {
+    scale_dip(x, dpi)
+}
+
+/// Modificatori della tastiera (Alt, Shift, Ctrl) per la traduzione dei tasti.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeyModifiers {
+    pub is_alt: bool,
+    pub is_shift: bool,
+    pub is_ctrl: bool,
+}
+
+/// Risolve un carattere tradotto o un codice di controllo nell'azione canonica
+/// della calcolatrice RPN, tenendo conto dei modificatori e della vista attiva.
+#[must_use]
+pub fn translate_char_to_action(
+    ch: char,
+    modifiers: KeyModifiers,
+    view_mode: ViewMode,
+) -> Option<&'static str> {
+    // 1. Se è premuto Alt (equivalente ad Option su macOS): usa option_key_to_action
+    if modifiers.is_alt {
+        let mut s = String::with_capacity(4);
+        s.push(ch);
+        if let Some(action) = rpn_layout::option_key_to_action(&s) {
+            return Some(action);
+        }
+        let lower = ch.to_ascii_lowercase();
+        if lower != ch {
+            s.clear();
+            s.push(lower);
+            if let Some(action) = rpn_layout::option_key_to_action(&s) {
+                return Some(action);
+            }
+        }
+        return None;
+    }
+
+    // 2. In vista Programmatore, i tasti A-F inseriscono cifre esadecimali
+    if view_mode == ViewMode::Programmer {
+        match ch {
+            'a' | 'A' => return Some("A"),
+            'b' | 'B' => return Some("B"),
+            'c' | 'C' => return Some("C"),
+            'd' | 'D' => return Some("D"),
+            'e' | 'E' => return Some("E"),
+            'f' | 'F' => return Some("F"),
+            _ => {}
+        }
+    }
+
+    // 3. Tasti di controllo, clear, fattoriale e mappatura standard
+    match ch {
+        '\r' | '\n' | '\u{3}' | '=' => Some("enter"),
+        '\u{8}' | '\u{7f}' => Some("⌫"),
+        '\u{1b}' => Some("C"),
+        'c' => Some("C"), // 'c' minuscolo pulisce (clear) in Standard/Scientifica
+        '!' => Some("!"), // Fattoriale (con Shift su tastiera italiana: Shift+1)
+        _ => {
+            let mut s = String::with_capacity(4);
+            s.push(ch);
+            rpn_layout::key_to_action(&s)
+        }
+    }
+}
+
 /// Stato di attesa per i comandi con argomento (STO, STO+op e RCL) in due tempi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingState {
@@ -757,5 +861,258 @@ mod tests {
             Value::Real(v) => assert!((v - 1.0).abs() < 1e-12),
             _ => panic!("atteso reale"),
         }
+    }
+
+    #[test]
+    fn test_dpi_scaling_factors_and_window_dimensions() {
+        // Provvedimento misurabile A.a:
+        // dpi 96 -> fattore 1.0; 144 -> 1.5; 192 -> 2.0, con la dimensione risultante della finestra per ognuno.
+
+        // 1. DPI 96 (fattore 1.0, 100% standard)
+        assert_eq!(dpi_scale_factor(96), 1.0);
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Standard, 96),
+            (444, 660),
+            "96 DPI: Standard 444x660"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
+            (528, 744),
+            "96 DPI: Scientifica 528x744"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Programmer, 96),
+            (528, 840),
+            "96 DPI: Programmatore 528x840"
+        );
+
+        // 2. DPI 144 (fattore 1.5, 150% come display di Stefano)
+        assert_eq!(dpi_scale_factor(144), 1.5);
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Standard, 144),
+            (666, 990),
+            "144 DPI (150%): Standard 666x990"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
+            (792, 1116),
+            "144 DPI (150%): Scientifica 792x1116"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Programmer, 144),
+            (792, 1260),
+            "144 DPI (150%): Programmatore 792x1260"
+        );
+
+        // 3. DPI 192 (fattore 2.0, 200% High-DPI / 4K)
+        assert_eq!(dpi_scale_factor(192), 2.0);
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Standard, 192),
+            (888, 1320),
+            "192 DPI (200%): Standard 888x1320"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Scientific, 192),
+            (1056, 1488),
+            "192 DPI (200%): Scientifica 1056x1488"
+        );
+        assert_eq!(
+            scaled_window_dimensions_for_view(ViewMode::Programmer, 192),
+            (1056, 1680),
+            "192 DPI (200%): Programmatore 1056x1680"
+        );
+
+        // Verifica che coordinate scalate conservino la proporzione esatta
+        assert_eq!(to_win_x_dpi(16.0, 96), 16);
+        assert_eq!(to_win_x_dpi(16.0, 144), 24);
+        assert_eq!(to_win_x_dpi(16.0, 192), 32);
+
+        // to_win_y_dpi per riga 0 (y=16, h=76) su altezza standard scalata:
+        // 96 DPI: 660 - 16 - 76 = 568
+        assert_eq!(to_win_y_dpi(660, 16.0, 76.0, 96), 568);
+        // 144 DPI: 990 - 24 - 114 = 852
+        assert_eq!(to_win_y_dpi(990, 16.0, 76.0, 144), 852);
+        // 192 DPI: 1320 - 32 - 152 = 1136
+        assert_eq!(to_win_y_dpi(1320, 16.0, 76.0, 192), 1136);
+    }
+
+    #[test]
+    fn test_keyboard_mapping_table_cases() {
+        let plain = KeyModifiers::default();
+        let shift = KeyModifiers {
+            is_shift: true,
+            ..Default::default()
+        };
+        let alt = KeyModifiers {
+            is_alt: true,
+            ..Default::default()
+        };
+
+        // 1. Cifre 0-9
+        for digit in '0'..='9' {
+            let s = digit.to_string();
+            assert_eq!(
+                translate_char_to_action(digit, plain, ViewMode::Standard),
+                Some(s.as_str())
+            );
+        }
+
+        // 2. Separatore decimale (virgola e punto)
+        assert_eq!(
+            translate_char_to_action(',', plain, ViewMode::Standard),
+            Some(",")
+        );
+        assert_eq!(
+            translate_char_to_action('.', plain, ViewMode::Standard),
+            Some(".")
+        );
+
+        // 3. Operatori aritmetici + - * /
+        assert_eq!(
+            translate_char_to_action('+', plain, ViewMode::Standard),
+            Some("+")
+        );
+        assert_eq!(
+            translate_char_to_action('-', plain, ViewMode::Standard),
+            Some("−")
+        );
+        assert_eq!(
+            translate_char_to_action('*', plain, ViewMode::Standard),
+            Some("×")
+        );
+        assert_eq!(
+            translate_char_to_action('/', plain, ViewMode::Standard),
+            Some("÷")
+        );
+
+        // 4. Invio, Backspace, Esc o c per clear
+        assert_eq!(
+            translate_char_to_action('\r', plain, ViewMode::Standard),
+            Some("enter")
+        );
+        assert_eq!(
+            translate_char_to_action('\n', plain, ViewMode::Standard),
+            Some("enter")
+        );
+        assert_eq!(
+            translate_char_to_action('\u{8}', plain, ViewMode::Standard),
+            Some("⌫")
+        );
+        assert_eq!(
+            translate_char_to_action('\u{1b}', plain, ViewMode::Standard),
+            Some("C")
+        );
+        assert_eq!(
+            translate_char_to_action('c', plain, ViewMode::Standard),
+            Some("C")
+        );
+
+        // 5. Simboli % e ! (che su molte tastiere richiedono Shift)
+        assert_eq!(
+            translate_char_to_action('%', shift, ViewMode::Standard),
+            Some("%")
+        );
+        assert_eq!(
+            translate_char_to_action('!', shift, ViewMode::Standard),
+            Some("!")
+        );
+
+        // 6. Scorciatoie con Alt (seconda funzione come option_key_to_action)
+        assert_eq!(
+            translate_char_to_action('s', alt, ViewMode::Scientific),
+            Some("sin")
+        );
+        assert_eq!(
+            translate_char_to_action('c', alt, ViewMode::Scientific),
+            Some("cos")
+        );
+        assert_eq!(
+            translate_char_to_action('t', alt, ViewMode::Scientific),
+            Some("tan")
+        );
+        assert_eq!(
+            translate_char_to_action('q', alt, ViewMode::Scientific),
+            Some("√x")
+        );
+        assert_eq!(
+            translate_char_to_action('u', alt, ViewMode::Scientific),
+            Some("x²")
+        );
+        assert_eq!(
+            translate_char_to_action('3', alt, ViewMode::Scientific),
+            Some("x³")
+        );
+        assert_eq!(
+            translate_char_to_action('p', alt, ViewMode::Scientific),
+            Some("π")
+        );
+        assert_eq!(
+            translate_char_to_action('e', alt, ViewMode::Scientific),
+            Some("e")
+        );
+        assert_eq!(
+            translate_char_to_action('m', alt, ViewMode::Scientific),
+            Some("STO")
+        );
+        assert_eq!(
+            translate_char_to_action('r', alt, ViewMode::Scientific),
+            Some("RCL")
+        );
+        assert_eq!(
+            translate_char_to_action('2', alt, ViewMode::Scientific),
+            Some("2º")
+        );
+        assert_eq!(
+            translate_char_to_action('a', alt, ViewMode::Scientific),
+            Some("deg_rad_toggle")
+        );
+        assert_eq!(
+            translate_char_to_action('%', alt, ViewMode::Scientific),
+            Some("Δ%")
+        );
+        assert_eq!(
+            translate_char_to_action('f', alt, ViewMode::Scientific),
+            Some("x!")
+        );
+
+        // 7. Vista Programmatore: cifre esadecimali A-F
+        assert_eq!(
+            translate_char_to_action('a', plain, ViewMode::Programmer),
+            Some("A")
+        );
+        assert_eq!(
+            translate_char_to_action('b', plain, ViewMode::Programmer),
+            Some("B")
+        );
+        assert_eq!(
+            translate_char_to_action('c', plain, ViewMode::Programmer),
+            Some("C")
+        );
+        assert_eq!(
+            translate_char_to_action('d', plain, ViewMode::Programmer),
+            Some("D")
+        );
+        assert_eq!(
+            translate_char_to_action('e', plain, ViewMode::Programmer),
+            Some("E")
+        );
+        assert_eq!(
+            translate_char_to_action('f', plain, ViewMode::Programmer),
+            Some("F")
+        );
+
+        // 8. Tasti non mappati restituiscono None (dichiarati esplicitamente come inerti/annullamento)
+        assert_eq!(
+            translate_char_to_action('@', plain, ViewMode::Standard),
+            None
+        );
+        assert_eq!(
+            translate_char_to_action('#', plain, ViewMode::Standard),
+            None
+        );
+        assert_eq!(
+            translate_char_to_action('$', plain, ViewMode::Standard),
+            None
+        );
     }
 }
