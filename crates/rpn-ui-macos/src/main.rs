@@ -328,6 +328,45 @@ mod macos {
         }
     }
 
+    /// Effettua il parsing di un numero intero dal buffer nella base attiva per la barra dei 64 bit.
+    #[must_use]
+    pub fn parse_int_buffer(buffer: &str, base: Base) -> Option<u64> {
+        let s = buffer.trim();
+        if s.is_empty() {
+            return None;
+        }
+        match base {
+            Base::Hex => {
+                let s = s
+                    .strip_prefix("0x")
+                    .or_else(|| s.strip_prefix("0X"))
+                    .unwrap_or(s);
+                u64::from_str_radix(s, 16).ok()
+            }
+            Base::Dec => {
+                if let Ok(i) = s.parse::<i64>() {
+                    Some(i as u64)
+                } else {
+                    s.parse::<u64>().ok()
+                }
+            }
+            Base::Oct => {
+                let s = s
+                    .strip_prefix("0o")
+                    .or_else(|| s.strip_prefix("0O"))
+                    .unwrap_or(s);
+                u64::from_str_radix(s, 8).ok()
+            }
+            Base::Bin => {
+                let s = s
+                    .strip_prefix("0b")
+                    .or_else(|| s.strip_prefix("0B"))
+                    .unwrap_or(s);
+                u64::from_str_radix(s, 2).ok()
+            }
+        }
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     #[must_use]
     pub fn display_style_from_str_lossy(s: &str) -> DisplayStyle {
@@ -1823,8 +1862,10 @@ mod macos {
         }
 
         /// Gestione click su un tasto base (HEX, DEC, OCT, BIN).
-        fn handle_base_action(&self, base_name: &str) {
+        pub(crate) fn handle_base_action(&self, base_name: &str) {
             let mut engine = self.ivars().engine.borrow_mut();
+            let mut buffer = self.ivars().buffer.borrow_mut();
+            Self::push_number(&mut engine, &mut buffer);
             let base = match base_name {
                 "HEX" => Base::Hex,
                 "DEC" => Base::Dec,
@@ -1834,19 +1875,19 @@ mod macos {
             };
             engine.set_base(base);
             save_pref_programmer_base(base);
-            let buffer = self.ivars().buffer.borrow();
             let pending = *self.ivars().pending.borrow();
             self.update_display_with(&engine, &buffer, pending);
         }
 
         /// Gestione click su uno dei 64 bit: se cima è intero, inverte il bit. Se non intero, ignora.
-        fn handle_bit_click(&self, bit: u8) {
+        pub(crate) fn handle_bit_click(&self, bit: u8) {
             let mut engine = self.ivars().engine.borrow_mut();
+            let mut buffer = self.ivars().buffer.borrow_mut();
+            Self::push_number(&mut engine, &mut buffer);
             if let Some(Value::Int(_)) = engine.top() {
                 if let Err(err) = engine.apply_command(Command::ToggleBit(bit)) {
                     eprintln!("rpn: {err}");
                 }
-                let buffer = self.ivars().buffer.borrow();
                 let pending = *self.ivars().pending.borrow();
                 self.update_display_with(&engine, &buffer, pending);
             }
@@ -2038,13 +2079,18 @@ mod macos {
                         | ("BIN", Base::Bin)
                 );
                 btn.setContentTintColor(if is_active { Some(&orange_color) } else { None });
+                btn.setBezelColor(if is_active { Some(&orange_color) } else { None });
             }
 
             // Aggiorna i 64 bit della parola (MSB 63 a LSB 0)
             let bit_buttons = self.ivars().programmer_bit_buttons.borrow();
-            let int_val_opt = match engine.top() {
-                Some(Value::Int(i)) => Some(i as u64),
-                _ => None,
+            let int_val_opt = if !buffer.is_empty() {
+                parse_int_buffer(buffer, base)
+            } else {
+                match engine.top() {
+                    Some(Value::Int(i)) => Some(i as u64),
+                    _ => None,
+                }
             };
             for btn in bit_buttons.iter() {
                 let bit = btn.tag() as u8;
@@ -2056,9 +2102,11 @@ mod macos {
                 if is_one {
                     btn.setTitle(ns_string!("1"));
                     btn.setContentTintColor(Some(&orange_color));
+                    btn.setBezelColor(Some(&orange_color));
                 } else {
                     btn.setTitle(ns_string!("0"));
                     btn.setContentTintColor(None);
+                    btn.setBezelColor(None);
                 }
             }
         }
@@ -7080,5 +7128,144 @@ mod tests {
             Value::Real(v) => assert_eq!(v, 299_792_458.0),
             _ => panic!("atteso valore di c"),
         }
+    }
+
+    #[test]
+    fn test_programmer_bit_buttons_reflect_x() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Programmer,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            let mut bit_buttons = Vec::with_capacity(64);
+            for bit_idx in (0..64).rev() {
+                let btn = NSButton::new(mtm);
+                btn.setTitle(ns_string!("0"));
+                btn.setTag(bit_idx as isize);
+                bit_buttons.push(btn);
+            }
+
+            let dummy_btn = NSButton::new(mtm);
+            controller.attach_views(AttachedViews {
+                window: None,
+                toggle_button: dummy_btn.clone(),
+                second_button: dummy_btn.clone(),
+                angle_button: dummy_btn.clone(),
+                scientific_buttons: Vec::new(),
+                keypad_buttons: Vec::new(),
+                capsule_buttons: Vec::new(),
+                separators: Vec::new(),
+                programmer_hex_buttons: Vec::new(),
+                programmer_bit_op_buttons: Vec::new(),
+                programmer_base_buttons: Vec::new(),
+                programmer_bit_buttons: bit_buttons.clone(),
+                view_mode_menu_item: None,
+                appearance_menu_item: None,
+            });
+
+            // 1. Imposta X a 5 tramite input utente (digitazione "5")
+            controller.handle_action("5");
+            controller.update_display();
+
+            let titles_5: Vec<String> = bit_buttons.iter().map(|b| b.title().to_string()).collect();
+            // bit 63 è bit_buttons[0], bit 0 è bit_buttons[63].
+            // Con X = 5, bit 0 (indice 63) e bit 2 (indice 61) devono essere "1", tutti gli altri "0".
+            for (idx, title) in titles_5.iter().enumerate() {
+                let bit_pos = 63 - idx;
+                let expected = if bit_pos == 0 || bit_pos == 2 {
+                    "1"
+                } else {
+                    "0"
+                };
+                assert_eq!(
+                    title, expected,
+                    "X=5: bit {bit_pos} (indice {idx}) atteso '{expected}', trovato '{title}'"
+                );
+                if expected == "1" {
+                    assert!(
+                        bit_buttons[idx].bezelColor().is_some(),
+                        "X=5: bit {bit_pos} acceso deve avere bezelColor impostato"
+                    );
+                } else {
+                    assert!(
+                        bit_buttons[idx].bezelColor().is_none(),
+                        "X=5: bit {bit_pos} spento non deve avere bezelColor"
+                    );
+                }
+            }
+
+            // 1b. Test del flip su bit 0: da 5 passa a 4 (solo bit 2 acceso)
+            controller.handle_bit_click(0);
+            assert_eq!(bit_buttons[63].title().to_string(), "0");
+            assert_eq!(bit_buttons[61].title().to_string(), "1");
+            assert!(bit_buttons[63].bezelColor().is_none());
+            assert!(bit_buttons[61].bezelColor().is_some());
+
+            // 2. Imposta X a 0b1010 (= 10 in decimale, bit 1 e bit 3 a 1) in base BIN
+            controller.handle_action("C");
+            controller.handle_base_action("BIN");
+            controller.handle_action("1");
+            controller.handle_action("0");
+            controller.handle_action("1");
+            controller.handle_action("0");
+            controller.update_display();
+
+            let titles_bin: Vec<String> =
+                bit_buttons.iter().map(|b| b.title().to_string()).collect();
+            for (idx, title) in titles_bin.iter().enumerate() {
+                let bit_pos = 63 - idx;
+                let expected = if bit_pos == 1 || bit_pos == 3 {
+                    "1"
+                } else {
+                    "0"
+                };
+                assert_eq!(
+                    title, expected,
+                    "X=0b1010: bit {bit_pos} (indice {idx}) atteso '{expected}', trovato '{title}'"
+                );
+                if expected == "1" {
+                    assert!(
+                        bit_buttons[idx].bezelColor().is_some(),
+                        "X=0b1010: bit {bit_pos} acceso deve avere bezelColor impostato"
+                    );
+                } else {
+                    assert!(
+                        bit_buttons[idx].bezelColor().is_none(),
+                        "X=0b1010: bit {bit_pos} spento non deve avere bezelColor"
+                    );
+                }
+            }
+
+            // 3. Imposta X a 0 tramite "C"
+            controller.handle_action("C");
+            controller.update_display();
+
+            let titles_0: Vec<String> = bit_buttons.iter().map(|b| b.title().to_string()).collect();
+            for (idx, title) in titles_0.iter().enumerate() {
+                let bit_pos = 63 - idx;
+                assert_eq!(
+                    title, "0",
+                    "X=0: bit {bit_pos} (indice {idx}) atteso '0', trovato '{title}'"
+                );
+                assert!(
+                    bit_buttons[idx].bezelColor().is_none(),
+                    "X=0: bit {bit_pos} deve essere spento (nessun bezelColor)"
+                );
+            }
+        })
     }
 }
