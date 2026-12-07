@@ -247,17 +247,18 @@ mod tests {
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
         assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
 
-        // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + toggle + 2º + angle)
+        // Vista Scientifica: 45 tasti (25 tastierino 6 cols + 12 scientifici + 5 capsule + toggle + 2º + angle)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
+        assert_eq!(sci_cat.len(), 45, "Scientifica: esattamente 45 tasti");
 
         // Vista Programmatore: 111 tasti (26 tastierino + 9 bit op + 5 capsule + 4 basi + 64 bit word + toggle + 2º + angle)
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
         assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
 
-        // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
-        assert_eq!(keypad_button_specs(false).len(), 25);
-        assert_eq!(keypad_button_specs(true).len(), 20);
+        // Tastierino: 25 tasti in base e scientifica, 20 in programmatore
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Standard).len(), 25);
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Scientific).len(), 25);
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Programmer).len(), 20);
 
         // Capsule: 5 capsule canoniche (x⇄y, LSTx, drop, STO, RCL)
         assert_eq!(capsule_button_specs(false).len(), 5);

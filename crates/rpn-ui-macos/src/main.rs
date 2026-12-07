@@ -1660,8 +1660,15 @@ mod macos {
             }
 
             // 2. Mostra/nascondi i 12 tasti scientifici e posiziona il tasto 2º
-            for btn in self.ivars().scientific_buttons.borrow().iter() {
+            for (idx, btn) in self.ivars().scientific_buttons.borrow().iter().enumerate() {
                 btn.setHidden(!is_sci);
+                if is_sci && idx < SCI_SLOTS.len() {
+                    let slot = &SCI_SLOTS[idx];
+                    btn.setFrame(NSRect::new(
+                        NSPoint::new(slot.x, slot.y),
+                        NSSize::new(SCI_BUTTON_WIDTH, SCI_BUTTON_HEIGHT),
+                    ));
+                }
             }
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
                 btn.setHidden(false);
@@ -1678,41 +1685,18 @@ mod macos {
             self.update_digit2_title(*self.ivars().second_function.borrow());
 
             // 3. Sposta i 20/25 tasti del tastierino
-            let is_std = new_mode == ViewMode::Standard;
-            let keypad_cols = if is_std {
-                KEYPAD_COLS_STANDARD
-            } else {
-                [
-                    KEYPAD_COLS_SCIENTIFIC[2],
-                    KEYPAD_COLS_SCIENTIFIC[3],
-                    KEYPAD_COLS_SCIENTIFIC[4],
-                    KEYPAD_COLS_SCIENTIFIC[5],
-                    0.0,
-                ]
-            };
+            let kp_specs = keypad_button_specs_for_mode(new_mode);
             let keypad_btns = self.ivars().keypad_buttons.borrow();
             for (idx, btn) in keypad_btns.iter().enumerate() {
-                if idx < 20 {
-                    let col = idx % 4;
-                    let row = idx / 4;
-                    let y = 16.0 + row as f64 * 84.0;
-                    let x = keypad_cols[col];
-                    btn.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(76.0, 76.0)));
-                    btn.setHidden(false);
-                } else if idx >= 20 {
-                    btn.setHidden(!is_std);
-                    let y = match idx {
-                        MOD_BUTTON_INDEX => 16.0,
-                        NPR_BUTTON_INDEX => 100.0,
-                        NCR_BUTTON_INDEX => 184.0,
-                        EE_BUTTON_INDEX => 268.0,
-                        DPCT_BUTTON_INDEX => 352.0,
-                        _ => 0.0,
-                    };
+                if idx < kp_specs.len() {
+                    let spec = &kp_specs[idx];
                     btn.setFrame(NSRect::new(
-                        NSPoint::new(KEYPAD_COLS_STANDARD[4], y),
-                        NSSize::new(76.0, 76.0),
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
                     ));
+                    btn.setHidden(false);
+                } else {
+                    btn.setHidden(true);
                 }
             }
 
@@ -3524,8 +3508,8 @@ mod tests {
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_buttons.len(),
-            40,
-            "La vista scientifica deve avere esattamente 40 pulsanti (20 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º + 1 tasto angolo)"
+            45,
+            "La vista scientifica deve avere esattamente 45 pulsanti (25 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º + 1 tasto angolo)"
         );
 
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
@@ -4279,14 +4263,14 @@ mod tests {
         assert_eq!(second_std.width, 40.0);
         assert_eq!(second_std.height, 28.0);
 
-        // 12 Tasti scientifici (2 colonne x 6 righe)
+        // 12 Tasti scientifici (fascia orizzontale 2 righe x 6 colonne, Fase 9n)
         let sci_btns = scientific_button_specs();
         assert_eq!(sci_btns.len(), 12);
         for btn in &sci_btns {
-            assert_eq!(btn.width, 76.0);
-            assert_eq!(btn.height, 76.0);
-            assert!(btn.x == 16.0 || btn.x == 100.0);
-            assert!(btn.y >= 16.0 && btn.y <= 436.0);
+            assert_eq!(btn.width, SCI_BUTTON_WIDTH);
+            assert_eq!(btn.height, SCI_BUTTON_HEIGHT);
+            assert!(btn.x >= 16.0 && btn.x <= 436.0);
+            assert!(btn.y == SCI_ROW_1_Y || btn.y == SCI_ROW_2_Y);
         }
 
         // 6 Tasti esadecimali A-F in colonna 1 (x = 100.0)
@@ -6883,8 +6867,8 @@ mod tests {
 
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         let sci_catalog = catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_buttons.len(), 40);
-        assert_eq!(sci_catalog.len(), 40);
+        assert_eq!(sci_buttons.len(), 45);
+        assert_eq!(sci_catalog.len(), 45);
         for btn in &sci_buttons {
             let found = sci_catalog.iter().any(|cat| {
                 cat.primary_label == btn.title || cat.secondary_label == Some(btn.title)

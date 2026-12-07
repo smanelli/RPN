@@ -123,12 +123,12 @@ mod tests {
             33
         );
 
-        // Vista Scientifica: 40 tasti
+        // Vista Scientifica: 45 tasti (Fase 9n: integrati EE, MOD, nPr, nCr, Δ%)
         let sci_cat = catalog_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_cat.len(),
-            40,
-            "la vista scientifica deve avere 40 tasti"
+            45,
+            "la vista scientifica deve avere 45 tasti"
         );
 
         let sci_numbers = sci_cat
@@ -152,10 +152,10 @@ mod tests {
             .filter(|k| k.genre == KeyGenre::Toggle)
             .count();
 
-        assert_eq!(sci_numbers, 11, "scientifica: 10 cifre + virgola");
+        assert_eq!(sci_numbers, 12, "scientifica: 10 cifre + virgola + EE");
         assert_eq!(
-            sci_operators, 18,
-            "scientifica: 6 base (+/−, +, −, ×, ÷, %) + 12 scientifici"
+            sci_operators, 22,
+            "scientifica: 10 base (+/−, +, −, ×, ÷, %, MOD, nPr, nCr, Δ%) + 12 scientifici"
         );
         assert_eq!(sci_commands, 3, "scientifica: enter, ⌫, C");
         assert_eq!(sci_capsules, 5, "scientifica: 5 capsule");
@@ -165,7 +165,7 @@ mod tests {
         );
         assert_eq!(
             sci_numbers + sci_operators + sci_commands + sci_capsules + sci_toggles,
-            40
+            45
         );
 
         // Vista Programmatore: 111 tasti
@@ -408,5 +408,102 @@ mod tests {
             (sci_ang.x, sci_ang.width, sci_ang.height),
             (prog_ang.x, prog_ang.width, prog_ang.height)
         );
+    }
+
+    #[test]
+    fn test_scientific_view_realcalc_properties_fase_9n() {
+        // Verifica le tre proprietà richieste nella Fase 9n senza cablare numeri arbitrari:
+        // (a) il tasto `enter` occupa due celle adiacenti della stessa riga, e si trova
+        //     nella riga più bassa e nella colonna più a destra;
+        // (b) il tasto `⌫`/CLX sta nella colonna più a destra, nella riga più alta del tastierino;
+        // (c) tutti i 12 tasti scientifici hanno y minore (più in alto a video) di ogni tasto del tastierino.
+
+        let kp_specs = keypad_button_specs_for_mode(ViewMode::Scientific);
+        assert_eq!(
+            kp_specs.len(),
+            25,
+            "il tastierino scientifico deve contenere 25 tasti"
+        );
+
+        // Calcola estremi geometrici del tastierino per verificare le proprietà
+        let min_y = kp_specs.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
+        let max_y = kp_specs
+            .iter()
+            .map(|b| b.y)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let max_x_end = kp_specs
+            .iter()
+            .map(|b| b.x + b.width)
+            .fold(f64::NEG_INFINITY, f64::max);
+
+        // Identifica passo griglia x e larghezza cella standard
+        let cell_width = KEYPAD_BUTTON_WIDTH;
+        let expected_double_width = cell_width * 2.0 + 8.0; // 2 celle adiacenti con spaziatura di 8 pt
+
+        // Proprietà (a): enter occupa 2 celle adiacenti, riga più bassa, colonna più a destra
+        let enter = kp_specs
+            .iter()
+            .find(|b| b.title == "enter")
+            .expect("tasto enter deve esistere nel tastierino");
+        assert_eq!(
+            enter.width, expected_double_width,
+            "(a) enter deve occupare due celle adiacenti della stessa riga"
+        );
+        assert_eq!(
+            enter.y, min_y,
+            "(a) enter deve trovarsi nella riga più bassa del tastierino"
+        );
+        assert_eq!(
+            enter.x + enter.width,
+            max_x_end,
+            "(a) enter deve trovarsi nella colonna più a destra"
+        );
+
+        // Proprietà (b): ⌫/CLX sta nella colonna più a destra, nella riga più alta del tastierino
+        let backspace = kp_specs
+            .iter()
+            .find(|b| b.title == "⌫")
+            .expect("tasto ⌫ deve esistere nel tastierino");
+        assert_eq!(
+            backspace.x + backspace.width,
+            max_x_end,
+            "(b) ⌫ deve trovarsi nella colonna più a destra del tastierino"
+        );
+        assert_eq!(
+            backspace.y, max_y,
+            "(b) ⌫ deve trovarsi nella riga più alta del tastierino"
+        );
+
+        // Proprietà (c): tutti i 12 tasti scientifici hanno y minore (più in alto a video) di ogni tasto del tastierino
+        let sci_specs = scientific_button_specs();
+        assert_eq!(
+            sci_specs.len(),
+            12,
+            "devono esserci esattamente 12 tasti scientifici"
+        );
+        for sci in &sci_specs {
+            for kp in &kp_specs {
+                // In coordinate tavola (y crescente verso l'alto): sci.y > kp.y
+                assert!(
+                    sci.y > kp.y,
+                    "(c) tasto scientifico '{}' (y={}) deve essere più in alto del tasto keypad '{}' (y={})",
+                    sci.title,
+                    sci.y,
+                    kp.title,
+                    kp.y
+                );
+                // In coordinate schermo (dove y=0 è in alto, con to_win_y): y_win_sci < y_win_kp
+                let y_win_sci = WINDOW_HEIGHT_SCIENTIFIC - sci.y - sci.height;
+                let y_win_kp = WINDOW_HEIGHT_SCIENTIFIC - kp.y - kp.height;
+                assert!(
+                    y_win_sci < y_win_kp,
+                    "(c) in coordinate schermo, il tasto scientifico '{}' (y_win={}) ha y minore (più in alto) del tasto keypad '{}' (y_win={})",
+                    sci.title,
+                    y_win_sci,
+                    kp.title,
+                    y_win_kp
+                );
+            }
+        }
     }
 }

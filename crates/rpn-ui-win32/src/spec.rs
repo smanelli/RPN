@@ -776,7 +776,7 @@ pub fn interactive_keys_for_view(
     match view {
         ViewMode::Standard => {
             // 1. Tasti tastierino standard (25 tasti: 4 colonne base + 5ª colonna)
-            let specs = keypad_button_specs(false);
+            let specs = keypad_button_specs_for_mode(ViewMode::Standard);
             for spec in specs {
                 // Cerca la voce nel catalogo standard
                 let cat_entry = CATALOG_STANDARD
@@ -861,8 +861,8 @@ pub fn interactive_keys_for_view(
             });
         }
         ViewMode::Scientific => {
-            // 1. Tasti tastierino standard (20 tasti: 4 colonne)
-            let specs = keypad_button_specs(true);
+            // 1. Tasti tastierino scientifico (25 tasti: 6 colonne, Fase 9n)
+            let specs = keypad_button_specs_for_mode(ViewMode::Scientific);
             for spec in specs {
                 let cat_entry = CATALOG_SCIENTIFIC
                     .iter()
@@ -960,8 +960,8 @@ pub fn interactive_keys_for_view(
             });
         }
         ViewMode::Programmer => {
-            // 1. Tasti tastierino standard (20 tasti: 4 colonne)
-            let specs = keypad_button_specs(true);
+            // 1. Tasti tastierino programmer (20 tasti: 4 colonne)
+            let specs = keypad_button_specs_for_mode(ViewMode::Programmer);
             for spec in specs {
                 let cat_entry = CATALOG_PROGRAMMER
                     .iter()
@@ -1866,11 +1866,11 @@ mod tests {
     fn test_exhaustive_hit_testing_all_views_and_keys() {
         use rpn_core::AngleMode;
 
-        // Verifica che ogni tasto di ogni vista (Standard: 32, Scientifica: 40, Programmatore: 109)
+        // Verifica che ogni tasto di ogni vista (Standard: 33, Scientifica: 45, Programmatore: 111)
         // se colpito al suo centro esatto produca esattamente quell'azione e quel tasto.
         let views = [
             (ViewMode::Standard, 33usize, "Standard"),
-            (ViewMode::Scientific, 40usize, "Scientifica"),
+            (ViewMode::Scientific, 45usize, "Scientifica"),
             (ViewMode::Programmer, 111usize, "Programmatore"),
         ];
 
@@ -1935,13 +1935,13 @@ mod tests {
             );
         }
 
-        // Totale tasti verificati: 32 + 40 + 109 = 181 tasti
+        // Totale tasti verificati: 33 + 45 + 111 = 189 tasti
         assert_eq!(
-            total_tested, 184,
-            "L'hit testing esaustivo deve coprire tutti i 184 tasti totali delle 3 viste"
+            total_tested, 189,
+            "L'hit testing esaustivo deve coprire tutti i 189 tasti totali delle 3 viste"
         );
         println!(
-            "Totale hit-testing esaustivo completato: 181/181 tasti coperti con successo a 96, 144 e 192 DPI"
+            "Totale hit-testing esaustivo completato: 189/189 tasti coperti con successo a 96, 144 e 192 DPI"
         );
     }
 
@@ -2609,8 +2609,8 @@ mod tests {
         }
 
         assert_eq!(
-            total_keys_dispatched, 184,
-            "Tutti i 184 tasti della superficie grafica devono essere verificati dal dispatch"
+            total_keys_dispatched, 189,
+            "Tutti i 189 tasti della superficie grafica devono essere verificati dal dispatch"
         );
     }
 }

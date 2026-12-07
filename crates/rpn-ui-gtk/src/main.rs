@@ -157,17 +157,18 @@ mod tests {
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
         assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
 
-        // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + 3 commutatori)
+        // Vista Scientifica: 45 tasti (25 tastierino + 12 scientifici + 5 capsule + 3 commutatori)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
+        assert_eq!(sci_cat.len(), 45, "Scientifica: esattamente 45 tasti");
 
         // Vista Programmatore: 111 tasti
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
         assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
 
-        // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
-        assert_eq!(keypad_button_specs(false).len(), 25);
-        assert_eq!(keypad_button_specs(true).len(), 20);
+        // Tastierino: 25 tasti in base e scientifica, 20 in programmatore
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Standard).len(), 25);
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Scientific).len(), 25);
+        assert_eq!(keypad_button_specs_for_mode(ViewMode::Programmer).len(), 20);
 
         // Capsule: 5 capsule canoniche (x⇄y, LSTx, drop, STO, RCL)
         assert_eq!(capsule_button_specs(false).len(), 5);
@@ -260,7 +261,7 @@ mod tests {
     #[test]
     fn test_programmer_view_components() {
         // 26 tasti nell'area tastierino esteso (20 standard + 6 hex A-F)
-        let keypad = keypad_button_specs(true);
+        let keypad = keypad_button_specs_for_mode(ViewMode::Programmer);
         let hex = hex_button_specs();
         assert_eq!(keypad.len(), 20, "20 tasti tastierino");
         assert_eq!(hex.len(), 6, "6 lettere esadecimali A-F");
@@ -673,13 +674,23 @@ mod tests {
             );
         }
 
-        // Nella vista scientifica e programmatore, questi 5 tasti non sono nel catalogo
+        // Nella vista scientifica (Fase 9n), questi 5 tasti sono ora integrati nel catalogo
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        for col5_name in &["MOD", "nPr", "nCr", "Δ%"] {
+        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
             let found = sci_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
+                found,
+                "Tasto '{col5_name}' deve comparire nella scientifica (Fase 9n)"
+            );
+        }
+
+        // Nella vista programmatore, questi 5 tasti non sono nel catalogo
+        let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
+        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+            let found = prog_cat.iter().any(|k| k.primary_label == *col5_name);
+            assert!(
                 !found,
-                "Tasto '{col5_name}' non deve comparire nella scientifica"
+                "Tasto '{col5_name}' non deve comparire nella vista programmatore"
             );
         }
     }

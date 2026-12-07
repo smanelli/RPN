@@ -307,8 +307,8 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
 ];
 
-/// Catalogo dei 40 tasti della vista Scientifica
-/// (20 tastierino + 5 capsule + 12 scientifici a coppie inverse + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
+/// Catalogo dei 45 tasti della vista Scientifica
+/// (25 tastierino + 5 capsule + 12 scientifici a coppie inverse + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
 pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     // 20 Tasti del tastierino base
     KeyCatalogEntry {
@@ -470,6 +470,47 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
         secondary_label: None,
         secondary_action: None,
         genre: KeyGenre::Command,
+    },
+    // 5 Tasti della 5ª colonna integrati nella vista scientifica (Fase 9n)
+    KeyCatalogEntry {
+        id: "delta_percent",
+        primary_label: "Δ%",
+        primary_action: Action::Op(Op::PercentChange),
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Operator,
+    },
+    KeyCatalogEntry {
+        id: "ee",
+        primary_label: "EE",
+        primary_action: Action::Op(Op::Ee),
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Number,
+    },
+    KeyCatalogEntry {
+        id: "ncr",
+        primary_label: "nCr",
+        primary_action: Action::Op(Op::Comb),
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Operator,
+    },
+    KeyCatalogEntry {
+        id: "npr",
+        primary_label: "nPr",
+        primary_action: Action::Op(Op::Perm),
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Operator,
+    },
+    KeyCatalogEntry {
+        id: "mod",
+        primary_label: "MOD",
+        primary_action: Action::Op(Op::Mod),
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Operator,
     },
     // 5 Capsule stack e registri
     KeyCatalogEntry {

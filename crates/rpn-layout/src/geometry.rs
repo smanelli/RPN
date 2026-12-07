@@ -32,6 +32,13 @@ pub const NPR_BUTTON_INDEX: usize = 22;
 pub const NCR_BUTTON_INDEX: usize = 23;
 pub const DPCT_BUTTON_INDEX: usize = 24;
 
+// Tasti scientifici fascia superiore (Fase 9n: 2 righe x 6 colonne, stile RealCalc)
+pub const SCI_BUTTON_WIDTH: f64 = 76.0;
+pub const SCI_BUTTON_HEIGHT: f64 = 36.0;
+pub const SCI_ROW_1_Y: f64 = 436.0;
+pub const SCI_ROW_2_Y: f64 = 476.0;
+pub const SCI_ENTER_BUTTON_WIDTH: f64 = 160.0;
+
 // Riga delle capsule
 pub const CAPSULE_WIDTH: f64 = 40.0;
 pub const CAPSULE_HEIGHT: f64 = 28.0;

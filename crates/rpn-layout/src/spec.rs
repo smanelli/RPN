@@ -46,12 +46,15 @@ pub struct SciKeySlot {
 }
 
 /// Tabella delle 12 posizioni scientifiche stabili con le funzioni del livello 1 (sotto) e del livello 2 (sopra).
+/// Disposte a fascia orizzontale su 2 righe x 6 colonne (Fase 9n):
+/// - Riga 6 (y = 484): slot 0..5 (x²..sin)
+/// - Riga 5 (y = 436): slot 6..11 (cos..1/x)
 pub const SCI_SLOTS: [SciKeySlot; 12] = [
-    // Pos 1 (Col 0, Row 5, y = 436)
+    // Pos 1 (Row 6, Col 0: x = 16.0, y = 484.0)
     SciKeySlot {
         slot: 0,
-        x: 16.0,
-        y: 436.0,
+        x: KEYPAD_COLS_SCIENTIFIC[0],
+        y: SCI_ROW_2_Y,
         level1_title: "x²",
         level1_desc: "quadrato",
         level1_shortcut: "⌥U",
@@ -60,11 +63,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥Q",
         tooltip: "quadrato — ⌥U · con 2º: radice quadrata (⌥Q)",
     },
-    // Pos 2 (Col 0, Row 4, y = 352)
+    // Pos 2 (Row 6, Col 1: x = 100.0, y = 484.0)
     SciKeySlot {
         slot: 1,
-        x: 16.0,
-        y: 352.0,
+        x: KEYPAD_COLS_SCIENTIFIC[1],
+        y: SCI_ROW_2_Y,
         level1_title: "x³",
         level1_desc: "cubo",
         level1_shortcut: "⌥3",
@@ -73,11 +76,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥B",
         tooltip: "cubo — ⌥3 · con 2º: radice cubica (⌥B)",
     },
-    // Pos 3 (Col 0, Row 3, y = 268)
+    // Pos 3 (Row 6, Col 2: x = 184.0, y = 484.0)
     SciKeySlot {
         slot: 2,
-        x: 16.0,
-        y: 268.0,
+        x: KEYPAD_COLS_SCIENTIFIC[2],
+        y: SCI_ROW_2_Y,
         level1_title: "xʸ",
         level1_desc: "x elevato a y",
         level1_shortcut: "⌥W",
@@ -86,11 +89,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥Y",
         tooltip: "x elevato a y — ⌥W · con 2º: radice y-esima di x (⌥Y)",
     },
-    // Pos 4 (Col 0, Row 2, y = 184)
+    // Pos 4 (Row 6, Col 3: x = 268.0, y = 484.0)
     SciKeySlot {
         slot: 3,
-        x: 16.0,
-        y: 184.0,
+        x: KEYPAD_COLS_SCIENTIFIC[3],
+        y: SCI_ROW_2_Y,
         level1_title: "10ˣ",
         level1_desc: "10 elevato a x",
         level1_shortcut: "⌥D",
@@ -99,11 +102,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥G",
         tooltip: "10 elevato a x — ⌥D · con 2º: logaritmo in base 10 (⌥G)",
     },
-    // Pos 5 (Col 0, Row 1, y = 100)
+    // Pos 5 (Row 6, Col 4: x = 352.0, y = 484.0)
     SciKeySlot {
         slot: 4,
-        x: 16.0,
-        y: 100.0,
+        x: KEYPAD_COLS_SCIENTIFIC[4],
+        y: SCI_ROW_2_Y,
         level1_title: "eˣ",
         level1_desc: "e elevato a x",
         level1_shortcut: "⌥X",
@@ -112,11 +115,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥L",
         tooltip: "e elevato a x — ⌥X · con 2º: logaritmo naturale (⌥L)",
     },
-    // Pos 6 (Col 0, Row 0, y = 16)
+    // Pos 6 (Row 6, Col 5: x = 436.0, y = 484.0)
     SciKeySlot {
         slot: 5,
-        x: 16.0,
-        y: 16.0,
+        x: KEYPAD_COLS_SCIENTIFIC[5],
+        y: SCI_ROW_2_Y,
         level1_title: "sin",
         level1_desc: "seno",
         level1_shortcut: "⌥S",
@@ -125,11 +128,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥J",
         tooltip: "seno — ⌥S · con 2º: arcoseno (⌥J)",
     },
-    // Pos 7 (Col 1, Row 5, y = 436)
+    // Pos 7 (Row 5, Col 0: x = 16.0, y = 436.0)
     SciKeySlot {
         slot: 6,
-        x: 100.0,
-        y: 436.0,
+        x: KEYPAD_COLS_SCIENTIFIC[0],
+        y: SCI_ROW_1_Y,
         level1_title: "cos",
         level1_desc: "coseno",
         level1_shortcut: "⌥C",
@@ -138,11 +141,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥K",
         tooltip: "coseno — ⌥C · con 2º: arcocoseno (⌥K)",
     },
-    // Pos 8 (Col 1, Row 4, y = 352)
+    // Pos 8 (Row 5, Col 1: x = 100.0, y = 436.0)
     SciKeySlot {
         slot: 7,
-        x: 100.0,
-        y: 352.0,
+        x: KEYPAD_COLS_SCIENTIFIC[1],
+        y: SCI_ROW_1_Y,
         level1_title: "tan",
         level1_desc: "tangente",
         level1_shortcut: "⌥T",
@@ -151,11 +154,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥V",
         tooltip: "tangente — ⌥T · con 2º: arcotangente (⌥V)",
     },
-    // Pos 9 (Col 1, Row 3, y = 268)
+    // Pos 9 (Row 5, Col 2: x = 184.0, y = 436.0)
     SciKeySlot {
         slot: 8,
-        x: 100.0,
-        y: 268.0,
+        x: KEYPAD_COLS_SCIENTIFIC[2],
+        y: SCI_ROW_1_Y,
         level1_title: "sinh",
         level1_desc: "seno iperbolico",
         level1_shortcut: "⌥H",
@@ -164,11 +167,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥4",
         tooltip: "seno iperbolico — ⌥H · con 2º: arcoseno iperbolico (⌥4)",
     },
-    // Pos 10 (Col 1, Row 2, y = 184)
+    // Pos 10 (Row 5, Col 3: x = 268.0, y = 436.0)
     SciKeySlot {
         slot: 9,
-        x: 100.0,
-        y: 184.0,
+        x: KEYPAD_COLS_SCIENTIFIC[3],
+        y: SCI_ROW_1_Y,
         level1_title: "cosh",
         level1_desc: "coseno iperbolico",
         level1_shortcut: "⌥O",
@@ -177,11 +180,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥5",
         tooltip: "coseno iperbolico — ⌥O · con 2º: arcocoseno iperbolico (⌥5)",
     },
-    // Pos 11 (Col 1, Row 1, y = 100)
+    // Pos 11 (Row 5, Col 4: x = 352.0, y = 436.0)
     SciKeySlot {
         slot: 10,
-        x: 100.0,
-        y: 100.0,
+        x: KEYPAD_COLS_SCIENTIFIC[4],
+        y: SCI_ROW_1_Y,
         level1_title: "tanh",
         level1_desc: "tangente iperbolica",
         level1_shortcut: "⌥Z",
@@ -190,11 +193,11 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
         level2_shortcut: "⌥6",
         tooltip: "tangente iperbolica — ⌥Z · con 2º: arcotangente iperbolica (⌥6)",
     },
-    // Pos 12 (Col 1, Row 0, y = 16)
+    // Pos 12 (Row 5, Col 5: x = 436.0, y = 436.0)
     SciKeySlot {
         slot: 11,
-        x: 100.0,
-        y: 16.0,
+        x: KEYPAD_COLS_SCIENTIFIC[5],
+        y: SCI_ROW_1_Y,
         level1_title: "1/x",
         level1_desc: "uno su X",
         level1_shortcut: "⌥I",
@@ -224,7 +227,7 @@ pub fn scientific_op_for_slot(slot: usize, is_second: bool) -> Option<Op> {
     scientific_action_for_slot(slot, is_second).and_then(action_to_op)
 }
 
-/// Specifiche dei 12 tasti scientifici (2 colonne x 6 righe) in base al livello attivo (1 o 2).
+/// Specifiche dei 12 tasti scientifici (2 righe x 6 colonne) in base al livello attivo (1 o 2).
 #[must_use]
 pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
     let mut specs = [ButtonSpec {
@@ -232,11 +235,11 @@ pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
         tooltip: "",
         shortcut: "",
         is_orange: false,
-        font_size: 21.0,
+        font_size: 16.0,
         x: 0.0,
         y: 0.0,
-        width: 76.0,
-        height: 76.0,
+        width: SCI_BUTTON_WIDTH,
+        height: SCI_BUTTON_HEIGHT,
     }; 12];
 
     for (i, spec) in specs.iter_mut().enumerate() {
@@ -251,11 +254,11 @@ pub fn scientific_button_specs_level(is_second: bool) -> [ButtonSpec; 12] {
             tooltip: slot.tooltip,
             shortcut,
             is_orange: false,
-            font_size: 21.0,
+            font_size: 16.0,
             x: slot.x,
             y: slot.y,
-            width: 76.0,
-            height: 76.0,
+            width: SCI_BUTTON_WIDTH,
+            height: SCI_BUTTON_HEIGHT,
         };
     }
 
@@ -340,9 +343,27 @@ pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
     angle_button_spec_for_mode(ViewMode::Scientific, mode)
 }
 
-/// Specifiche dei tasti del tastierino standard (25 in base a 5 colonne, 20 in scientifica/programmatore).
+/// Specifiche dei tasti del tastierino per una determinata modalità.
+#[must_use]
+pub fn keypad_button_specs_for_mode(mode: ViewMode) -> Vec<ButtonSpec> {
+    match mode {
+        ViewMode::Standard => keypad_button_specs_standard(),
+        ViewMode::Scientific => keypad_button_specs_scientific(),
+        ViewMode::Programmer => keypad_button_specs_programmer(),
+    }
+}
+
+/// Specifiche dei tasti del tastierino (25 in base/scientifica, 20 in programmatore).
 #[must_use]
 pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
+    if scientific {
+        keypad_button_specs_scientific()
+    } else {
+        keypad_button_specs_standard()
+    }
+}
+
+fn keypad_button_specs_standard() -> Vec<ButtonSpec> {
     const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
         // Riga 0 (y = 16)
         [
@@ -501,24 +522,257 @@ pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
         ],
     ];
 
-    let cols = if scientific {
-        [
-            KEYPAD_COLS_SCIENTIFIC[2],
-            KEYPAD_COLS_SCIENTIFIC[3],
-            KEYPAD_COLS_SCIENTIFIC[4],
-            KEYPAD_COLS_SCIENTIFIC[5],
-        ]
-    } else {
-        [
-            KEYPAD_COLS_STANDARD[0],
-            KEYPAD_COLS_STANDARD[1],
-            KEYPAD_COLS_STANDARD[2],
-            KEYPAD_COLS_STANDARD[3],
-        ]
-    };
+    let mut specs = Vec::with_capacity(25);
+    for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
+        let y = KEYPAD_ROW_BASE_Y + row_idx as f64 * KEYPAD_ROW_STEP;
+        for (col_idx, def) in row.iter().enumerate() {
+            let x = KEYPAD_COLS_STANDARD[col_idx];
+            specs.push(ButtonSpec {
+                title: def.title,
+                tooltip: def.tooltip,
+                shortcut: def.shortcut,
+                is_orange: def.is_orange,
+                font_size: def.font_size,
+                x,
+                y,
+                width: KEYPAD_BUTTON_WIDTH,
+                height: KEYPAD_BUTTON_HEIGHT,
+            });
+        }
+    }
 
-    let mut specs = Vec::with_capacity(if scientific { 20 } else { 25 });
+    // Quinta colonna (x = 352):
+    // - EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×) [index 20]
+    // - MOD alla riga y = 16 (riga 0, accanto a +/− 0 , enter) [index 21]
+    // - nPr alla riga y = 100 (riga 1, accanto a 1 2 3 +) [index 22]
+    // - nCr alla riga y = 184 (riga 2, accanto a 4 5 6 −) [index 23]
+    // - Δ% alla riga y = 352 (riga 4, accanto a ⌫ C % ÷) [index 24]
+    specs.push(ButtonSpec {
+        title: "EE",
+        tooltip: "notazione scientifica — ⌥N",
+        shortcut: "⌥N",
+        is_orange: false,
+        font_size: 21.0,
+        x: KEYPAD_COLS_STANDARD[4],
+        y: 268.0,
+        width: KEYPAD_BUTTON_WIDTH,
+        height: KEYPAD_BUTTON_HEIGHT,
+    });
+    specs.push(ButtonSpec {
+        title: "MOD",
+        tooltip: "resto con il segno del divisore — m",
+        shortcut: "m",
+        is_orange: false,
+        font_size: 21.0,
+        x: KEYPAD_COLS_STANDARD[4],
+        y: 16.0,
+        width: KEYPAD_BUTTON_WIDTH,
+        height: KEYPAD_BUTTON_HEIGHT,
+    });
+    specs.push(ButtonSpec {
+        title: "nPr",
+        tooltip: "disposizioni di Y su X — ⇧P",
+        shortcut: "⇧P",
+        is_orange: false,
+        font_size: 21.0,
+        x: KEYPAD_COLS_STANDARD[4],
+        y: 100.0,
+        width: KEYPAD_BUTTON_WIDTH,
+        height: KEYPAD_BUTTON_HEIGHT,
+    });
+    specs.push(ButtonSpec {
+        title: "nCr",
+        tooltip: "combinazioni di Y su X — ⇧C",
+        shortcut: "⇧C",
+        is_orange: false,
+        font_size: 21.0,
+        x: KEYPAD_COLS_STANDARD[4],
+        y: 184.0,
+        width: KEYPAD_BUTTON_WIDTH,
+        height: KEYPAD_BUTTON_HEIGHT,
+    });
+    specs.push(ButtonSpec {
+        title: "Δ%",
+        tooltip: "variazione percentuale — ⌥%",
+        shortcut: "⌥%",
+        is_orange: false,
+        font_size: 21.0,
+        x: KEYPAD_COLS_STANDARD[4],
+        y: 352.0,
+        width: KEYPAD_BUTTON_WIDTH,
+        height: KEYPAD_BUTTON_HEIGHT,
+    });
 
+    specs
+}
+
+fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
+    const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
+        // Riga 0 (y = 16)
+        [
+            KeyDef {
+                title: "+/−",
+                tooltip: "cambia segno — n",
+                shortcut: "n",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "0",
+                tooltip: "cifra 0 — 0",
+                shortcut: "0",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: ",",
+                tooltip: "separatore decimale — , oppure .",
+                shortcut: ", oppure .",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "enter",
+                tooltip: "impila il numero — ↩",
+                shortcut: "Return / Enter",
+                is_orange: true,
+                font_size: 18.0,
+            },
+        ],
+        // Riga 1 (y = 100)
+        [
+            KeyDef {
+                title: "1",
+                tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
+                shortcut: "1",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "2",
+                tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
+                shortcut: "2",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "3",
+                tooltip: "cifra 3 — 3",
+                shortcut: "3",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "+",
+                tooltip: "più — +",
+                shortcut: "+",
+                is_orange: true,
+                font_size: 24.0,
+            },
+        ],
+        // Riga 2 (y = 184)
+        [
+            KeyDef {
+                title: "4",
+                tooltip: "cifra 4 — 4",
+                shortcut: "4",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "5",
+                tooltip: "cifra 5 — 5",
+                shortcut: "5",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "6",
+                tooltip: "cifra 6 — 6",
+                shortcut: "6",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "−",
+                tooltip: "meno — -",
+                shortcut: "-",
+                is_orange: true,
+                font_size: 24.0,
+            },
+        ],
+        // Riga 3 (y = 268)
+        [
+            KeyDef {
+                title: "7",
+                tooltip: "cifra 7 — 7",
+                shortcut: "7",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "8",
+                tooltip: "cifra 8 — 8",
+                shortcut: "8",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "9",
+                tooltip: "cifra 9 — 9",
+                shortcut: "9",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "×",
+                tooltip: "moltiplicato — *",
+                shortcut: "*",
+                is_orange: true,
+                font_size: 24.0,
+            },
+        ],
+        // Riga 4 (y = 352)
+        [
+            KeyDef {
+                title: "⌫",
+                tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
+                shortcut: "Backspace / Delete",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "C",
+                tooltip: "azzera tutto — Esc",
+                shortcut: "Esc",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "%",
+                tooltip: "percentuale di un valore — %",
+                shortcut: "%",
+                is_orange: false,
+                font_size: 24.0,
+            },
+            KeyDef {
+                title: "÷",
+                tooltip: "diviso — /",
+                shortcut: "/",
+                is_orange: true,
+                font_size: 24.0,
+            },
+        ],
+    ];
+
+    let cols = [
+        KEYPAD_COLS_SCIENTIFIC[2],
+        KEYPAD_COLS_SCIENTIFIC[3],
+        KEYPAD_COLS_SCIENTIFIC[4],
+        KEYPAD_COLS_SCIENTIFIC[5],
+    ];
+
+    let mut specs = Vec::with_capacity(20);
     for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
         let y = KEYPAD_ROW_BASE_Y + row_idx as f64 * KEYPAD_ROW_STEP;
         for (col_idx, def) in row.iter().enumerate() {
@@ -537,71 +791,323 @@ pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
         }
     }
 
-    if !scientific {
-        // Quinta colonna (x = 352):
-        // - EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×) [index 20]
-        // - MOD alla riga y = 16 (riga 0, accanto a +/− 0 , enter) [index 21]
-        // - nPr alla riga y = 100 (riga 1, accanto a 1 2 3 +) [index 22]
-        // - nCr alla riga y = 184 (riga 2, accanto a 4 5 6 −) [index 23]
-        // - Δ% alla riga y = 352 (riga 4, accanto a ⌫ C % ÷) [index 24]
-        specs.push(ButtonSpec {
+    specs
+}
+
+fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
+    // 25 tasti del tastierino scientifico (Fase 9n, stile RealCalc):
+    // - enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0)
+    // - ⌫/CLX in ultima colonna a destra, prima riga (x = 436.0, y = 352.0)
+    // - 5 tasti quinta colonna integrati: MOD a (268, 16), nPr a (352, 100),
+    //   nCr a (352, 184), EE a (352, 268), Δ% a (352, 352).
+    vec![
+        // Riga 0 (y = 16.0)
+        // 0: +/−
+        ButtonSpec {
+            title: "+/−",
+            tooltip: "cambia segno — n",
+            shortcut: "n",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            y: 16.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 1: 0
+        ButtonSpec {
+            title: "0",
+            tooltip: "cifra 0 — 0",
+            shortcut: "0",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            y: 16.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 2: ,
+        ButtonSpec {
+            title: ",",
+            tooltip: "separatore decimale — , oppure .",
+            shortcut: ", oppure .",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 16.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 3: enter in basso a destra su due celle adiacenti (x = 352.0, w = 160.0)
+        ButtonSpec {
+            title: "enter",
+            tooltip: "impila il numero — ↩",
+            shortcut: "Return / Enter",
+            is_orange: true,
+            font_size: 18.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 16.0,
+            width: SCI_ENTER_BUTTON_WIDTH, // 160.0
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 1 (y = 100.0)
+        // 4: 1
+        ButtonSpec {
+            title: "1",
+            tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
+            shortcut: "1",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 5: 2
+        ButtonSpec {
+            title: "2",
+            tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
+            shortcut: "2",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 6: 3
+        ButtonSpec {
+            title: "3",
+            tooltip: "cifra 3 — 3",
+            shortcut: "3",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 7: +
+        ButtonSpec {
+            title: "+",
+            tooltip: "più — +",
+            shortcut: "+",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 2 (y = 184.0)
+        // 8: 4
+        ButtonSpec {
+            title: "4",
+            tooltip: "cifra 4 — 4",
+            shortcut: "4",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 9: 5
+        ButtonSpec {
+            title: "5",
+            tooltip: "cifra 5 — 5",
+            shortcut: "5",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 10: 6
+        ButtonSpec {
+            title: "6",
+            tooltip: "cifra 6 — 6",
+            shortcut: "6",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 11: −
+        ButtonSpec {
+            title: "−",
+            tooltip: "meno — -",
+            shortcut: "-",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 3 (y = 268.0)
+        // 12: 7
+        ButtonSpec {
+            title: "7",
+            tooltip: "cifra 7 — 7",
+            shortcut: "7",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 13: 8
+        ButtonSpec {
+            title: "8",
+            tooltip: "cifra 8 — 8",
+            shortcut: "8",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 14: 9
+        ButtonSpec {
+            title: "9",
+            tooltip: "cifra 9 — 9",
+            shortcut: "9",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 15: ×
+        ButtonSpec {
+            title: "×",
+            tooltip: "moltiplicato — *",
+            shortcut: "*",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 4 (y = 352.0)
+        // 16: ⌫ in ultima colonna a destra (x = 436.0, Col 5)
+        ButtonSpec {
+            title: "⌫",
+            tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
+            shortcut: "Backspace / Delete",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 17: C
+        ButtonSpec {
+            title: "C",
+            tooltip: "azzera tutto — Esc",
+            shortcut: "Esc",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 18: %
+        ButtonSpec {
+            title: "%",
+            tooltip: "percentuale di un valore — %",
+            shortcut: "%",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 19: ÷
+        ButtonSpec {
+            title: "÷",
+            tooltip: "diviso — /",
+            shortcut: "/",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // I 5 tasti della quinta colonna (indici 20..24 per parità perfetta):
+        // 20: EE alla riga y = 268 (Col 4, x = 352.0)
+        ButtonSpec {
             title: "EE",
             tooltip: "notazione scientifica — ⌥N",
             shortcut: "⌥N",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_STANDARD[4],
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
-        });
-        specs.push(ButtonSpec {
+        },
+        // 21: MOD alla riga y = 16 (Col 3, x = 268.0)
+        ButtonSpec {
             title: "MOD",
             tooltip: "resto con il segno del divisore — m",
             shortcut: "m",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_STANDARD[4],
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
             y: 16.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
-        });
-        specs.push(ButtonSpec {
+        },
+        // 22: nPr alla riga y = 100 (Col 4, x = 352.0)
+        ButtonSpec {
             title: "nPr",
             tooltip: "disposizioni di Y su X — ⇧P",
             shortcut: "⇧P",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_STANDARD[4],
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
-        });
-        specs.push(ButtonSpec {
+        },
+        // 23: nCr alla riga y = 184 (Col 4, x = 352.0)
+        ButtonSpec {
             title: "nCr",
             tooltip: "combinazioni di Y su X — ⇧C",
             shortcut: "⇧C",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_STANDARD[4],
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
-        });
-        specs.push(ButtonSpec {
+        },
+        // 24: Δ% alla riga y = 352 (Col 4, x = 352.0)
+        ButtonSpec {
             title: "Δ%",
             tooltip: "variazione percentuale — ⌥%",
             shortcut: "⌥%",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_STANDARD[4],
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
-        });
-    }
-
-    specs
+        },
+    ]
 }
 
 /// Specifiche delle 5 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
@@ -946,7 +1452,7 @@ pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
     match mode {
         ViewMode::Standard => {
             let mut v = Vec::with_capacity(33);
-            v.extend(keypad_button_specs(false));
+            v.extend(keypad_button_specs_for_mode(mode));
             v.extend(capsule_button_specs(false));
             v.push(second_button_spec_for_mode(mode));
             v.push(toggle_button_spec(mode));
@@ -954,8 +1460,8 @@ pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
             v
         }
         ViewMode::Scientific => {
-            let mut v = Vec::with_capacity(40);
-            v.extend(keypad_button_specs(true));
+            let mut v = Vec::with_capacity(45);
+            v.extend(keypad_button_specs_for_mode(mode));
             v.extend(capsule_button_specs(true));
             v.extend(scientific_button_specs());
             v.push(second_button_spec_for_mode(mode));
@@ -965,7 +1471,7 @@ pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
         }
         ViewMode::Programmer => {
             let mut v = Vec::with_capacity(111);
-            v.extend(keypad_button_specs(true));
+            v.extend(keypad_button_specs_for_mode(mode));
             v.extend(hex_button_specs());
             v.extend(bit_op_button_specs());
             v.extend(capsule_button_specs(true));
