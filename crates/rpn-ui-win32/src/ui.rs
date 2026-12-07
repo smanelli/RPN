@@ -1,206 +1,125 @@
 //! Interfaccia grafica nativa Win32 basata su `windows-rs`.
 //!
 //! Realizza la finestra principale della calcolatrice RPN con:
-//! - Finestra nativa Win32 (classe registrata a mano, frame di sistema, messaggio loop);
-//! - Pulsanti nativi Win32 (classe BUTTON);
-//! - Pulsanti owner-drawn (BS_OWNERDRAW) per gli slot scientifici a doppia funzione;
-//! - Display con le 4 righe (T, Z, Y, X), contatore STACK: n e indicatore di formato;
-//! - Menu nativo (Vista, Angolo, Formato numerico con decimali, Modifica);
+//! - Finestra nativa Win32 (classe registrata a mano, frame di sistema, message loop);
+//! - Superficie grafica disegnata su una singola area cliente tramite GDI+ con hit-testing;
+//! - Tasti con angoli arrotondati antialiased, tavolozza ruoli condivisa (`rpn_layout::design`);
+//! - Operatori arancioni, etichette secondarie colorate, capsule distinte;
+//! - Display gerarchico (righe T, Z, Y, X, STACK: n, indicatore formato, selettore angolo);
+//! - Menu nativo (Vista, Angolo, Formato numerico con decimali, Aspetto, Modifica, Conversioni, Costanti);
 //! - Cattura della finestra e codifica PNG tramite WIC (Windows Imaging Component).
 
 #[cfg(windows)]
+#[allow(unsafe_op_in_unsafe_fn)]
 pub mod win {
     use std::ffi::c_void;
     use std::path::Path;
 
-    use rpn_core::{AngleMode, Base, Command, DisplayFormat, Engine, Op, Value};
-    use rpn_layout::*;
-    use windows::Win32::Foundation::{
-        COLORREF, E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
+    use rpn_core::{AngleMode, Command, DisplayFormat, Engine, Op, Value};
+    use rpn_layout::cycle::next_angle_mode;
+    use rpn_layout::design::{
+        DARK_WINDOW_BG, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST, KeyRole, KeyVisualState,
+        LIGHT_BUTTON_BG_GTK, corner_radius_for_role, display_colors, role_style,
     };
+    use rpn_layout::{
+        Action, DISPLAY_WIDTH_SCIENTIFIC, DISPLAY_WIDTH_STANDARD, ViewMode, action_to_op,
+    };
+    use windows::Win32::Foundation::{E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, CAPTUREBLT, COLOR_BTNFACE, COLOR_BTNTEXT, COLOR_GRAYTEXT,
-        COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWFRAME, COLOR_WINDOWTEXT,
-        CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DT_CENTER,
-        DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
-        DrawTextW, EndPaint, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD,
-        FW_NORMAL, FillRect, GetDC, GetSysColor, GetSysColorBrush, HBRUSH, HDC, HFONT,
-        InvalidateRect, PAINTSTRUCT, ROP_CODE, ReleaseDC, SRCCOPY, SelectObject, SetBkMode,
-        SetTextColor, TRANSPARENT, UpdateWindow,
+        BeginPaint, BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC,
+        DeleteObject, EndPaint, GetDC, HDC, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY,
+        SelectObject, UpdateWindow,
     };
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatPng, IWICImagingFactory,
         WICBitmapEncoderNoCache, WICBitmapIgnoreAlpha,
     };
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-    use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_SELECTED};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        EnableWindow, GetKeyState, GetKeyboardState, MAP_VIRTUAL_KEY_TYPE, MapVirtualKeyW,
-        ToUnicode, VK_ADD, VK_BACK, VK_CONTROL, VK_DECIMAL, VK_DIVIDE, VK_ESCAPE, VK_MENU,
-        VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_RETURN, VK_SHIFT, VK_SUBTRACT,
+        GetKeyState, GetKeyboardState, MAP_VIRTUAL_KEY_TYPE, MapVirtualKeyW, ReleaseCapture,
+        SetCapture, ToUnicode, VK_ADD, VK_BACK, VK_CONTROL, VK_DECIMAL, VK_DIVIDE, VK_ESCAPE,
+        VK_MENU, VK_MULTIPLY, VK_NUMPAD0, VK_NUMPAD9, VK_RETURN, VK_SHIFT, VK_SUBTRACT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AdjustWindowRectEx, AppendMenuW, BS_OWNERDRAW, BS_PUSHBUTTON, BringWindowToTop, CS_HREDRAW,
-        CS_VREDRAW, CheckMenuRadioItem, CreateMenu, CreatePopupMenu, CreateWindowExW,
-        DefWindowProcW, DestroyWindow, DispatchMessageW, DrawMenuBar, GWLP_USERDATA, GetClientRect,
-        GetWindowLongPtrW, GetWindowRect, HMENU, IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR,
-        MF_STRING, MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE,
-        SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
-        SetMenu, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
-        WINDOW_STYLE, WM_CHAR, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLORDLG,
-        WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN,
-        WM_PAINT, WM_SETFONT, WM_SYSKEYDOWN, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-        WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        AdjustWindowRectEx, AppendMenuW, BringWindowToTop, CheckMenuRadioItem, CreateMenu,
+        CreatePopupMenu, CreateWindowExW, DefWindowProcW, DispatchMessageW, DrawMenuBar,
+        GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU,
+        IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
+        PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow,
+        SetMenu, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_STYLE,
+        WM_CHAR, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT, WM_SYSKEYDOWN, WNDCLASSEXW,
+        WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
+        WS_VISIBLE,
     };
-    use windows::core::{PCSTR, PCWSTR, Result, s, w};
-
-    // Dichiarazione FFI con collegamento a user32.dll e uxtheme.dll
-    windows::core::link!("user32.dll" "system" fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL);
-    windows::core::link!("uxtheme.dll" "system" fn SetWindowTheme(hwnd: HWND, pszsubappname: PCWSTR, pszsubidlist: PCWSTR) -> windows::core::HRESULT);
+    use windows::core::{PCWSTR, Result, s, w};
 
     use crate::prefs::{
         AppearanceMode, Preferences, save_pref_angle_mode, save_pref_appearance,
         save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
     };
-    use crate::spec::{
-        DISPLAY_ROW_PREFIXES, KeyModifiers, PendingOutcome, PendingState, compute_display_rows,
-        scale_dip, scaled_window_dimensions_for_view, to_win_x_dpi, to_win_y_dpi,
-        translate_char_to_action,
-    };
+    use crate::spec::*;
 
-    /// Livello di consapevolezza DPI attivato per il processo.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum DpiAwarenessLevel {
-        Unaware = 0,
-        System = 1,
-        PerMonitor = 2,
-        PerMonitorV2 = 3,
+    // =========================================================================
+    // DICHIARAZIONE FFI DINAMICA (user32, uxtheme, gdiplus)
+    // =========================================================================
+
+    windows::core::link!("user32.dll" "system" fn PrintWindow(hwnd: HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL);
+    windows::core::link!("uxtheme.dll" "system" fn SetWindowTheme(hwnd: HWND, pszsubappname: PCWSTR, pszsubidlist: PCWSTR) -> windows::core::HRESULT);
+
+    #[repr(C)]
+    pub struct GdiplusStartupInput {
+        pub gdiplus_version: u32,
+        pub debug_event_callback: usize,
+        pub suppress_background_thread: i32,
+        pub suppress_external_codecs: i32,
     }
 
-    /// Dichiara la consapevolezza DPI del processo prima della creazione della finestra.
-    /// Ordine di fallback dichiarato nel resoconto:
-    /// 1. SetProcessDpiAwarenessContext con DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4) [Win10 1703+]
-    /// 2. SetProcessDpiAwareness con PROCESS_PER_MONITOR_DPI_AWARE (2) [Win8.1 / Shcore.dll]
-    /// 3. SetProcessDPIAware [Windows Vista+ / user32.dll]
-    pub fn init_dpi_awareness() -> DpiAwarenessLevel {
-        unsafe {
-            // 1. Prova SetProcessDpiAwarenessContext (user32.dll)
-            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
-                type SetContextFn = unsafe extern "system" fn(isize) -> windows::core::BOOL;
-                if let Some(proc) = GetProcAddress(user32, s!("SetProcessDpiAwarenessContext")) {
-                    let func: SetContextFn = std::mem::transmute(proc);
-                    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
-                    if func(-4).as_bool() {
-                        return DpiAwarenessLevel::PerMonitorV2;
-                    }
-                }
-            }
-
-            // 2. Ripiego 1: SetProcessDpiAwareness (shcore.dll)
-            if let Ok(shcore) = LoadLibraryW(w!("shcore.dll")) {
-                type SetDpiFn = unsafe extern "system" fn(i32) -> windows::core::HRESULT;
-                if let Some(proc) = GetProcAddress(shcore, s!("SetProcessDpiAwareness")) {
-                    let func: SetDpiFn = std::mem::transmute(proc);
-                    // PROCESS_PER_MONITOR_DPI_AWARE = 2
-                    if func(2).is_ok() {
-                        return DpiAwarenessLevel::PerMonitor;
-                    }
-                }
-            }
-
-            // 3. Ripiego 2: SetProcessDPIAware (user32.dll)
-            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
-                type SetDpiAwareFn = unsafe extern "system" fn() -> windows::core::BOOL;
-                if let Some(proc) = GetProcAddress(user32, s!("SetProcessDPIAware")) {
-                    let func: SetDpiAwareFn = std::mem::transmute(proc);
-                    if func().as_bool() {
-                        return DpiAwarenessLevel::System;
-                    }
-                }
-            }
-        }
-        DpiAwarenessLevel::Unaware
+    #[repr(C)]
+    pub struct RectF {
+        pub x: f32,
+        pub y: f32,
+        pub width: f32,
+        pub height: f32,
     }
 
-    /// Interroga la consapevolezza DPI effettiva del processo corrente.
-    /// Restituisce (valore_numerico, descrizione).
-    pub fn query_dpi_awareness() -> (u32, &'static str) {
-        unsafe {
-            if let Ok(shcore) = LoadLibraryW(w!("shcore.dll")) {
-                type GetAwarenessFn =
-                    unsafe extern "system" fn(isize, *mut i32) -> windows::core::HRESULT;
-                if let Some(proc) = GetProcAddress(shcore, s!("GetProcessDpiAwareness")) {
-                    let func: GetAwarenessFn = std::mem::transmute(proc);
-                    let mut val: i32 = 0;
-                    if func(0, &mut val).is_ok() {
-                        let desc = match val {
-                            0 => "0 (Unaware)",
-                            1 => "1 (System DPI Aware)",
-                            2 => "2 (Per-Monitor DPI Aware)",
-                            _ => "Sconosciuto",
-                        };
-                        return (val as u32, desc);
-                    }
-                }
-            }
+    windows::core::link!("gdiplus.dll" "system" fn GdiplusStartup(token: *mut usize, input: *const GdiplusStartupInput, output: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdiplusShutdown(token: usize) -> ());
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreateFromHDC(hdc: HDC, graphics: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeleteGraphics(graphics: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetSmoothingMode(graphics: *mut c_void, mode: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetTextRenderingHint(graphics: *mut c_void, mode: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetPixelOffsetMode(graphics: *mut c_void, mode: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreateSolidFill(color: u32, brush: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeleteBrush(brush: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreatePen1(color: u32, width: f32, unit: i32, pen: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeletePen(pen: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreatePath(fill_mode: i32, path: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeletePath(path: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipAddPathArc(path: *mut c_void, x: f32, y: f32, width: f32, height: f32, start_angle: f32, sweep_angle: f32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipAddPathRectangle(path: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipClosePathFigure(path: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipFillPath(graphics: *mut c_void, brush: *mut c_void, path: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDrawPath(graphics: *mut c_void, pen: *mut c_void, path: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipFillRectangle(graphics: *mut c_void, brush: *mut c_void, x: f32, y: f32, width: f32, height: f32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDrawLine(graphics: *mut c_void, pen: *mut c_void, x1: f32, y1: f32, x2: f32, y2: f32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreateFontFamilyFromName(name: PCWSTR, font_collection: *mut c_void, font_family: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeleteFontFamily(font_family: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreateFont(font_family: *mut c_void, em_size: f32, style: i32, unit: i32, font: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeleteFont(font: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipCreateStringFormat(format_attributes: i32, language: u16, format: *mut *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDeleteStringFormat(format: *mut c_void) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetStringFormatAlign(format: *mut c_void, align: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetStringFormatLineAlign(format: *mut c_void, align: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipSetStringFormatFlags(format: *mut c_void, flags: i32) -> i32);
+    windows::core::link!("gdiplus.dll" "system" fn GdipDrawString(graphics: *mut c_void, string: PCWSTR, length: i32, font: *mut c_void, layout_rect: *const RectF, string_format: *mut c_void, brush: *mut c_void) -> i32);
 
-            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
-                type IsAwareFn = unsafe extern "system" fn() -> windows::core::BOOL;
-                if let Some(proc) = GetProcAddress(user32, s!("IsProcessDPIAware")) {
-                    let func: IsAwareFn = std::mem::transmute(proc);
-                    if func().as_bool() {
-                        return (1, "1 (System DPI Aware)");
-                    }
-                }
-            }
-        }
-        (0, "0 (Unaware)")
-    }
+    // =========================================================================
+    // COSTANTI DEI MENU
+    // =========================================================================
 
-    /// Legge il DPI della finestra tramite GetDpiForWindow (con ripiego a GetDpiForSystem o 96).
-    pub fn get_window_dpi(hwnd: HWND) -> u32 {
-        unsafe {
-            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
-                if !hwnd.is_invalid() && !hwnd.0.is_null() {
-                    type GetDpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
-                    if let Some(proc) = GetProcAddress(user32, s!("GetDpiForWindow")) {
-                        let func: GetDpiForWindowFn = std::mem::transmute(proc);
-                        let dpi = func(hwnd);
-                        if dpi > 0 {
-                            return dpi;
-                        }
-                    }
-                }
-                type GetDpiForSystemFn = unsafe extern "system" fn() -> u32;
-                if let Some(proc) = GetProcAddress(user32, s!("GetDpiForSystem")) {
-                    let func: GetDpiForSystemFn = std::mem::transmute(proc);
-                    let dpi = func();
-                    if dpi > 0 {
-                        return dpi;
-                    }
-                }
-            }
-        }
-        96
-    }
-
-    /// Stile standard della finestra dell'applicazione RPN:
-    /// include `WS_CAPTION` per consentire ad `AdjustWindowRectEx` di calcolare correttamente
-    /// la cornice (bordi, barra del titolo e menu) affinché l'area cliente coincida esattamente
-    /// con la dimensione richiesta dalla tavola di layout `rpn-layout`.
-    pub const WINDOW_STYLE_RPN: WINDOW_STYLE = WINDOW_STYLE(
-        WS_OVERLAPPED.0
-            | WS_CAPTION.0
-            | WS_SYSMENU.0
-            | WS_MINIMIZEBOX.0
-            | WS_CLIPCHILDREN.0
-            | WS_CLIPSIBLINGS.0,
-    );
-
-    // ID comandi di menu
     pub const IDM_FILE_EXIT: usize = 1001;
     pub const IDM_EDIT_UNDO: usize = 1002;
     pub const IDM_EDIT_COPY: usize = 1003;
@@ -234,215 +153,320 @@ pub mod win {
     pub const IDM_CONV_BASE: usize = 2000;
     pub const IDM_CONST_BASE: usize = 3000;
 
-    #[repr(i32)]
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    #[allow(dead_code)]
-    pub enum PreferredAppMode {
-        Default = 0,
-        AllowDark = 1,
-        ForceDark = 2,
-        ForceLight = 3,
-        Max = 4,
-    }
+    pub const WINDOW_STYLE_RPN: WINDOW_STYLE = WINDOW_STYLE(
+        WS_OVERLAPPED.0
+            | WS_CAPTION.0
+            | WS_SYSMENU.0
+            | WS_MINIMIZEBOX.0
+            | WS_CLIPCHILDREN.0
+            | WS_CLIPSIBLINGS.0,
+    );
 
-    /// Rileva se il sistema operativo Windows è impostato in tema scuro tramite uxtheme.dll.
-    pub unsafe fn is_system_dark_mode() -> bool {
+    // =========================================================================
+    // DPI E CONVERSIONE FORMATI
+    // =========================================================================
+
+    pub fn init_dpi_awareness() -> i32 {
         unsafe {
-            let uxtheme = LoadLibraryW(w!("uxtheme.dll")).unwrap_or_default();
-            if !uxtheme.is_invalid() {
-                // Ordinale 132: ShouldAppsUseDarkMode
-                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(132 as *const u8)) {
-                    let should_dark: unsafe extern "system" fn() -> windows::core::BOOL =
-                        std::mem::transmute(proc);
-                    return should_dark().as_bool();
+            if let Ok(shcore) = LoadLibraryW(w!("shcore.dll")) {
+                type SetProcessDpiAwarenessFn =
+                    unsafe extern "system" fn(i32) -> windows::core::HRESULT;
+                if let Some(proc) = GetProcAddress(shcore, s!("SetProcessDpiAwareness")) {
+                    let func: SetProcessDpiAwarenessFn = std::mem::transmute(proc);
+                    if func(2).is_ok() {
+                        return 2;
+                    }
+                    if func(1).is_ok() {
+                        return 1;
+                    }
                 }
             }
-            false
+            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
+                type SetProcessDPIAwareFn = unsafe extern "system" fn() -> windows::core::BOOL;
+                if let Some(proc) = GetProcAddress(user32, s!("SetProcessDPIAware")) {
+                    let func: SetProcessDPIAwareFn = std::mem::transmute(proc);
+                    if func().as_bool() {
+                        return 1;
+                    }
+                }
+            }
+        }
+        0
+    }
+
+    pub fn query_dpi_awareness() -> (i32, &'static str) {
+        unsafe {
+            if let Ok(shcore) = LoadLibraryW(w!("shcore.dll")) {
+                type GetProcessDpiAwarenessFn =
+                    unsafe extern "system" fn(HWND, *mut i32) -> windows::core::HRESULT;
+                if let Some(proc) = GetProcAddress(shcore, s!("GetProcessDpiAwareness")) {
+                    let func: GetProcessDpiAwarenessFn = std::mem::transmute(proc);
+                    let mut awareness: i32 = 0;
+                    if func(HWND(std::ptr::null_mut()), &mut awareness).is_ok() {
+                        let desc = match awareness {
+                            0 => "0 (Unaware)",
+                            1 => "1 (System DPI Aware)",
+                            2 => "2 (Per-Monitor DPI Aware)",
+                            _ => "Sconosciuto",
+                        };
+                        return (awareness, desc);
+                    }
+                }
+            }
+            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
+                type IsAwareFn = unsafe extern "system" fn() -> windows::core::BOOL;
+                if let Some(proc) = GetProcAddress(user32, s!("IsProcessDPIAware")) {
+                    let func: IsAwareFn = std::mem::transmute(proc);
+                    if func().as_bool() {
+                        return (1, "1 (System DPI Aware)");
+                    }
+                }
+            }
+        }
+        (0, "0 (Unaware)")
+    }
+
+    pub fn get_window_dpi(hwnd: HWND) -> u32 {
+        unsafe {
+            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
+                if !hwnd.is_invalid() && !hwnd.0.is_null() {
+                    type GetDpiForWindowFn = unsafe extern "system" fn(HWND) -> u32;
+                    if let Some(proc) = GetProcAddress(user32, s!("GetDpiForWindow")) {
+                        let func: GetDpiForWindowFn = std::mem::transmute(proc);
+                        let dpi = func(hwnd);
+                        if dpi > 0 {
+                            return dpi;
+                        }
+                    }
+                }
+                type GetDpiForSystemFn = unsafe extern "system" fn() -> u32;
+                if let Some(proc) = GetProcAddress(user32, s!("GetDpiForSystem")) {
+                    let func: GetDpiForSystemFn = std::mem::transmute(proc);
+                    let dpi = func();
+                    if dpi > 0 {
+                        return dpi;
+                    }
+                }
+            }
+        }
+        96
+    }
+
+    #[inline]
+    pub fn scale_dip_f32(dip: f64, dpi: u32) -> f32 {
+        (dip * (dpi as f64 / 96.0)) as f32
+    }
+
+    #[inline]
+    pub fn to_gdiplus_argb(rgb: rpn_layout::design::Rgb, alpha: u8) -> u32 {
+        ((alpha as u32) << 24) | ((rgb.r as u32) << 16) | ((rgb.g as u32) << 8) | (rgb.b as u32)
+    }
+
+    #[inline]
+    pub fn text_to_utf16(text: &str) -> Vec<u16> {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        let mut wide: Vec<u16> = OsStr::new(text).encode_wide().collect();
+        wide.push(0);
+        wide
+    }
+
+    pub fn font_for_text(text: &str) -> &'static str {
+        if text.contains('⌫')
+            || text.contains('⇄')
+            || text.contains('√')
+            || text.contains('∛')
+            || text.contains('π')
+            || text.contains('↓')
+            || text.contains('↑')
+            || text.contains('Δ')
+        {
+            "Segoe UI Symbol"
+        } else {
+            "Segoe UI"
         }
     }
 
-    /// Risolve se il tema effettivo deve essere scuro in base all'aspetto selezionato.
-    pub fn resolve_is_dark(mode: AppearanceMode) -> bool {
-        match mode {
-            AppearanceMode::Dark => true,
-            AppearanceMode::Light => false,
-            AppearanceMode::System => unsafe { is_system_dark_mode() },
+    // =========================================================================
+    // PRIMITIVE GRAFICHE GDI+
+    // =========================================================================
+
+    unsafe fn create_rounded_rect_path(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+    ) -> Option<*mut c_void> {
+        let mut path: *mut c_void = std::ptr::null_mut();
+        if GdipCreatePath(0, &mut path) != 0 || path.is_null() {
+            return None;
+        }
+
+        let r = radius.min(w / 2.0).min(h / 2.0);
+        if r <= 0.5 {
+            let _ = GdipAddPathRectangle(path, x, y, w, h);
+            return Some(path);
+        }
+
+        let d = 2.0 * r;
+        let _ = GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+        let _ = GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+        let _ = GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+        let _ = GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+        let _ = GdipClosePathFigure(path);
+
+        Some(path)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn fill_and_stroke_rounded_rect(
+        graphics: *mut c_void,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        bg_color: u32,
+        border_color: Option<u32>,
+        border_width: f32,
+    ) {
+        if let Some(path) = create_rounded_rect_path(x, y, w, h, radius) {
+            let mut brush: *mut c_void = std::ptr::null_mut();
+            if GdipCreateSolidFill(bg_color, &mut brush) == 0 && !brush.is_null() {
+                let _ = GdipFillPath(graphics, brush, path);
+                let _ = GdipDeleteBrush(brush);
+            }
+
+            if let Some(border_col) = border_color
+                && border_width > 0.0
+            {
+                let mut pen: *mut c_void = std::ptr::null_mut();
+                if GdipCreatePen1(border_col, border_width, 2, &mut pen) == 0 && !pen.is_null() {
+                    let _ = GdipDrawPath(graphics, pen, path);
+                    let _ = GdipDeletePen(pen);
+                }
+            }
+
+            let _ = GdipDeletePath(path);
         }
     }
 
-    /// Tavolozza dinamica dei colori e pennelli per tema chiaro e scuro.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn draw_string_aligned(
+        graphics: *mut c_void,
+        text: &str,
+        font_name: &str,
+        font_size: f32,
+        font_style: i32,
+        text_color: u32,
+        layout_rect: &RectF,
+        h_align: i32,
+        v_align: i32,
+    ) {
+        let wide_font: Vec<u16> = text_to_utf16(font_name);
+        let mut font_family: *mut c_void = std::ptr::null_mut();
+        if GdipCreateFontFamilyFromName(
+            PCWSTR(wide_font.as_ptr()),
+            std::ptr::null_mut(),
+            &mut font_family,
+        ) != 0
+            || font_family.is_null()
+        {
+            let fallback_font = text_to_utf16("Arial");
+            if GdipCreateFontFamilyFromName(
+                PCWSTR(fallback_font.as_ptr()),
+                std::ptr::null_mut(),
+                &mut font_family,
+            ) != 0
+                || font_family.is_null()
+            {
+                return;
+            }
+        }
+
+        let mut font: *mut c_void = std::ptr::null_mut();
+        if GdipCreateFont(font_family, font_size, font_style, 2, &mut font) != 0 || font.is_null() {
+            let _ = GdipDeleteFontFamily(font_family);
+            return;
+        }
+
+        let mut string_format: *mut c_void = std::ptr::null_mut();
+        if GdipCreateStringFormat(0, 0, &mut string_format) == 0 && !string_format.is_null() {
+            let _ = GdipSetStringFormatAlign(string_format, h_align);
+            let _ = GdipSetStringFormatLineAlign(string_format, v_align);
+            let _ = GdipSetStringFormatFlags(string_format, 0x4000); // NoWrap
+
+            let mut brush: *mut c_void = std::ptr::null_mut();
+            if GdipCreateSolidFill(text_color, &mut brush) == 0 && !brush.is_null() {
+                let wide_text = text_to_utf16(text);
+                let len = (wide_text.len() - 1) as i32;
+                let _ = GdipDrawString(
+                    graphics,
+                    PCWSTR(wide_text.as_ptr()),
+                    len,
+                    font,
+                    layout_rect,
+                    string_format,
+                    brush,
+                );
+                let _ = GdipDeleteBrush(brush);
+            }
+            let _ = GdipDeleteStringFormat(string_format);
+        }
+
+        let _ = GdipDeleteFont(font);
+        let _ = GdipDeleteFontFamily(font_family);
+    }
+
+    // =========================================================================
+    // TAVOLOZZA COLORI E STATO APPLICAZIONE
+    // =========================================================================
+
     #[derive(Debug, Clone)]
     pub struct ThemePalette {
         pub is_dark: bool,
-        pub brush_window: HBRUSH,
-        pub brush_display: HBRUSH,
-        pub brush_display_border: HBRUSH,
-        pub color_display_text_x: COLORREF,
-        pub color_display_text_other: COLORREF,
-        pub color_display_indicator: COLORREF,
-        pub brush_button_face: HBRUSH,
-        pub brush_button_border: HBRUSH,
-        pub color_button_primary: COLORREF,
-        pub color_button_secondary: COLORREF,
-        pub color_button_secondary_active: COLORREF,
+        pub appearance: ThemeAppearance,
+        pub display: DisplayColors,
     }
 
     impl ThemePalette {
         pub fn new(is_dark: bool) -> Self {
-            if is_dark {
-                // Colori tema scuro (#1e1e1e)
-                let brush_window = unsafe { CreateSolidBrush(COLORREF(0x001E1E1E)) };
-                let brush_display = unsafe { CreateSolidBrush(COLORREF(0x001E1E1E)) };
-                let brush_display_border = unsafe { CreateSolidBrush(COLORREF(0x003A3838)) };
-                let color_display_text_x = COLORREF(0x00FFFFFF);
-                let color_display_text_other = COLORREF(0x00938E8E);
-                let color_display_indicator = COLORREF(0x002B94F5);
-                let brush_button_face = unsafe { CreateSolidBrush(COLORREF(0x003C3A3A)) };
-                let brush_button_border = unsafe { CreateSolidBrush(COLORREF(0x00555555)) };
-                let color_button_primary = COLORREF(0x00FFFFFF);
-                let color_button_secondary = COLORREF(0x00938E8E);
-                let color_button_secondary_active = COLORREF(0x002B94F5);
-
-                Self {
-                    is_dark: true,
-                    brush_window,
-                    brush_display,
-                    brush_display_border,
-                    color_display_text_x,
-                    color_display_text_other,
-                    color_display_indicator,
-                    brush_button_face,
-                    brush_button_border,
-                    color_button_primary,
-                    color_button_secondary,
-                    color_button_secondary_active,
-                }
+            let appearance = if is_dark {
+                ThemeAppearance::Dark
             } else {
-                // Colori tema chiaro standard Win32
-                let brush_window = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
-                let brush_display = unsafe { GetSysColorBrush(COLOR_WINDOW) };
-                let brush_display_border = unsafe { GetSysColorBrush(COLOR_WINDOWFRAME) };
-                let color_display_text_x = unsafe { COLORREF(GetSysColor(COLOR_WINDOWTEXT)) };
-                let color_display_text_other = unsafe { COLORREF(GetSysColor(COLOR_GRAYTEXT)) };
-                let color_display_indicator = COLORREF(0x002B94F5);
-                let brush_button_face = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
-                let brush_button_border = unsafe { GetSysColorBrush(COLOR_WINDOWFRAME) };
-                let color_button_primary = unsafe { COLORREF(GetSysColor(COLOR_BTNTEXT)) };
-                let color_button_secondary = unsafe { COLORREF(GetSysColor(COLOR_GRAYTEXT)) };
-                let color_button_secondary_active = COLORREF(0x002B94F5);
-
-                Self {
-                    is_dark: false,
-                    brush_window,
-                    brush_display,
-                    brush_display_border,
-                    color_display_text_x,
-                    color_display_text_other,
-                    color_display_indicator,
-                    brush_button_face,
-                    brush_button_border,
-                    color_button_primary,
-                    color_button_secondary,
-                    color_button_secondary_active,
-                }
-            }
-        }
-
-        pub unsafe fn cleanup(&self) {
-            if self.is_dark {
-                unsafe {
-                    let _ = DeleteObject(self.brush_window.into());
-                    let _ = DeleteObject(self.brush_display.into());
-                    let _ = DeleteObject(self.brush_display_border.into());
-                    let _ = DeleteObject(self.brush_button_face.into());
-                    let _ = DeleteObject(self.brush_button_border.into());
-                }
+                ThemeAppearance::Light
+            };
+            Self {
+                is_dark,
+                appearance,
+                display: display_colors(appearance),
             }
         }
     }
 
-    // Base ID per controlli pulsante
-    pub const IDC_BUTTON_BASE: usize = 2000;
-    pub const IDC_SCI_SLOT_BASE: usize = 3000; // 3000..3011 per i 12 slot scientifici
-    pub const IDC_HEX_BASE: usize = 4000; // 4000..4005 per A-F
-    pub const IDC_BIT_OP_BASE: usize = 5000; // 5000..5008 per operazioni bit
-    pub const IDC_BASE_BTN_BASE: usize = 6000; // 6000..6003 per HEX, DEC, OCT, BIN
-    pub const IDC_BIT_BTN_BASE: usize = 7000; // 7000..7063 per i 64 bit
-
-    pub const IDC_BTN_TOGGLE: usize = 8001;
-    pub const IDC_BTN_SECOND: usize = 8002;
-
-    /// Informazioni associate a un controllo pulsante.
-    #[derive(Debug, Clone)]
-    #[allow(dead_code)]
-    pub struct ButtonItem {
-        pub hwnd: HWND,
-        pub id: usize,
-        pub title: &'static str,
-        pub action_str: &'static str,
-        pub secondary_label: Option<&'static str>,
-        pub secondary_action_str: Option<&'static str>,
-        pub spec: ButtonSpec,
-    }
-
-    /// Stato interno del controller applicativo Win32.
     pub struct AppState {
         pub engine: Engine,
         pub buffer: String,
         pub pending: PendingState,
         pub view_mode: ViewMode,
-        pub appearance_mode: AppearanceMode,
-        pub palette: ThemePalette,
         pub is_second: bool,
-        pub buttons: Vec<ButtonItem>,
-        pub sci_buttons: [HWND; 12],
-        pub hex_buttons: [HWND; 6],
-        pub bit_op_buttons: [HWND; 9],
-        pub base_buttons: [HWND; 4],
-        pub bit_buttons: [HWND; 64],
-        pub btn_toggle: HWND,
-        pub btn_second: HWND,
-        pub menu_bar: HMENU,
-        pub font_normal: HFONT,
-        pub font_bold: HFONT,
-        pub font_small: HFONT,
-        pub font_display_large: HFONT,
-        pub font_display_mid: HFONT,
-        pub font_display_small: HFONT,
-        pub font_symbol_bold: HFONT,
-        pub font_symbol_normal: HFONT,
-        #[allow(dead_code)]
-        pub brush_bg: HBRUSH,
-        #[allow(dead_code)]
-        pub brush_display: HBRUSH,
-        pub brush_orange: HBRUSH,
+        pub appearance_mode: AppearanceMode,
         pub dpi: u32,
-        pub last_handled_keydown_vk: Option<u32>,
+        pub menu_bar: HMENU,
+        pub palette: ThemePalette,
+        pub pressed_key_id: Option<String>,
+        pub gdiplus_token: usize,
     }
 
     impl AppState {
         pub fn new(prefs: &Preferences) -> Self {
             let mut engine = Engine::new();
             engine.set_angle_mode(prefs.angle_mode);
-            engine.set_base(prefs.programmer_base);
             engine.set_display_style(prefs.display_style);
+            engine.set_base(prefs.programmer_base);
 
-            let font_normal = unsafe { create_font("Segoe UI", 16, FW_NORMAL.0 as i32) };
-            let font_bold = unsafe { create_font("Segoe UI", 16, FW_BOLD.0 as i32) };
-            let font_small = unsafe { create_font("Segoe UI", 12, FW_NORMAL.0 as i32) };
-            let font_display_large = unsafe { create_font("Segoe UI", 24, FW_BOLD.0 as i32) };
-            let font_display_mid = unsafe { create_font("Segoe UI", 14, FW_NORMAL.0 as i32) };
-            let font_display_small = unsafe { create_font("Segoe UI", 11, FW_NORMAL.0 as i32) };
-            let font_symbol_bold = unsafe { create_font("Segoe UI Symbol", 16, FW_BOLD.0 as i32) };
-            let font_symbol_normal =
-                unsafe { create_font("Segoe UI Symbol", 16, FW_NORMAL.0 as i32) };
-
-            let brush_bg = unsafe { GetSysColorBrush(COLOR_BTNFACE) };
-            let brush_display = unsafe { GetSysColorBrush(COLOR_WINDOW) };
-            let brush_orange = unsafe { CreateSolidBrush(COLORREF(0x002B94F5)) }; // arancio #F5942B in BGR
-
-            let appearance_mode = prefs.appearance;
-            let is_dark = resolve_is_dark(appearance_mode);
+            let is_dark = resolve_is_dark(prefs.appearance);
             let palette = ThemePalette::new(is_dark);
 
             Self {
@@ -450,65 +474,30 @@ pub mod win {
                 buffer: String::new(),
                 pending: PendingState::None,
                 view_mode: prefs.view_mode,
-                appearance_mode,
-                palette,
                 is_second: false,
-                buttons: Vec::new(),
-                sci_buttons: [HWND::default(); 12],
-                hex_buttons: [HWND::default(); 6],
-                bit_op_buttons: [HWND::default(); 9],
-                base_buttons: [HWND::default(); 4],
-                bit_buttons: [HWND::default(); 64],
-                btn_toggle: HWND::default(),
-                btn_second: HWND::default(),
-                menu_bar: HMENU::default(),
-                font_normal,
-                font_bold,
-                font_small,
-                font_display_large,
-                font_display_mid,
-                font_display_small,
-                font_symbol_bold,
-                font_symbol_normal,
-                brush_bg,
-                brush_display,
-                brush_orange,
+                appearance_mode: prefs.appearance,
                 dpi: 96,
-                last_handled_keydown_vk: None,
+                menu_bar: HMENU(std::ptr::null_mut()),
+                palette,
+                pressed_key_id: None,
+                gdiplus_token: 0,
             }
         }
 
         pub fn update_fonts(&mut self, dpi: u32) {
             self.dpi = dpi;
-            unsafe {
-                let _ = DeleteObject(self.font_normal.into());
-                let _ = DeleteObject(self.font_bold.into());
-                let _ = DeleteObject(self.font_small.into());
-                let _ = DeleteObject(self.font_display_large.into());
-                let _ = DeleteObject(self.font_display_mid.into());
-                let _ = DeleteObject(self.font_display_small.into());
-                let _ = DeleteObject(self.font_symbol_bold.into());
-                let _ = DeleteObject(self.font_symbol_normal.into());
+        }
 
-                self.font_normal =
-                    create_font("Segoe UI", scale_dip(16.0, dpi), FW_NORMAL.0 as i32);
-                self.font_bold = create_font("Segoe UI", scale_dip(16.0, dpi), FW_BOLD.0 as i32);
-                self.font_small = create_font("Segoe UI", scale_dip(12.0, dpi), FW_NORMAL.0 as i32);
-                self.font_display_large =
-                    create_font("Segoe UI", scale_dip(24.0, dpi), FW_BOLD.0 as i32);
-                self.font_display_mid =
-                    create_font("Segoe UI", scale_dip(14.0, dpi), FW_NORMAL.0 as i32);
-                self.font_display_small =
-                    create_font("Segoe UI", scale_dip(11.0, dpi), FW_NORMAL.0 as i32);
-                self.font_symbol_bold =
-                    create_font("Segoe UI Symbol", scale_dip(16.0, dpi), FW_BOLD.0 as i32);
-                self.font_symbol_normal =
-                    create_font("Segoe UI Symbol", scale_dip(16.0, dpi), FW_NORMAL.0 as i32);
+        pub fn push_number(&mut self) {
+            if !self.buffer.is_empty() {
+                let normalized = self.buffer.replace(',', ".");
+                let _ = self.engine.eval_line(&normalized);
+                self.buffer.clear();
             }
         }
 
         pub fn handle_action(&mut self, hwnd: HWND, action_str: &str) {
-            // 1. Se siamo in attesa (STO, STO+op o RCL), gestisci l'esito della macchina a stati
+            // 1. Pending state (STO / RCL)
             if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
                 self.pending = next_state;
                 match outcome {
@@ -522,7 +511,7 @@ pub mod win {
                     PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
                 }
                 unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 return;
             }
@@ -534,7 +523,6 @@ pub mod win {
                         self.push_number();
                         let _ = self.engine.apply(Op::Pi);
                         self.is_second = false;
-                        self.sync_dual_labels();
                     } else {
                         self.buffer.push('1');
                     }
@@ -544,43 +532,25 @@ pub mod win {
                         self.push_number();
                         let _ = self.engine.apply(Op::E);
                         self.is_second = false;
-                        self.sync_dual_labels();
                     } else {
                         self.buffer.push('2');
                     }
                 }
-                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F"
-                | "," | "." => {
+                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
                     self.buffer.push_str(action_str);
                 }
-                "C_hex" => {
-                    self.buffer.push('C');
+                "A" | "B" | "D" | "E" | "F" => {
+                    self.buffer.push_str(action_str);
                 }
-                "enter" | "Enter" | "ENTER↑" => {
-                    self.push_number();
-                    let _ = self.engine.apply(Op::Enter);
-                }
-                "C" => {
-                    self.engine.clear();
-                    self.buffer.clear();
-                }
-                "⌫" | "Backspace" => {
-                    if self.is_second {
-                        self.buffer.clear();
-                        let _ = self.engine.apply(Op::ClearX);
-                        self.is_second = false;
-                        self.sync_dual_labels();
-                    } else if !self.buffer.is_empty() {
-                        self.buffer.pop();
-                    } else {
-                        let _ = self.engine.apply(Op::ClearX);
+                "," | "." => {
+                    if !self.buffer.contains('.') && !self.buffer.contains(',') {
+                        if self.buffer.is_empty() {
+                            self.buffer.push('0');
+                        }
+                        self.buffer.push('.');
                     }
                 }
-                "CLX" | "clx" | "CLx" => {
-                    self.buffer.clear();
-                    let _ = self.engine.apply(Op::ClearX);
-                }
-                "+/−" | "+/-" | "n" => {
+                "+/−" => {
                     if !self.buffer.is_empty() {
                         if self.buffer.starts_with('-') {
                             self.buffer.remove(0);
@@ -589,6 +559,28 @@ pub mod win {
                         }
                     } else {
                         let _ = self.engine.apply(Op::Neg);
+                    }
+                }
+                "enter" => {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::Enter);
+                }
+                "C" => {
+                    if !self.buffer.is_empty() {
+                        self.buffer.clear();
+                    } else {
+                        self.engine.clear();
+                    }
+                }
+                "⌫" => {
+                    if self.is_second {
+                        self.buffer.clear();
+                        let _ = self.engine.apply(Op::ClearX);
+                        self.is_second = false;
+                    } else if !self.buffer.is_empty() {
+                        self.buffer.pop();
+                    } else {
+                        let _ = self.engine.apply(Op::Drop);
                     }
                 }
                 "STO" => {
@@ -601,231 +593,531 @@ pub mod win {
                 }
                 "2º" => {
                     self.is_second = !self.is_second;
-                    self.sync_dual_labels();
                 }
-                "x⇄y" | "swap" => {
-                    self.push_number();
-                    let _ = self.engine.apply(Op::Swap);
-                }
-                "LSTx" | "lastx" => {
-                    self.push_number();
-                    let _ = self.engine.apply(Op::LastX);
-                }
-                "drop" => {
-                    self.push_number();
-                    let _ = self.engine.apply(Op::Drop);
-                }
+                "deg_rad_toggle" => unsafe {
+                    toggle_angle_mode(hwnd, self);
+                },
                 _ => {
+                    self.push_number();
                     if let Some(op) = action_to_op(action_str) {
-                        self.push_number();
                         let _ = self.engine.apply(op);
                     }
                 }
             }
 
             unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, true);
+                let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
 
-        pub fn apply_conversion(&mut self, hwnd: HWND, index: u16) {
-            self.pending = PendingState::None;
-            self.push_number();
-            let _ = self.engine.apply(Op::Conv(index));
-            if !hwnd.is_invalid() {
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+        pub fn execute_key(&mut self, hwnd: HWND, key: &InteractiveKey) {
+            match key.role {
+                KeyRole::Toggle => {
+                    let next_mode = self.view_mode.cycle();
+                    unsafe {
+                        switch_view(hwnd, self, next_mode);
+                    }
                 }
-            }
-        }
-
-        pub fn apply_constant(&mut self, hwnd: HWND, index: u16) {
-            self.pending = PendingState::None;
-            self.push_number();
-            let _ = self.engine.apply(Op::Const(index));
-            if !hwnd.is_invalid() {
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                KeyRole::Second => {
+                    self.is_second = !self.is_second;
+                    unsafe {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
                 }
-            }
-        }
-
-        fn push_number(&mut self) {
-            if !self.buffer.is_empty() {
-                let normalized = self.buffer.replace(',', ".");
-                let _ = self.engine.eval_line(&normalized);
-                self.buffer.clear();
-            }
-        }
-
-        fn sync_dual_labels(&self) {
-            unsafe {
-                for btn in &self.sci_buttons {
-                    let _ = InvalidateRect(Some(*btn), None, true);
+                KeyRole::Angle => unsafe {
+                    toggle_angle_mode(hwnd, self);
+                },
+                KeyRole::ProgrammerBase => {
+                    if let Action::SetBase(base) = key.primary_action {
+                        self.engine.set_base(base);
+                        save_pref_programmer_base(base);
+                        unsafe {
+                            sync_menu_checks(self.menu_bar, self);
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
+                    }
                 }
-                for btn_item in &self.buttons {
-                    if btn_item.secondary_label.is_some() {
-                        let _ = InvalidateRect(Some(btn_item.hwnd), None, true);
+                KeyRole::ProgrammerBit => {
+                    if let Action::ToggleBit(bit) = key.primary_action {
+                        self.push_number();
+                        if let Some(Value::Int(_)) = self.engine.top() {
+                            let _ = self.engine.apply_command(Command::ToggleBit(bit));
+                        }
+                        unsafe {
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
+                    }
+                }
+                _ => {
+                    let (action_to_run, should_disarm) = if self.is_second {
+                        if let Some(sec) = key.secondary_action {
+                            (sec.as_action_str(), true)
+                        } else {
+                            (key.primary_action.as_action_str(), false)
+                        }
+                    } else {
+                        (key.primary_action.as_action_str(), false)
+                    };
+
+                    if should_disarm {
+                        self.is_second = false;
+                    }
+
+                    if key.id == "hex_c" {
+                        self.buffer.push('C');
+                        unsafe {
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
+                    } else {
+                        self.handle_action(hwnd, action_to_run);
                     }
                 }
             }
         }
-    }
 
-    unsafe fn create_font(name: &str, height: i32, weight: i32) -> HFONT {
-        use std::ffi::OsStr;
-        use std::os::windows::ffi::OsStrExt;
-        let mut name_wide: Vec<u16> = OsStr::new(name).encode_wide().collect();
-        name_wide.push(0);
-
-        unsafe {
-            CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                windows::Win32::Graphics::Gdi::FONT_CHARSET(0),
-                FONT_OUTPUT_PRECISION(0),
-                FONT_CLIP_PRECISION(0),
-                FONT_QUALITY(0),
-                0,
-                PCWSTR(name_wide.as_ptr()),
-            )
-        }
-    }
-
-    /// Crea e visualizza la finestra principale Win32 con consapevolezza DPI e dimensioni scalate.
-    pub fn create_main_window(prefs: &Preferences) -> Result<HWND> {
-        // Inizializza la consapevolezza DPI prima di qualsiasi operazione sulle finestre
-        let _ = init_dpi_awareness();
-
-        unsafe {
-            let instance = HINSTANCE(GetModuleHandleW(None)?.0);
-
-            let class_name = w!("RPNCalculatorWin32");
-            let wnd_class = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                style: CS_HREDRAW | CS_VREDRAW,
-                lpfnWndProc: Some(wnd_proc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: instance,
-                hIcon: windows::Win32::UI::WindowsAndMessaging::HICON::default(),
-                hCursor: LoadCursorW(None, IDC_ARROW)?,
-                hbrBackground: GetSysColorBrush(COLOR_BTNFACE),
-                lpszMenuName: PCWSTR::null(),
-                lpszClassName: class_name,
-                hIconSm: windows::Win32::UI::WindowsAndMessaging::HICON::default(),
-            };
-
-            let _ = RegisterClassExW(&wnd_class);
-
-            let initial_dpi = get_window_dpi(HWND(std::ptr::null_mut()));
-            let (win_w, win_h) = scaled_window_dimensions_for_view(prefs.view_mode, initial_dpi);
-            let style = WINDOW_STYLE_RPN;
-            let mut rc = RECT {
-                left: 0,
-                top: 0,
-                right: win_w,
-                bottom: win_h,
-            };
-            let _ = AdjustWindowRectEx(
-                &mut rc,
-                style,
-                true,
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-            );
-
-            ensure_screen_space_for_window(rc.right - rc.left, rc.bottom - rc.top);
-
-            let mut app_state = Box::new(AppState::new(prefs));
-            app_state.dpi = initial_dpi;
-            let app_state_ptr = Box::into_raw(app_state);
-
-            let hwnd = CreateWindowExW(
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                class_name,
-                w!("RPN"),
-                style,
-                0,
-                0,
-                rc.right - rc.left,
-                rc.bottom - rc.top,
-                None,
-                None,
-                Some(instance),
-                Some(app_state_ptr as *const c_void),
-            )?;
-
-            let final_dpi = get_window_dpi(hwnd);
-            let (target_w, target_h) =
-                scaled_window_dimensions_for_view(prefs.view_mode, final_dpi);
-            enforce_client_dimensions(hwnd, target_w, target_h);
-
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = UpdateWindow(hwnd);
-
-            Ok(hwnd)
-        }
-    }
-
-    /// Assicura che la risoluzione dello schermo sia sufficiente a contenere la finestra
-    /// senza che il DWM o Windows ne tronchino le dimensioni (es. in ambienti CI headless).
-    unsafe fn ensure_screen_space_for_window(required_width: i32, required_height: i32) {
-        use windows::Win32::Graphics::Gdi::{
-            CDS_TYPE, ChangeDisplaySettingsW, DEVMODEW, DM_PELSHEIGHT, DM_PELSWIDTH,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-
-        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-        if screen_w < required_width || screen_h < required_height {
-            let devmode = DEVMODEW {
-                dmSize: std::mem::size_of::<DEVMODEW>() as u16,
-                dmPelsWidth: 1920,
-                dmPelsHeight: 1080,
-                dmFields: DM_PELSWIDTH | DM_PELSHEIGHT,
-                ..Default::default()
-            };
+        pub fn apply_conversion(&mut self, hwnd: HWND, index: u16) {
+            self.push_number();
+            let _ = self.engine.apply(Op::Conv(index));
             unsafe {
-                let _ = ChangeDisplaySettingsW(Some(&devmode), CDS_TYPE(0));
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }
+
+        pub fn apply_constant(&mut self, hwnd: HWND, index: u16) {
+            self.push_number();
+            let _ = self.engine.apply(Op::Const(index));
+            unsafe {
+                let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
     }
 
-    /// Verifica e corregge le dimensioni del frame della finestra per garantire che l'area cliente
-    /// corrisponda esattamente a (target_w, target_h), compensando differenze di menu bar o bordi.
-    unsafe fn enforce_client_dimensions(hwnd: HWND, target_w: i32, target_h: i32) {
-        unsafe {
-            let mut client_rc = RECT::default();
-            let _ = GetClientRect(hwnd, &mut client_rc);
-            let cur_cw = client_rc.right - client_rc.left;
-            let cur_ch = client_rc.bottom - client_rc.top;
-            if cur_cw != target_w || cur_ch != target_h {
-                let mut win_rc = RECT::default();
-                let _ = GetWindowRect(hwnd, &mut win_rc);
-                let cur_ww = win_rc.right - win_rc.left;
-                let cur_wh = win_rc.bottom - win_rc.top;
-                let needed_ww = cur_ww + (target_w - cur_cw);
-                let needed_wh = cur_wh + (target_h - cur_ch);
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
+    // =========================================================================
+    // RENDERING SUPERFICIE COMPLETA CON GDI+
+    // =========================================================================
+
+    pub unsafe fn render_surface(
+        hdc: HDC,
+        client_width: i32,
+        client_height: i32,
+        state: &AppState,
+    ) {
+        let mut graphics: *mut c_void = std::ptr::null_mut();
+        if GdipCreateFromHDC(hdc, &mut graphics) != 0 || graphics.is_null() {
+            return;
+        }
+
+        // Anti-aliasing e rendering ClearType
+        let _ = GdipSetSmoothingMode(graphics, 4); // AntiAlias
+        let _ = GdipSetTextRenderingHint(graphics, 5); // ClearTypeGridFit
+        let _ = GdipSetPixelOffsetMode(graphics, 2); // HighQuality
+
+        // 1. Sfondo finestra
+        let win_bg = to_gdiplus_argb(state.palette.display.window_background, 255);
+        let mut bg_brush: *mut c_void = std::ptr::null_mut();
+        if GdipCreateSolidFill(win_bg, &mut bg_brush) == 0 && !bg_brush.is_null() {
+            let _ = GdipFillRectangle(
+                graphics,
+                bg_brush,
+                0.0,
+                0.0,
+                client_width as f32,
+                client_height as f32,
+            );
+            let _ = GdipDeleteBrush(bg_brush);
+        }
+
+        // 2. Disegno display
+        draw_display_gdiplus(graphics, state);
+
+        // 3. Disegno tastiera
+        draw_keys_gdiplus(graphics, state);
+
+        let _ = GdipDeleteGraphics(graphics);
+    }
+
+    unsafe fn draw_display_gdiplus(graphics: *mut c_void, state: &AppState) {
+        let disp_w_dip = if state.view_mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+
+        let x = scale_dip_f32(16.0, state.dpi);
+        let y = scale_dip_f32(16.0, state.dpi);
+        let w = scale_dip_f32(disp_w_dip, state.dpi);
+        let h = scale_dip_f32(164.0, state.dpi);
+        let r = scale_dip_f32(12.0, state.dpi);
+
+        let disp_bg = if state.palette.is_dark {
+            to_gdiplus_argb(DARK_WINDOW_BG, 255)
+        } else {
+            to_gdiplus_argb(LIGHT_BUTTON_BG_GTK, 255)
+        };
+        let border_col = to_gdiplus_argb(state.palette.display.separator, 255);
+
+        fill_and_stroke_rounded_rect(
+            graphics,
+            x,
+            y,
+            w,
+            h,
+            r,
+            disp_bg,
+            Some(border_col),
+            scale_dip_f32(1.0, state.dpi),
+        );
+
+        // Header superiore: Indicatore di formato (se presente) e contatore STACK: n
+        let pad = scale_dip_f32(12.0, state.dpi);
+        let top_header_y = y + scale_dip_f32(6.0, state.dpi);
+        let top_header_h = scale_dip_f32(18.0, state.dpi);
+
+        // Contatore STACK: n a destra
+        let stack_text = format!("STACK: {}", state.engine.stack().len());
+        let stack_rect = RectF {
+            x: x + pad,
+            y: top_header_y,
+            width: w - pad * 2.0,
+            height: top_header_h,
+        };
+        draw_string_aligned(
+            graphics,
+            &stack_text,
+            "Segoe UI",
+            scale_dip_f32(11.0, state.dpi),
+            0,
+            to_gdiplus_argb(state.palette.display.text_secondary, 255),
+            &stack_rect,
+            2, // Destra
+            1, // Centro V
+        );
+
+        // Indicatore di formato a sinistra o prima dello stack
+        if let Some(indicator) = state.engine.display_style().indicator_label() {
+            let ind_rect = RectF {
+                x: x + pad,
+                y: top_header_y,
+                width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi),
+                height: top_header_h,
+            };
+            let accent_col = if state.palette.is_dark {
+                0xFF2B94F5
+            } else {
+                0xFF0A84FF
+            };
+            draw_string_aligned(
+                graphics,
+                &indicator,
+                "Segoe UI",
+                scale_dip_f32(11.0, state.dpi),
+                1, // Bold
+                accent_col,
+                &ind_rect,
+                2, // Destra prima dello stack
+                1,
+            );
+        }
+
+        // Righe dello stack (T, Z, Y, X)
+        let (row_x, row_y, row_z, row_t) =
+            compute_display_rows(&state.engine, &state.buffer, state.pending);
+
+        let row_h = scale_dip_f32(31.0, state.dpi);
+        let rows_base_y = y + scale_dip_f32(24.0, state.dpi);
+
+        let rows = [
+            ("T:", row_t, false),
+            ("Z:", row_z, false),
+            ("Y:", row_y, false),
+            ("X:", row_x, true),
+        ];
+
+        let mut sep_pen: *mut c_void = std::ptr::null_mut();
+        let _ = GdipCreatePen1(border_col, scale_dip_f32(1.0, state.dpi), 2, &mut sep_pen);
+
+        for (idx, (prefix, value, is_primary)) in rows.into_iter().enumerate() {
+            let cur_y = rows_base_y + row_h * (idx as f32);
+
+            // Linea separatrice tra le righe (sopra Z, Y, X)
+            if idx > 0 && !sep_pen.is_null() {
+                let _ = GdipDrawLine(
+                    graphics,
+                    sep_pen,
+                    x + scale_dip_f32(8.0, state.dpi),
+                    cur_y,
+                    x + w - scale_dip_f32(8.0, state.dpi),
+                    cur_y,
+                );
+            }
+
+            if is_primary {
+                // Riga X in evidenza
+                let prefix_offset = if state.view_mode == ViewMode::Scientific {
+                    scale_dip_f32(56.0, state.dpi) // Lascia spazio per il tasto Angle
+                } else {
+                    pad
+                };
+
+                let prefix_rect = RectF {
+                    x: x + prefix_offset,
+                    y: cur_y,
+                    width: scale_dip_f32(28.0, state.dpi),
+                    height: row_h,
+                };
+                let accent_col = if state.palette.is_dark {
+                    0xFF2B94F5
+                } else {
+                    0xFF0A84FF
+                };
+                draw_string_aligned(
+                    graphics,
+                    prefix,
+                    "Segoe UI",
+                    scale_dip_f32(16.0, state.dpi),
+                    1, // Bold
+                    accent_col,
+                    &prefix_rect,
+                    0, // Sinistra
+                    1,
+                );
+
+                let val_rect = RectF {
+                    x: x + prefix_offset + scale_dip_f32(30.0, state.dpi),
+                    y: cur_y,
+                    width: w - prefix_offset - scale_dip_f32(30.0, state.dpi) - pad,
+                    height: row_h,
+                };
+                draw_string_aligned(
+                    graphics,
+                    &value,
+                    "Segoe UI",
+                    scale_dip_f32(22.0, state.dpi),
+                    1, // Bold
+                    to_gdiplus_argb(state.palette.display.text_x, 255),
+                    &val_rect,
+                    2, // Destra
+                    1,
+                );
+            } else {
+                // Righe T, Z, Y
+                let prefix_rect = RectF {
+                    x: x + pad,
+                    y: cur_y,
+                    width: scale_dip_f32(28.0, state.dpi),
+                    height: row_h,
+                };
+                draw_string_aligned(
+                    graphics,
+                    prefix,
+                    "Segoe UI",
+                    scale_dip_f32(13.0, state.dpi),
                     0,
+                    to_gdiplus_argb(state.palette.display.text_secondary, 255),
+                    &prefix_rect,
+                    0, // Sinistra
+                    1,
+                );
+
+                let val_rect = RectF {
+                    x: x + pad + scale_dip_f32(30.0, state.dpi),
+                    y: cur_y,
+                    width: w - scale_dip_f32(30.0, state.dpi) - pad * 2.0,
+                    height: row_h,
+                };
+                draw_string_aligned(
+                    graphics,
+                    &value,
+                    "Segoe UI",
+                    scale_dip_f32(14.0, state.dpi),
                     0,
-                    needed_ww,
-                    needed_wh,
-                    SWP_NOMOVE | SWP_NOZORDER,
+                    to_gdiplus_argb(state.palette.display.text_secondary, 255),
+                    &val_rect,
+                    2, // Destra
+                    1,
+                );
+            }
+        }
+
+        if !sep_pen.is_null() {
+            let _ = GdipDeletePen(sep_pen);
+        }
+    }
+
+    unsafe fn draw_keys_gdiplus(graphics: *mut c_void, state: &AppState) {
+        let keys = interactive_keys_for_view(state.view_mode, state.engine.angle_mode());
+        let (_, win_h) = window_dimensions_for_view(state.view_mode);
+        let win_h_f64 = win_h as f64;
+
+        for key in &keys {
+            let x_dip = key.spec.x;
+            let y_dip = win_h_f64 - key.spec.y - key.spec.height;
+            let w_dip = key.spec.width;
+            let h_dip = key.spec.height;
+
+            let x = scale_dip_f32(x_dip, state.dpi);
+            let y = scale_dip_f32(y_dip, state.dpi);
+            let w = scale_dip_f32(w_dip, state.dpi);
+            let h = scale_dip_f32(h_dip, state.dpi);
+
+            let is_pressed = state.pressed_key_id.as_deref() == Some(key.id);
+
+            let is_active = match key.role {
+                KeyRole::Second => state.is_second,
+                KeyRole::ProgrammerBase => {
+                    if let Action::SetBase(b) = key.primary_action {
+                        state.engine.base() == b
+                    } else {
+                        false
+                    }
+                }
+                KeyRole::ProgrammerBit => {
+                    if let Action::ToggleBit(bit) = key.primary_action {
+                        match state.engine.top() {
+                            Some(Value::Int(i)) => ((i >> bit) & 1) == 1,
+                            _ => false,
+                        }
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+
+            let v_state = if is_active {
+                KeyVisualState::Active
+            } else {
+                KeyVisualState::Rest
+            };
+
+            let style = role_style(key.role, state.palette.appearance, v_state);
+            let corner_radius = corner_radius_for_role(key.role);
+            let r = scale_dip_f32(corner_radius as f64, state.dpi);
+
+            let bg_color = if is_pressed {
+                to_gdiplus_argb(style.pressed_background, 255)
+            } else {
+                to_gdiplus_argb(style.background, 255)
+            };
+
+            let border_col = style.border.map(|b| to_gdiplus_argb(b, 255));
+            let border_w = scale_dip_f32(style.border_width as f64, state.dpi);
+
+            // Disegna il rettangolo arrotondato del tasto
+            fill_and_stroke_rounded_rect(graphics, x, y, w, h, r, bg_color, border_col, border_w);
+
+            // Disegna etichetta (singola o doppia)
+            if key.role == KeyRole::ProgrammerBit {
+                // Tasto bit singolo: "1" se attivo, "0" se a riposo
+                let bit_label = if is_active { "1" } else { "0" };
+                let text_col = if is_active {
+                    0xFFFFFFFF
+                } else {
+                    to_gdiplus_argb(style.text, 255)
+                };
+                let rect = RectF {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                };
+                draw_string_aligned(
+                    graphics,
+                    bit_label,
+                    "Segoe UI",
+                    scale_dip_f32(8.0, state.dpi),
+                    0,
+                    text_col,
+                    &rect,
+                    1, // Centro
+                    1, // Centro
+                );
+            } else if let Some(sec_text) = key.secondary_label {
+                // Tasto bivalente a due livelli (scientifici + tastierino 1/π, 2/e, ⌫/CLX)
+                // Livello superiore: funzione secondaria (più piccola, del colore del ruolo)
+                let sec_color = if state.is_second {
+                    to_gdiplus_argb(DUAL_LABEL_TOP_ACTIVE, 255)
+                } else {
+                    to_gdiplus_argb(
+                        style.secondary_text.unwrap_or(DUAL_LABEL_TOP_DARK_REST),
+                        255,
+                    )
+                };
+                let sec_font_name = font_for_text(sec_text);
+                let sec_font_size = scale_dip_f32(13.0, state.dpi);
+                let sec_style = if state.is_second { 1 } else { 0 };
+                let sec_rect = RectF {
+                    x,
+                    y: y + scale_dip_f32(3.0, state.dpi),
+                    width: w,
+                    height: h * 0.42,
+                };
+                draw_string_aligned(
+                    graphics,
+                    sec_text,
+                    sec_font_name,
+                    sec_font_size,
+                    sec_style,
+                    sec_color,
+                    &sec_rect,
+                    1,
+                    1,
+                );
+
+                // Livello inferiore: funzione primaria
+                let prim_text = key.spec.title;
+                let prim_color = if state.is_second {
+                    to_gdiplus_argb(state.palette.display.text_secondary, 255)
+                } else {
+                    to_gdiplus_argb(style.text, 255)
+                };
+                let prim_font_name = font_for_text(prim_text);
+                let prim_font_size = scale_dip_f32(20.0, state.dpi);
+                let prim_rect = RectF {
+                    x,
+                    y: y + h * 0.38,
+                    width: w,
+                    height: h * 0.58,
+                };
+                draw_string_aligned(
+                    graphics,
+                    prim_text,
+                    prim_font_name,
+                    prim_font_size,
+                    0,
+                    prim_color,
+                    &prim_rect,
+                    1,
+                    1,
+                );
+            } else {
+                // Tasto standard a singola etichetta
+                let text = key.spec.title;
+                let font_name = font_for_text(text);
+                let font_size = scale_dip_f32(key.spec.font_size, state.dpi);
+                let is_bold = key.role == KeyRole::Operator
+                    || key.role == KeyRole::Second
+                    || key.spec.title == "enter"
+                    || key.role == KeyRole::Angle;
+                let font_style = if is_bold { 1 } else { 0 };
+                let text_color = to_gdiplus_argb(style.text, 255);
+                let rect = RectF {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                };
+                draw_string_aligned(
+                    graphics, text, font_name, font_size, font_style, text_color, &rect, 1, 1,
                 );
             }
         }
     }
 
-    /// Costruisce la barra dei menu Win32 nativa.
+    // =========================================================================
+    // CREAZIONE FINESTRA E CICLO DEI MESSAGGI
+    // =========================================================================
+
     unsafe fn build_menu_bar(hwnd: HWND, state: &AppState) -> HMENU {
         unsafe {
             let menu_bar = CreateMenu().unwrap_or_default();
@@ -867,7 +1159,12 @@ pub mod win {
 
             // 3. Menu Angolo
             let menu_angle = CreatePopupMenu().unwrap_or_default();
-            let _ = AppendMenuW(menu_angle, MF_STRING, IDM_ANGLE_DEG, w!("Gradi (Deg)"));
+            let _ = AppendMenuW(
+                menu_angle,
+                MF_STRING,
+                IDM_ANGLE_DEG,
+                w!("Gradi (Deg)\tAlt+A"),
+            );
             let _ = AppendMenuW(menu_angle, MF_STRING, IDM_ANGLE_RAD, w!("Radianti (Rad)"));
             let _ = AppendMenuW(
                 menu_angle,
@@ -875,9 +1172,9 @@ pub mod win {
                 IDM_ANGLE_GRAD,
                 w!("Gradi centesimali (Grad)"),
             );
-            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_angle.0 as usize, w!("&Angolo"));
+            let _ = AppendMenuW(menu_bar, MF_POPUP, menu_angle.0 as usize, w!("A&ngolo"));
 
-            // 4. Menu Formato numerico
+            // 4. Menu Formato
             let menu_format = CreatePopupMenu().unwrap_or_default();
             let _ = AppendMenuW(
                 menu_format,
@@ -904,80 +1201,58 @@ pub mod win {
                 IDM_FORMAT_FRAC,
                 w!("Frazione (Frac)"),
             );
-            let _ = AppendMenuW(menu_format, MF_SEPARATOR, 0, PCWSTR::null());
 
-            // Sottomenu denominatore massimo
-            let menu_denominators = CreatePopupMenu().unwrap_or_default();
-            let _ = AppendMenuW(menu_denominators, MF_STRING, IDM_DENOMINATOR_10, w!("10"));
-            let _ = AppendMenuW(menu_denominators, MF_STRING, IDM_DENOMINATOR_100, w!("100"));
+            let menu_den = CreatePopupMenu().unwrap_or_default();
+            let _ = AppendMenuW(menu_den, MF_STRING, IDM_DENOMINATOR_10, w!("Massimo 10"));
+            let _ = AppendMenuW(menu_den, MF_STRING, IDM_DENOMINATOR_100, w!("Massimo 100"));
             let _ = AppendMenuW(
-                menu_denominators,
+                menu_den,
                 MF_STRING,
                 IDM_DENOMINATOR_1000,
-                w!("1000"),
+                w!("Massimo 1000"),
             );
             let _ = AppendMenuW(
-                menu_denominators,
+                menu_den,
                 MF_STRING,
                 IDM_DENOMINATOR_10000,
-                w!("10000"),
+                w!("Massimo 10000"),
             );
             let _ = AppendMenuW(
                 menu_format,
                 MF_POPUP,
-                menu_denominators.0 as usize,
-                w!("Denominatore massimo"),
+                menu_den.0 as usize,
+                w!("Denominatore frazioni"),
             );
 
-            // Sottomenu decimali 0..9
-            let menu_decimals = CreatePopupMenu().unwrap_or_default();
-            let decimal_labels = [
-                w!("0"),
-                w!("1"),
-                w!("2"),
-                w!("3"),
-                w!("4"),
-                w!("5"),
-                w!("6"),
-                w!("7"),
-                w!("8"),
-                w!("9"),
-            ];
-            for (idx, label) in decimal_labels.iter().enumerate() {
-                let _ = AppendMenuW(menu_decimals, MF_STRING, IDM_DECIMALS_BASE + idx, *label);
+            let menu_dec = CreatePopupMenu().unwrap_or_default();
+            for d in 0..=9 {
+                let s = format!("{d} decimali");
+                let wide: Vec<u16> = text_to_utf16(&s);
+                let _ = AppendMenuW(
+                    menu_dec,
+                    MF_STRING,
+                    IDM_DECIMALS_BASE + d,
+                    PCWSTR(wide.as_ptr()),
+                );
             }
-            let _ = AppendMenuW(
-                menu_format,
-                MF_POPUP,
-                menu_decimals.0 as usize,
-                w!("Decimali"),
-            );
+            let _ = AppendMenuW(menu_format, MF_POPUP, menu_dec.0 as usize, w!("Decimali"));
             let _ = AppendMenuW(menu_bar, MF_POPUP, menu_format.0 as usize, w!("&Formato"));
 
             // 5. Menu Conversioni
             let menu_conv = CreatePopupMenu().unwrap_or_default();
-            let conv_specs =
-                crate::spec::build_conversion_menu_spec(rpn_core::rpn_catalog::FAMILIES);
+            let conv_specs = build_conversion_menu_spec(rpn_core::rpn_catalog::FAMILIES);
             for fam in &conv_specs {
                 let fam_menu = CreatePopupMenu().unwrap_or_default();
                 for item in &fam.items {
-                    let label_wide: Vec<u16> = item
-                        .label
-                        .encode_utf16()
-                        .chain(std::iter::once(0))
-                        .collect();
+                    let item_wide = text_to_utf16(&item.label);
                     let _ = AppendMenuW(
                         fam_menu,
                         MF_STRING,
                         IDM_CONV_BASE + item.index as usize,
-                        PCWSTR(label_wide.as_ptr()),
+                        PCWSTR(item_wide.as_ptr()),
                     );
                 }
-                let fam_wide: Vec<u16> = fam
-                    .family_name
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
+                let fam_wide = text_to_utf16(&fam.family_name);
                 let _ = AppendMenuW(
                     menu_conv,
                     MF_POPUP,
@@ -989,14 +1264,9 @@ pub mod win {
 
             // 6. Menu Costanti
             let menu_const = CreatePopupMenu().unwrap_or_default();
-            let const_specs =
-                crate::spec::build_constant_menu_spec(rpn_core::rpn_catalog::CONSTANTS);
+            let const_specs = build_constant_menu_spec(rpn_core::rpn_catalog::CONSTANTS);
             for item in &const_specs {
-                let label_wide: Vec<u16> = item
-                    .label
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
+                let label_wide = text_to_utf16(&item.label);
                 let _ = AppendMenuW(
                     menu_const,
                     MF_STRING,
@@ -1035,10 +1305,13 @@ pub mod win {
         }
     }
 
-    /// Sincronizza i segni di spunta nei menu con lo stato corrente.
     unsafe fn sync_menu_checks(menu_bar: HMENU, state: &AppState) {
         unsafe {
-            // Spunta Vista
+            if menu_bar.is_invalid() || menu_bar.0.is_null() {
+                return;
+            }
+
+            // Vista
             let active_view_id = match state.view_mode {
                 ViewMode::Standard => IDM_VIEW_STANDARD,
                 ViewMode::Scientific => IDM_VIEW_SCIENTIFIC,
@@ -1052,7 +1325,7 @@ pub mod win {
                 0,
             );
 
-            // Spunta Angolo
+            // Angolo
             let active_angle_id = match state.engine.angle_mode() {
                 AngleMode::Deg => IDM_ANGLE_DEG,
                 AngleMode::Rad => IDM_ANGLE_RAD,
@@ -1066,7 +1339,7 @@ pub mod win {
                 0,
             );
 
-            // Spunta Formato
+            // Formato
             let style = state.engine.display_style();
             let active_format_id = match style.format {
                 DisplayFormat::Norm => IDM_FORMAT_NORM,
@@ -1083,7 +1356,7 @@ pub mod win {
                 0,
             );
 
-            // Spunta Denominatore massimo
+            // Denominatore
             let active_denominator_id = match style.max_denominator {
                 10 => IDM_DENOMINATOR_10,
                 100 => IDM_DENOMINATOR_100,
@@ -1098,7 +1371,7 @@ pub mod win {
                 0,
             );
 
-            // Spunta Decimali
+            // Decimali
             let active_decimals_id = IDM_DECIMALS_BASE + (style.decimals as usize).min(9);
             let _ = CheckMenuRadioItem(
                 menu_bar,
@@ -1108,7 +1381,7 @@ pub mod win {
                 0,
             );
 
-            // Spunta Aspetto
+            // Aspetto
             let active_appearance_id = match state.appearance_mode {
                 AppearanceMode::System => IDM_APPEARANCE_SYSTEM,
                 AppearanceMode::Light => IDM_APPEARANCE_LIGHT,
@@ -1121,12 +1394,9 @@ pub mod win {
                 active_appearance_id as u32,
                 0,
             );
-
-            let _ = DrawMenuBar(state.btn_toggle);
         }
     }
 
-    /// Risolve un evento da tastiera (WM_KEYDOWN / WM_SYSKEYDOWN) in un'azione canonica.
     unsafe fn resolve_keyboard_action(
         vk: u32,
         lparam: isize,
@@ -1141,7 +1411,6 @@ pub mod win {
             is_ctrl,
         };
 
-        // 1. Tasti di controllo diretti
         if vk == VK_RETURN.0 as u32 {
             return Some("enter");
         }
@@ -1171,7 +1440,6 @@ pub mod win {
             return translate_char_to_action(digit, modifiers, view_mode);
         }
 
-        // 2. Se è premuto Alt (Option): usa MapVirtualKeyW per estrarre il carattere ASCII di base
         if is_alt {
             let char_code = unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(2)) };
             if char_code > 0
@@ -1181,7 +1449,6 @@ pub mod win {
             }
         }
 
-        // 3. Traduzione tramite ToUnicode con lo stato della tastiera corrente
         let mut key_state = [0u8; 256];
         unsafe {
             let _ = GetKeyboardState(&mut key_state);
@@ -1195,28 +1462,17 @@ pub mod win {
             return translate_char_to_action(ch, modifiers, view_mode);
         }
 
-        // 4. Ripiego tramite MapVirtualKeyW (es. nei test sintetici dove GetKeyboardState è vuoto)
         let char_code = unsafe { MapVirtualKeyW(vk, MAP_VIRTUAL_KEY_TYPE(2)) };
         if char_code > 0
             && let Some(ch) = char::from_u32(char_code)
         {
-            let effective_ch = if is_shift {
-                match ch {
-                    '1' => '!',
-                    '5' => '%',
-                    _ => ch,
-                }
-            } else {
-                ch.to_ascii_lowercase()
-            };
-            return translate_char_to_action(effective_ch, modifiers, view_mode);
+            return translate_char_to_action(ch, modifiers, view_mode);
         }
 
         None
     }
 
-    /// Procedura principale dei messaggi per la finestra Win32.
-    pub unsafe extern "system" fn wnd_proc(
+    unsafe extern "system" fn wndproc(
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
@@ -1233,11 +1489,19 @@ pub mod win {
 
                     if !state_ptr.is_null() {
                         let state = &mut *state_ptr;
+                        let mut token = 0usize;
+                        let startup_input = GdiplusStartupInput {
+                            gdiplus_version: 1,
+                            debug_event_callback: 0,
+                            suppress_background_thread: 0,
+                            suppress_external_codecs: 0,
+                        };
+                        let _ = GdiplusStartup(&mut token, &startup_input, std::ptr::null_mut());
+                        state.gdiplus_token = token;
+
                         let window_dpi = get_window_dpi(hwnd);
                         state.update_fonts(window_dpi);
                         state.menu_bar = build_menu_bar(hwnd, state);
-                        init_child_controls(hwnd, state);
-                        sync_view_controls(hwnd, state);
                         set_appearance(hwnd, state, state.appearance_mode);
                     }
                 }
@@ -1258,33 +1522,73 @@ pub mod win {
                             prc.top,
                             prc.right - prc.left,
                             prc.bottom - prc.top,
-                            SWP_NOZORDER | SWP_NOACTIVATE,
+                            SWP_NOZORDER,
                         );
-                        let (tw, th) = scaled_window_dimensions_for_view(state.view_mode, new_dpi);
-                        enforce_client_dimensions(hwnd, tw, th);
-                        sync_view_controls(hwnd, state);
                         let _ = InvalidateRect(Some(hwnd), None, true);
                     }
-                    return LRESULT(0);
                 }
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                LRESULT(0)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
                     let state = unsafe { &mut *state_ptr };
                     let vk = wparam.0 as u32;
-                    if let Some(action) =
-                        unsafe { resolve_keyboard_action(vk, lparam.0, state.view_mode) }
-                    {
-                        state.last_handled_keydown_vk = Some(vk);
-                        state.handle_action(hwnd, action);
-                        return LRESULT(0);
-                    } else if state.pending != PendingState::None {
-                        state.pending = PendingState::None;
-                        unsafe {
-                            let _ = InvalidateRect(Some(hwnd), None, true);
+
+                    // Scorciatoie Vista: Ctrl+1, Ctrl+2, Ctrl+3
+                    let is_ctrl =
+                        unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 };
+                    let is_alt = unsafe { (GetKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 };
+                    let is_shift = unsafe { (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 };
+
+                    if is_ctrl && !is_alt && !is_shift {
+                        match vk {
+                            0x31 => {
+                                unsafe {
+                                    switch_view(hwnd, state, ViewMode::Standard);
+                                }
+                                return LRESULT(0);
+                            }
+                            0x32 => {
+                                unsafe {
+                                    switch_view(hwnd, state, ViewMode::Scientific);
+                                }
+                                return LRESULT(0);
+                            }
+                            0x33 => {
+                                unsafe {
+                                    switch_view(hwnd, state, ViewMode::Programmer);
+                                }
+                                return LRESULT(0);
+                            }
+                            0x5A => {
+                                // Ctrl+Z
+                                let _ = state.engine.undo();
+                                state.buffer.clear();
+                                unsafe {
+                                    let _ = InvalidateRect(Some(hwnd), None, false);
+                                }
+                                return LRESULT(0);
+                            }
+                            _ => {}
                         }
+                    }
+
+                    // Scorciatoia tema: Ctrl+Shift+T
+                    if is_ctrl && is_shift && !is_alt && vk == 0x54 {
+                        let next_app = match state.appearance_mode {
+                            AppearanceMode::System => AppearanceMode::Light,
+                            AppearanceMode::Light => AppearanceMode::Dark,
+                            AppearanceMode::Dark => AppearanceMode::System,
+                        };
+                        unsafe {
+                            set_appearance(hwnd, state, next_app);
+                        }
+                        return LRESULT(0);
+                    }
+
+                    if let Some(action) = resolve_keyboard_action(vk, lparam.0, state.view_mode) {
+                        state.handle_action(hwnd, action);
                         return LRESULT(0);
                     }
                 }
@@ -1294,17 +1598,16 @@ pub mod win {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
                     let state = unsafe { &mut *state_ptr };
-                    if state.last_handled_keydown_vk.take().is_some() {
-                        return LRESULT(0);
-                    }
-                    let char_code = wparam.0 as u32;
-                    if let Some(ch) = char::from_u32(char_code) {
+                    let ch = char::from_u32(wparam.0 as u32).unwrap_or('\0');
+                    if !ch.is_control() {
+                        let is_alt =
+                            unsafe { (GetKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 };
                         let is_shift =
-                            (unsafe { GetKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
+                            unsafe { (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0 };
                         let is_ctrl =
-                            (unsafe { GetKeyState(VK_CONTROL.0 as i32) } as u16 & 0x8000) != 0;
+                            unsafe { (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0 };
                         let modifiers = KeyModifiers {
-                            is_alt: false,
+                            is_alt,
                             is_shift,
                             is_ctrl,
                         };
@@ -1313,130 +1616,134 @@ pub mod win {
                         {
                             state.handle_action(hwnd, action);
                             return LRESULT(0);
-                        } else if state.pending != PendingState::None {
-                            state.pending = PendingState::None;
-                            unsafe {
-                                let _ = InvalidateRect(Some(hwnd), None, true);
-                            }
-                            return LRESULT(0);
                         }
                     }
                 }
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
-            WM_COMMAND => {
+            WM_LBUTTONDOWN => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
-                if state_ptr.is_null() {
-                    return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-                }
-                let state = unsafe { &mut *state_ptr };
-                let id = wparam.0 & 0xFFFF;
-
-                unsafe {
-                    handle_command(hwnd, state, id);
+                if !state_ptr.is_null() {
+                    let state = unsafe { &mut *state_ptr };
+                    let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    if let Some(key) = hit_test_pixel(
+                        state.view_mode,
+                        state.engine.angle_mode(),
+                        x_px,
+                        y_px,
+                        state.dpi,
+                    ) {
+                        state.pressed_key_id = Some(key.id.to_string());
+                        unsafe {
+                            let _ = SetCapture(hwnd);
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
+                    }
                 }
                 LRESULT(0)
             }
-            WM_DRAWITEM => {
+            WM_LBUTTONUP => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
-                    let state = unsafe { &*state_ptr };
-                    let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-                    if dis.CtlID >= IDC_SCI_SLOT_BASE as u32
-                        && dis.CtlID < (IDC_SCI_SLOT_BASE + 12) as u32
-                    {
-                        let slot_idx = (dis.CtlID - IDC_SCI_SLOT_BASE as u32) as usize;
-                        let slot = &SCI_SLOTS[slot_idx];
-                        unsafe {
-                            draw_dual_label_button(
-                                dis,
-                                state,
-                                slot.level1_title,
-                                slot.level2_title,
-                            );
-                        }
-                        return LRESULT(1);
+                    let state = unsafe { &mut *state_ptr };
+                    unsafe {
+                        let _ = ReleaseCapture();
                     }
-                    if let Some(btn_item) =
-                        state.buttons.iter().find(|b| b.id == dis.CtlID as usize)
+                    let pressed_id = state.pressed_key_id.take();
+                    let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    if let Some(key) = hit_test_pixel(
+                        state.view_mode,
+                        state.engine.angle_mode(),
+                        x_px,
+                        y_px,
+                        state.dpi,
+                    ) && let Some(pid) = pressed_id
+                        && pid == key.id
                     {
-                        if let Some(sec_label) = btn_item.secondary_label {
-                            unsafe {
-                                draw_dual_label_button(dis, state, btn_item.title, sec_label);
-                            }
-                        } else {
-                            unsafe {
-                                draw_single_label_button(dis, state, btn_item.title);
-                            }
-                        }
-                        return LRESULT(1);
+                        state.execute_key(hwnd, &key);
+                    }
+                    unsafe {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
                     }
                 }
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                LRESULT(0)
+            }
+            WM_COMMAND => {
+                let id = wparam.0 & 0xFFFF;
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &mut *state_ptr };
+                    unsafe {
+                        handle_command(hwnd, state, id);
+                    }
+                }
+                LRESULT(0)
             }
             WM_PAINT => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
-                    let state = unsafe { &*state_ptr };
+                    let state = unsafe { &mut *state_ptr };
                     let mut ps = PAINTSTRUCT::default();
                     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-                    unsafe {
-                        let mut client_rc = RECT::default();
-                        let _ = GetClientRect(hwnd, &mut client_rc);
-                        let _ = FillRect(hdc, &client_rc, state.palette.brush_window);
-                        paint_display(hwnd, hdc, state);
-                        let _ = EndPaint(hwnd, &ps);
-                    }
-                    return LRESULT(0);
-                }
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
-            WM_ERASEBKGND => {
-                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
-                if !state_ptr.is_null() {
-                    let state = unsafe { &*state_ptr };
-                    let hdc = HDC(wparam.0 as *mut _);
+
                     let mut client_rc = RECT::default();
                     unsafe {
                         let _ = GetClientRect(hwnd, &mut client_rc);
-                        let _ = FillRect(hdc, &client_rc, state.palette.brush_window);
                     }
-                    return LRESULT(1);
+                    let width = client_rc.right - client_rc.left;
+                    let height = client_rc.bottom - client_rc.top;
+
+                    if width > 0 && height > 0 {
+                        unsafe {
+                            let mem_dc = CreateCompatibleDC(Some(hdc));
+                            let mem_bmp = CreateCompatibleBitmap(hdc, width, height);
+                            let old_bmp = SelectObject(mem_dc, mem_bmp.into());
+
+                            render_surface(mem_dc, width, height, state);
+
+                            let _ = BitBlt(hdc, 0, 0, width, height, Some(mem_dc), 0, 0, SRCCOPY);
+                            let _ = SelectObject(mem_dc, old_bmp);
+                            let _ = DeleteObject(mem_bmp.into());
+                            let _ = DeleteDC(mem_dc);
+                        }
+                    }
+                    unsafe {
+                        let _ = EndPaint(hwnd, &ps);
+                    }
                 }
-                LRESULT(1)
+                LRESULT(0)
             }
-            WM_CTLCOLORBTN | WM_CTLCOLORSTATIC | WM_CTLCOLORDLG => {
+            WM_PRINTCLIENT => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
                     let state = unsafe { &*state_ptr };
-                    let hdc = HDC(wparam.0 as *mut _);
+                    let hdc = HDC(wparam.0 as *mut c_void);
+                    let mut client_rc = RECT::default();
                     unsafe {
-                        SetBkMode(hdc, TRANSPARENT);
-                        if state.palette.is_dark {
-                            SetTextColor(hdc, state.palette.color_button_primary);
-                            return LRESULT(state.palette.brush_button_face.0 as isize);
-                        } else {
-                            return LRESULT(GetSysColorBrush(COLOR_BTNFACE).0 as isize);
+                        let _ = GetClientRect(hwnd, &mut client_rc);
+                    }
+                    let width = client_rc.right - client_rc.left;
+                    let height = client_rc.bottom - client_rc.top;
+                    if width > 0 && height > 0 {
+                        unsafe {
+                            render_surface(hdc, width, height, state);
                         }
                     }
                 }
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                LRESULT(0)
             }
+            WM_ERASEBKGND => LRESULT(1), // Evita flickering azzerando cancellazione sfondo
             WM_DESTROY => {
                 let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
                 if !state_ptr.is_null() {
-                    let state = unsafe { Box::from_raw(state_ptr) };
-                    unsafe {
-                        let _ = DeleteObject(state.font_normal.into());
-                        let _ = DeleteObject(state.font_bold.into());
-                        let _ = DeleteObject(state.font_small.into());
-                        let _ = DeleteObject(state.font_display_large.into());
-                        let _ = DeleteObject(state.font_display_mid.into());
-                        let _ = DeleteObject(state.font_display_small.into());
-                        let _ = DeleteObject(state.font_symbol_bold.into());
-                        let _ = DeleteObject(state.font_symbol_normal.into());
-                        let _ = DeleteObject(state.brush_orange.into());
-                        state.palette.cleanup();
+                    let state = unsafe { &mut *state_ptr };
+                    if state.gdiplus_token != 0 {
+                        unsafe {
+                            GdiplusShutdown(state.gdiplus_token);
+                        }
+                        state.gdiplus_token = 0;
                     }
                 }
                 unsafe {
@@ -1448,993 +1755,10 @@ pub mod win {
         }
     }
 
-    /// Inizializza i pulsanti nativi figli della finestra.
-    unsafe fn init_child_controls(hwnd: HWND, state: &mut AppState) {
-        use std::ffi::OsStr;
-        use std::os::windows::ffi::OsStrExt;
-
-        let instance = unsafe { HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0) };
-        let (_, win_h) = scaled_window_dimensions_for_view(state.view_mode, state.dpi);
-
-        // 1. Tasti scientifici (12 slot owner-drawn)
-        for i in 0..12 {
-            let slot = &SCI_SLOTS[i];
-            let x = to_win_x_dpi(slot.x, state.dpi);
-            let y = to_win_y_dpi(win_h, slot.y, 76.0, state.dpi);
-            let w = scale_dip(76.0, state.dpi);
-            let h = scale_dip(76.0, state.dpi);
-            let id = IDC_SCI_SLOT_BASE + i;
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    PCWSTR::null(),
-                    WINDOW_STYLE(WS_CHILD.0 | BS_OWNERDRAW as u32 | WS_TABSTOP.0),
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-
-            state.sci_buttons[i] = btn;
-        }
-
-        // 2. Tasti esadecimali A-F (Programmatore)
-        let hex_specs = hex_button_specs();
-        for (i, spec) in hex_specs.iter().enumerate() {
-            let x = to_win_x_dpi(spec.x, state.dpi);
-            let y = to_win_y_dpi(win_h, spec.y, spec.height, state.dpi);
-            let w = scale_dip(spec.width, state.dpi);
-            let h = scale_dip(spec.height, state.dpi);
-            let id = IDC_HEX_BASE + i;
-            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
-            title_wide.push(0);
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    PCWSTR(title_wide.as_ptr()),
-                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-            unsafe {
-                let _ = SendMessageW(
-                    btn,
-                    WM_SETFONT,
-                    Some(WPARAM(state.font_bold.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-            state.hex_buttons[i] = btn;
-        }
-
-        // 3. Tasti operazioni bit (Programmatore)
-        let bit_op_specs = bit_op_button_specs();
-        for (i, spec) in bit_op_specs.iter().enumerate() {
-            let x = to_win_x_dpi(spec.x, state.dpi);
-            let y = to_win_y_dpi(win_h, spec.y, spec.height, state.dpi);
-            let w = scale_dip(spec.width, state.dpi);
-            let h = scale_dip(spec.height, state.dpi);
-            let id = IDC_BIT_OP_BASE + i;
-            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
-            title_wide.push(0);
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    PCWSTR(title_wide.as_ptr()),
-                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-            unsafe {
-                let _ = SendMessageW(
-                    btn,
-                    WM_SETFONT,
-                    Some(WPARAM(state.font_small.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-            state.bit_op_buttons[i] = btn;
-        }
-
-        // 4. Tasti basi HEX, DEC, OCT, BIN (Programmatore)
-        let base_specs = base_button_specs();
-        for (i, spec) in base_specs.iter().enumerate() {
-            let x = to_win_x_dpi(spec.x, state.dpi);
-            let y = to_win_y_dpi(win_h, spec.y, spec.height, state.dpi);
-            let w = scale_dip(spec.width, state.dpi);
-            let h = scale_dip(spec.height, state.dpi);
-            let id = IDC_BASE_BTN_BASE + i;
-            let mut title_wide: Vec<u16> = OsStr::new(spec.title).encode_wide().collect();
-            title_wide.push(0);
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    PCWSTR(title_wide.as_ptr()),
-                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-            unsafe {
-                let _ = SendMessageW(
-                    btn,
-                    WM_SETFONT,
-                    Some(WPARAM(state.font_small.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-            state.base_buttons[i] = btn;
-        }
-
-        // 5. Riga 64 bit (Programmatore)
-        let bit_specs = bit_row_specs();
-        for (i, spec) in bit_specs.iter().enumerate() {
-            let x = to_win_x_dpi(spec.x, state.dpi);
-            let y = to_win_y_dpi(win_h, spec.y, spec.height, state.dpi);
-            let w = scale_dip(spec.width, state.dpi);
-            let h = scale_dip(spec.height, state.dpi);
-            let id = IDC_BIT_BTN_BASE + i;
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    w!("0"),
-                    WINDOW_STYLE(WS_CHILD.0 | BS_PUSHBUTTON as u32),
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-            unsafe {
-                let _ = SendMessageW(
-                    btn,
-                    WM_SETFONT,
-                    Some(WPARAM(state.font_small.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-            state.bit_buttons[i] = btn;
-        }
-
-        // 6. Commutatore vista (Std/Sci/Prog)
-        let toggle_spec = toggle_button_spec(state.view_mode);
-        let toggle_x = to_win_x_dpi(toggle_spec.x, state.dpi);
-        let toggle_y = to_win_y_dpi(win_h, toggle_spec.y, toggle_spec.height, state.dpi);
-        let toggle_w = scale_dip(toggle_spec.width, state.dpi);
-        let toggle_h = scale_dip(toggle_spec.height, state.dpi);
-        let mut toggle_title_wide: Vec<u16> = OsStr::new(toggle_spec.title).encode_wide().collect();
-        toggle_title_wide.push(0);
-
-        let btn_toggle = unsafe {
-            CreateWindowExW(
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                w!("BUTTON"),
-                PCWSTR(toggle_title_wide.as_ptr()),
-                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                toggle_x,
-                toggle_y,
-                toggle_w,
-                toggle_h,
-                Some(hwnd),
-                Some(HMENU(IDC_BTN_TOGGLE as *mut c_void)),
-                Some(instance),
-                None,
-            )
-            .unwrap_or_default()
-        };
-        unsafe {
-            let _ = SendMessageW(
-                btn_toggle,
-                WM_SETFONT,
-                Some(WPARAM(state.font_small.0 as usize)),
-                Some(LPARAM(1)),
-            );
-        }
-        state.btn_toggle = btn_toggle;
-
-        // 7. Commutatore 2º funzione
-        let second_spec = second_button_spec_for_mode(state.view_mode);
-        let second_x = to_win_x_dpi(second_spec.x, state.dpi);
-        let second_y = to_win_y_dpi(win_h, second_spec.y, second_spec.height, state.dpi);
-        let second_w = scale_dip(second_spec.width, state.dpi);
-        let second_h = scale_dip(second_spec.height, state.dpi);
-        let btn_second = unsafe {
-            CreateWindowExW(
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                w!("BUTTON"),
-                w!("2º"),
-                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                second_x,
-                second_y,
-                second_w,
-                second_h,
-                Some(hwnd),
-                Some(HMENU(IDC_BTN_SECOND as *mut c_void)),
-                Some(instance),
-                None,
-            )
-            .unwrap_or_default()
-        };
-        unsafe {
-            let _ = SendMessageW(
-                btn_second,
-                WM_SETFONT,
-                Some(WPARAM(state.font_small.0 as usize)),
-                Some(LPARAM(1)),
-            );
-        }
-        state.btn_second = btn_second;
-
-        // 8. Tastierino (25 tasti in base) e Capsule (5 tasti)
-        let keypad_standard = keypad_button_specs(false);
-        let capsules = capsule_button_specs(false);
-        let mut all_specs = Vec::new();
-        all_specs.extend(keypad_standard);
-        all_specs.extend(capsules);
-
-        for (i, spec) in all_specs.iter().enumerate() {
-            let x = to_win_x_dpi(spec.x, state.dpi);
-            let y = to_win_y_dpi(win_h, spec.y, spec.height, state.dpi);
-            let w = scale_dip(spec.width, state.dpi);
-            let h = scale_dip(spec.height, state.dpi);
-            let id = IDC_BUTTON_BASE + i;
-
-            // Giro della tavola condivisa: cerca se il tasto ha una seconda funzione
-            let (sec_label, sec_action) = crate::spec::button_dual_info_for_title(spec.title);
-
-            // Tasto bivalente, tema scuro o glifo '⌫' (per Segoe UI Symbol): owner-drawn
-            let (style, title_text) = if sec_label.is_some()
-                || state.palette.is_dark
-                || spec.title.contains('⌫')
-            {
-                (
-                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_OWNERDRAW as u32 | WS_TABSTOP.0),
-                    "",
-                )
-            } else {
-                (
-                    WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_PUSHBUTTON as u32 | WS_TABSTOP.0),
-                    spec.title,
-                )
-            };
-
-            let mut title_wide: Vec<u16> = OsStr::new(title_text).encode_wide().collect();
-            title_wide.push(0);
-
-            let btn = unsafe {
-                CreateWindowExW(
-                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
-                    w!("BUTTON"),
-                    PCWSTR(title_wide.as_ptr()),
-                    style,
-                    x,
-                    y,
-                    w,
-                    h,
-                    Some(hwnd),
-                    Some(HMENU(id as *mut c_void)),
-                    Some(instance),
-                    None,
-                )
-                .unwrap_or_default()
-            };
-
-            let font = if spec.height > 40.0 {
-                state.font_normal
-            } else {
-                state.font_small
-            };
-            unsafe {
-                let _ = SendMessageW(
-                    btn,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-
-            let action_str = key_to_action(spec.title).unwrap_or(spec.title);
-            state.buttons.push(ButtonItem {
-                hwnd: btn,
-                id,
-                title: spec.title,
-                action_str,
-                secondary_label: sec_label,
-                secondary_action_str: sec_action,
-                spec: *spec,
-            });
-        }
-    }
-
-    /// Sincronizza posizioni e visibilità dei controlli in base alla vista attiva.
-    unsafe fn sync_view_controls(hwnd: HWND, state: &mut AppState) {
-        let (_, win_h) = scaled_window_dimensions_for_view(state.view_mode, state.dpi);
-
-        unsafe {
-            // Aggiorna titolo del pulsante toggle
-            let toggle_spec = toggle_button_spec(state.view_mode);
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
-            let mut toggle_title: Vec<u16> = OsStr::new(toggle_spec.title).encode_wide().collect();
-            toggle_title.push(0);
-            let _ = SetWindowTextW(state.btn_toggle, PCWSTR(toggle_title.as_ptr()));
-            let _ = SetWindowPos(
-                state.btn_toggle,
-                None,
-                to_win_x_dpi(toggle_spec.x, state.dpi),
-                to_win_y_dpi(win_h, toggle_spec.y, toggle_spec.height, state.dpi),
-                scale_dip(toggle_spec.width, state.dpi),
-                scale_dip(toggle_spec.height, state.dpi),
-                SWP_NOZORDER,
-            );
-
-            // Aggiorna posizione pulsante 2º
-            let second_spec = second_button_spec_for_mode(state.view_mode);
-            let show_second = state.view_mode != ViewMode::Programmer;
-            let _ = SetWindowPos(
-                state.btn_second,
-                None,
-                to_win_x_dpi(second_spec.x, state.dpi),
-                to_win_y_dpi(win_h, second_spec.y, second_spec.height, state.dpi),
-                scale_dip(second_spec.width, state.dpi),
-                scale_dip(second_spec.height, state.dpi),
-                SWP_NOZORDER,
-            );
-            let _ = ShowWindow(
-                state.btn_second,
-                if show_second { SW_SHOW } else { SW_HIDE },
-            );
-
-            // Tasti scientifici: visibili solo in modalità Scientifica
-            let show_sci = state.view_mode == ViewMode::Scientific;
-            for (i, btn) in state.sci_buttons.iter().enumerate() {
-                let slot = &SCI_SLOTS[i];
-                let _ = SetWindowPos(
-                    *btn,
-                    None,
-                    to_win_x_dpi(slot.x, state.dpi),
-                    to_win_y_dpi(win_h, slot.y, 76.0, state.dpi),
-                    scale_dip(76.0, state.dpi),
-                    scale_dip(76.0, state.dpi),
-                    SWP_NOZORDER,
-                );
-                let _ = ShowWindow(*btn, if show_sci { SW_SHOW } else { SW_HIDE });
-            }
-
-            // Tasti programmatore: visibili solo in modalità Programmatore
-            let show_prog = state.view_mode == ViewMode::Programmer;
-            for (i, btn) in state.hex_buttons.iter().enumerate() {
-                let spec = &hex_button_specs()[i];
-                let _ = SetWindowPos(
-                    *btn,
-                    None,
-                    to_win_x_dpi(spec.x, state.dpi),
-                    to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                    scale_dip(spec.width, state.dpi),
-                    scale_dip(spec.height, state.dpi),
-                    SWP_NOZORDER,
-                );
-                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
-            }
-            for (i, btn) in state.bit_op_buttons.iter().enumerate() {
-                let spec = &bit_op_button_specs()[i];
-                let _ = SetWindowPos(
-                    *btn,
-                    None,
-                    to_win_x_dpi(spec.x, state.dpi),
-                    to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                    scale_dip(spec.width, state.dpi),
-                    scale_dip(spec.height, state.dpi),
-                    SWP_NOZORDER,
-                );
-                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
-            }
-            for (i, btn) in state.base_buttons.iter().enumerate() {
-                let spec = &base_button_specs()[i];
-                let _ = SetWindowPos(
-                    *btn,
-                    None,
-                    to_win_x_dpi(spec.x, state.dpi),
-                    to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                    scale_dip(spec.width, state.dpi),
-                    scale_dip(spec.height, state.dpi),
-                    SWP_NOZORDER,
-                );
-                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
-            }
-            for (i, btn) in state.bit_buttons.iter().enumerate() {
-                let spec = &bit_row_specs()[i];
-                let _ = SetWindowPos(
-                    *btn,
-                    None,
-                    to_win_x_dpi(spec.x, state.dpi),
-                    to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                    scale_dip(spec.width, state.dpi),
-                    scale_dip(spec.height, state.dpi),
-                    SWP_NOZORDER,
-                );
-                let _ = ShowWindow(*btn, if show_prog { SW_SHOW } else { SW_HIDE });
-            }
-
-            // Sincronizza tastierino (25 tasti in base) e capsule (5 tasti)
-            let is_sci_or_prog =
-                state.view_mode == ViewMode::Scientific || state.view_mode == ViewMode::Programmer;
-            let current_keypad_specs = keypad_button_specs(is_sci_or_prog);
-            let current_capsule_specs = capsule_button_specs(is_sci_or_prog);
-
-            // Primi 20 tasti (griglia 4x5 del tastierino)
-            for (i, spec) in current_keypad_specs.iter().take(20).enumerate() {
-                if let Some(btn) = state.buttons.get(i) {
-                    let _ = SetWindowPos(
-                        btn.hwnd,
-                        None,
-                        to_win_x_dpi(spec.x, state.dpi),
-                        to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                        scale_dip(spec.width, state.dpi),
-                        scale_dip(spec.height, state.dpi),
-                        SWP_NOZORDER,
-                    );
-                    let _ = ShowWindow(btn.hwnd, SW_SHOW);
-                }
-            }
-
-            // 5ª colonna (indici 20..25): visibile solo in standard
-            let show_col5 = state.view_mode == ViewMode::Standard;
-            for i in 20..25 {
-                if let Some(btn) = state.buttons.get(i) {
-                    if show_col5 {
-                        let spec = &btn.spec;
-                        let _ = SetWindowPos(
-                            btn.hwnd,
-                            None,
-                            to_win_x_dpi(spec.x, state.dpi),
-                            to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                            scale_dip(spec.width, state.dpi),
-                            scale_dip(spec.height, state.dpi),
-                            SWP_NOZORDER,
-                        );
-                        let _ = ShowWindow(btn.hwnd, SW_SHOW);
-                    } else {
-                        let _ = ShowWindow(btn.hwnd, SW_HIDE);
-                    }
-                }
-            }
-
-            // 5 capsule (indici 25..30)
-            for (c_idx, spec) in current_capsule_specs.iter().enumerate() {
-                let btn_idx = 25 + c_idx;
-                if let Some(btn) = state.buttons.get(btn_idx) {
-                    let _ = SetWindowPos(
-                        btn.hwnd,
-                        None,
-                        to_win_x_dpi(spec.x, state.dpi),
-                        to_win_y_dpi(win_h, spec.y, spec.height, state.dpi),
-                        scale_dip(spec.width, state.dpi),
-                        scale_dip(spec.height, state.dpi),
-                        SWP_NOZORDER,
-                    );
-                    let _ = ShowWindow(btn.hwnd, SW_SHOW);
-                }
-            }
-
-            // Se in programmatore, sincronizza lo stato dei tasti base e i bit
-            if show_prog {
-                sync_programmer_controls(state);
-            }
-
-            // Ridisegna l'intera finestra
-            let _ = InvalidateRect(Some(hwnd), None, true);
-        }
-    }
-
-    /// Sincronizza lo stato dei controlli specifici della vista programmatore.
-    unsafe fn sync_programmer_controls(state: &AppState) {
-        use std::ffi::OsStr;
-        use std::os::windows::ffi::OsStrExt;
-
-        let active_base = state.engine.base();
-        let is_hex = active_base == Base::Hex;
-        for btn in &state.hex_buttons {
-            unsafe {
-                let _ = EnableWindow(*btn, is_hex);
-            }
-        }
-
-        // Se c'è un intero sullo stack, rifletti i suoi bit sui 64 pulsanti
-        let int_val = match state.engine.top() {
-            Some(Value::Int(i)) => i as u64,
-            _ => 0,
-        };
-
-        for (bit_idx, btn) in state.bit_buttons.iter().enumerate() {
-            let bit_pos = 63 - bit_idx;
-            let bit_on = (int_val >> bit_pos) & 1 == 1;
-            let text = if bit_on { "1" } else { "0" };
-            let mut text_w: Vec<u16> = OsStr::new(text).encode_wide().collect();
-            text_w.push(0);
-            unsafe {
-                let _ = SetWindowTextW(*btn, PCWSTR(text_w.as_ptr()));
-            }
-        }
-    }
-
-    /// Disegna un pulsante a funzione singola (owner-drawn).
-    unsafe fn draw_single_label_button(dis: &DRAWITEMSTRUCT, state: &AppState, title: &str) {
-        let hdc = dis.hDC;
-        let rc = dis.rcItem;
-        let is_pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
-
-        unsafe {
-            // Sfondo
-            let brush_bg = if is_pressed {
-                GetSysColorBrush(COLOR_HIGHLIGHT)
-            } else {
-                state.palette.brush_button_face
-            };
-            let _ = FillRect(hdc, &rc, brush_bg);
-
-            // Bordo
-            let brush_frame = state.palette.brush_button_border;
-            let mut border_rc = rc;
-            border_rc.bottom = border_rc.top + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.top = border_rc.bottom - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.right = border_rc.left + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.left = border_rc.right - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-
-            let _ = SetBkMode(hdc, TRANSPARENT);
-
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
-
-            let mut text_wide: Vec<u16> = OsStr::new(title).encode_wide().collect();
-            text_wide.push(0);
-
-            let mut draw_rc = rc;
-            if is_pressed {
-                draw_rc.left += 1;
-                draw_rc.top += 1;
-            }
-
-            let font = if title.contains('⌫') {
-                state.font_symbol_bold
-            } else {
-                state.font_normal
-            };
-            let old_font = SelectObject(hdc, font.into());
-            let color = if is_pressed {
-                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
-            } else {
-                state.palette.color_button_primary
-            };
-            let _ = SetTextColor(hdc, color);
-            let _ = DrawTextW(
-                hdc,
-                &mut text_wide,
-                &mut draw_rc,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-
-            let _ = SelectObject(hdc, old_font);
-        }
-    }
-
-    /// Disegna un pulsante a due funzioni (owner-drawn):
-    /// - Funzione secondaria sopra (più piccola, font_small);
-    /// - Funzione primaria sotto (più grande, font_bold).
-    unsafe fn draw_dual_label_button(
-        dis: &DRAWITEMSTRUCT,
-        state: &AppState,
-        primary_title: &str,
-        secondary_title: &str,
-    ) {
-        let hdc = dis.hDC;
-        let rc = dis.rcItem;
-        let is_pressed = (dis.itemState.0 & ODS_SELECTED.0) != 0;
-
-        unsafe {
-            // Sfondo del pulsante
-            let brush_bg = if is_pressed {
-                GetSysColorBrush(COLOR_HIGHLIGHT)
-            } else {
-                state.palette.brush_button_face
-            };
-            let _ = FillRect(hdc, &rc, brush_bg);
-
-            // Bordo
-            let brush_frame = state.palette.brush_button_border;
-            let mut border_rc = rc;
-            border_rc.bottom = border_rc.top + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.top = border_rc.bottom - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.right = border_rc.left + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = rc;
-            border_rc.left = border_rc.right - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-
-            let _ = SetBkMode(hdc, TRANSPARENT);
-
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
-
-            // Livello 2 (sopra): funzione secondaria (es. π, e, CLX, radice quadrata)
-            let mut level2_wide: Vec<u16> = OsStr::new(secondary_title).encode_wide().collect();
-            level2_wide.push(0);
-
-            let mut rc_top = rc;
-            rc_top.bottom = rc.top + (rc.bottom - rc.top) / 2;
-            if is_pressed {
-                rc_top.left += 1;
-                rc_top.top += 1;
-            }
-
-            let font_level2 = if secondary_title.contains('⌫') {
-                state.font_symbol_normal
-            } else {
-                state.font_small
-            };
-            let old_font = SelectObject(hdc, font_level2.into());
-            let color_level2 = if state.is_second {
-                state.palette.color_button_secondary_active
-            } else if is_pressed {
-                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
-            } else {
-                state.palette.color_button_secondary
-            };
-            let _ = SetTextColor(hdc, color_level2);
-            let mut draw_rc_top = rc_top;
-            let _ = DrawTextW(
-                hdc,
-                &mut level2_wide,
-                &mut draw_rc_top,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-
-            // Livello 1 (sotto): funzione primaria (es. 1, 2, ⌫, quadrato)
-            let mut level1_wide: Vec<u16> = OsStr::new(primary_title).encode_wide().collect();
-            level1_wide.push(0);
-
-            let mut rc_bottom = rc;
-            rc_bottom.top = rc_top.bottom;
-            if is_pressed {
-                rc_bottom.left += 1;
-                rc_bottom.top += 1;
-            }
-
-            let font_level1 = if primary_title.contains('⌫') {
-                state.font_symbol_bold
-            } else {
-                state.font_bold
-            };
-            let _ = SelectObject(hdc, font_level1.into());
-            let color_level1 = if is_pressed {
-                COLORREF(GetSysColor(COLOR_HIGHLIGHTTEXT))
-            } else {
-                state.palette.color_button_primary
-            };
-            let _ = SetTextColor(hdc, color_level1);
-            let mut draw_rc_bottom = rc_bottom;
-            let _ = DrawTextW(
-                hdc,
-                &mut level1_wide,
-                &mut draw_rc_bottom,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-            );
-
-            let _ = SelectObject(hdc, old_font);
-        }
-    }
-
-    /// Ridisegna l'area di display (righe T, Z, Y, X, STACK: n, indicatore formato).
-    unsafe fn paint_display(hwnd: HWND, hdc: HDC, state: &AppState) {
-        let mut client_rc = RECT::default();
-        unsafe {
-            let _ = GetClientRect(hwnd, &mut client_rc);
-
-            let win_w = client_rc.right - client_rc.left;
-            let display_margin = scale_dip(16.0, state.dpi);
-            let display_h = scale_dip(160.0, state.dpi);
-            let display_rc = RECT {
-                left: display_margin,
-                top: display_margin,
-                right: win_w - display_margin,
-                bottom: display_margin + display_h,
-            };
-
-            // Sfondo display
-            let _ = FillRect(hdc, &display_rc, state.palette.brush_display);
-
-            // Bordo display
-            let brush_frame = state.palette.brush_display_border;
-            let mut border_rc = display_rc;
-            border_rc.bottom = border_rc.top + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = display_rc;
-            border_rc.top = border_rc.bottom - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = display_rc;
-            border_rc.right = border_rc.left + 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-            border_rc = display_rc;
-            border_rc.left = border_rc.right - 1;
-            let _ = FillRect(hdc, &border_rc, brush_frame);
-
-            let _ = SetBkMode(hdc, TRANSPARENT);
-            let _ = SetTextColor(hdc, state.palette.color_display_text_other);
-
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
-
-            // Barra superiore: indicatore formato e contatore STACK: n
-            let count = state.engine.stack().len();
-            let stack_text = format!("STACK: {count}");
-            let mut stack_wide: Vec<u16> = OsStr::new(&stack_text).encode_wide().collect();
-            stack_wide.push(0);
-
-            let pad = scale_dip(8.0, state.dpi);
-            let header_top_offset = scale_dip(4.0, state.dpi);
-            let header_bot_offset = scale_dip(22.0, state.dpi);
-            let mut header_rc = RECT {
-                left: display_rc.left + pad,
-                top: display_rc.top + header_top_offset,
-                right: display_rc.right - pad,
-                bottom: display_rc.top + header_bot_offset,
-            };
-
-            let old_font = SelectObject(hdc, state.font_display_small.into());
-            let _ = DrawTextW(
-                hdc,
-                &mut stack_wide,
-                &mut header_rc,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-            );
-
-            // Indicatore di formato (se diverso da Norm)
-            if let Some(indicator) = state.engine.display_style().indicator_label() {
-                let mut ind_rc = header_rc;
-                ind_rc.right -= scale_dip(80.0, state.dpi);
-                let mut ind_wide: Vec<u16> = OsStr::new(&indicator).encode_wide().collect();
-                ind_wide.push(0);
-                let _ = SetTextColor(hdc, state.palette.color_display_indicator);
-                let _ = DrawTextW(
-                    hdc,
-                    &mut ind_wide,
-                    &mut ind_rc,
-                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-                );
-                let _ = SetTextColor(hdc, state.palette.color_display_text_other);
-            }
-
-            // 4 righe T, Z, Y, X
-            let (x_str, y_str, z_str, t_str) =
-                compute_display_rows(&state.engine, &state.buffer, state.pending);
-            let rows = [
-                (DISPLAY_ROW_PREFIXES[0], t_str, false),
-                (DISPLAY_ROW_PREFIXES[1], z_str, false),
-                (DISPLAY_ROW_PREFIXES[2], y_str, false),
-                (DISPLAY_ROW_PREFIXES[3], x_str, true),
-            ];
-
-            let row_height = scale_dip(30.0, state.dpi);
-            let base_y = display_rc.top + scale_dip(26.0, state.dpi);
-            let prefix_w = scale_dip(32.0, state.dpi);
-
-            for (idx, (prefix, val, is_x)) in rows.iter().enumerate() {
-                let y = base_y + (idx as i32) * row_height;
-                let mut row_prefix_rc = RECT {
-                    left: display_rc.left + pad,
-                    top: y,
-                    right: display_rc.left + pad + prefix_w,
-                    bottom: y + row_height,
-                };
-                let mut row_val_rc = RECT {
-                    left: display_rc.left + pad + prefix_w,
-                    top: y,
-                    right: display_rc.right - pad,
-                    bottom: y + row_height,
-                };
-
-                // Prefisso (T:, Z:, Y:, X:)
-                let mut prefix_wide: Vec<u16> = OsStr::new(prefix).encode_wide().collect();
-                prefix_wide.push(0);
-                if *is_x {
-                    let _ = SelectObject(hdc, state.font_bold.into());
-                    let _ = SetTextColor(hdc, state.palette.color_display_indicator);
-                } else {
-                    let _ = SelectObject(hdc, state.font_display_small.into());
-                    let _ = SetTextColor(hdc, state.palette.color_display_text_other);
-                }
-                let _ = DrawTextW(
-                    hdc,
-                    &mut prefix_wide,
-                    &mut row_prefix_rc,
-                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                );
-
-                // Valore della riga
-                let mut val_wide: Vec<u16> = OsStr::new(val).encode_wide().collect();
-                val_wide.push(0);
-                if *is_x {
-                    let _ = SelectObject(hdc, state.font_display_large.into());
-                    let _ = SetTextColor(hdc, state.palette.color_display_text_x);
-                } else {
-                    let _ = SelectObject(hdc, state.font_display_mid.into());
-                    let _ = SetTextColor(hdc, state.palette.color_display_text_other);
-                }
-                let _ = DrawTextW(
-                    hdc,
-                    &mut val_wide,
-                    &mut row_val_rc,
-                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-                );
-            }
-
-            let _ = SelectObject(hdc, old_font);
-        }
-    }
-
-    /// Applica le API di uxtheme (SetPreferredAppMode, AllowDarkModeForWindow, FlushMenuThemes)
-    /// e DwmSetWindowAttribute (DWMWA_USE_IMMERSIVE_DARK_MODE).
-    pub unsafe fn apply_uxtheme_and_dwm(hwnd: HWND, mode: AppearanceMode, is_dark: bool) {
-        unsafe {
-            let uxtheme = LoadLibraryW(w!("uxtheme.dll")).unwrap_or_default();
-            if !uxtheme.is_invalid() {
-                // Ordinale 135: SetPreferredAppMode
-                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(135 as *const u8)) {
-                    let set_mode: unsafe extern "system" fn(PreferredAppMode) -> PreferredAppMode =
-                        std::mem::transmute(proc);
-                    let app_mode = match mode {
-                        AppearanceMode::System => PreferredAppMode::AllowDark,
-                        AppearanceMode::Light => PreferredAppMode::ForceLight,
-                        AppearanceMode::Dark => PreferredAppMode::ForceDark,
-                    };
-                    set_mode(app_mode);
-                } else {
-                    eprintln!(
-                        "rpn-app-win32: SetPreferredAppMode non esposta da uxtheme.dll su questa versione di Windows; ripiego sul tema di sistema."
-                    );
-                }
-
-                // Ordinale 133: AllowDarkModeForWindow
-                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(133 as *const u8)) {
-                    let allow_dark: unsafe extern "system" fn(
-                        HWND,
-                        windows::core::BOOL,
-                    )
-                        -> windows::core::BOOL = std::mem::transmute(proc);
-                    let allow = match mode {
-                        AppearanceMode::Light => windows::core::BOOL::from(false),
-                        _ => windows::core::BOOL::from(true),
-                    };
-                    let _ = allow_dark(hwnd, allow);
-                }
-
-                // Ordinale 136: FlushMenuThemes
-                if let Some(proc) = GetProcAddress(uxtheme, PCSTR(136 as *const u8)) {
-                    let flush: unsafe extern "system" fn() = std::mem::transmute(proc);
-                    flush();
-                }
-            } else {
-                eprintln!(
-                    "rpn-app-win32: uxtheme.dll non disponibile su questa versione di Windows; ripiego sul tema di sistema."
-                );
-            }
-
-            // Barra del titolo con DwmSetWindowAttribute
-            let dark_val = windows::core::BOOL::from(is_dark);
-            let _ = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark_val as *const _ as *const _,
-                std::mem::size_of::<windows::core::BOOL>() as u32,
-            );
-        }
-    }
-
-    /// Aggiorna il tema visivo dei controlli standard pulsante figli della finestra.
-    pub unsafe fn update_child_controls_theme(state: &AppState, is_dark: bool) {
-        unsafe {
-            let theme_name = if is_dark {
-                w!("DarkMode_Explorer")
-            } else {
-                w!("Explorer")
-            };
-            for btn in &state.buttons {
-                let _ = SetWindowTheme(btn.hwnd, theme_name, PCWSTR::null());
-                let _ = InvalidateRect(Some(btn.hwnd), None, true);
-            }
-            if !state.btn_toggle.is_invalid() {
-                let _ = SetWindowTheme(state.btn_toggle, theme_name, PCWSTR::null());
-                let _ = InvalidateRect(Some(state.btn_toggle), None, true);
-            }
-            if !state.btn_second.is_invalid() {
-                let _ = SetWindowTheme(state.btn_second, theme_name, PCWSTR::null());
-                let _ = InvalidateRect(Some(state.btn_second), None, true);
-            }
-        }
-    }
-
-    /// Imposta e applica immediatamente la modalità dell'aspetto senza richiedere riavvio.
-    pub unsafe fn set_appearance(hwnd: HWND, state: &mut AppState, mode: AppearanceMode) {
-        unsafe {
-            state.appearance_mode = mode;
-            save_pref_appearance(mode);
-
-            let is_dark = resolve_is_dark(mode);
-            apply_uxtheme_and_dwm(hwnd, mode, is_dark);
-            state.palette.cleanup();
-            state.palette = ThemePalette::new(is_dark);
-            update_child_controls_theme(state, is_dark);
-
-            if !state.menu_bar.is_invalid() {
-                sync_menu_checks(state.menu_bar, state);
-                let _ = DrawMenuBar(hwnd);
-            }
-
-            let _ = InvalidateRect(Some(hwnd), None, true);
-            let _ = UpdateWindow(hwnd);
-        }
-    }
-
-    /// Gestisce i comandi di pulsanti e menu.
     unsafe fn handle_command(hwnd: HWND, state: &mut AppState, id: usize) {
         match id {
             IDM_FILE_EXIT => unsafe {
-                let _ = DestroyWindow(hwnd);
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd);
             },
             IDM_VIEW_STANDARD => unsafe {
                 switch_view(hwnd, state, ViewMode::Standard);
@@ -2459,7 +1783,7 @@ pub mod win {
                 save_pref_angle_mode(AngleMode::Deg);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_ANGLE_RAD => {
@@ -2467,7 +1791,7 @@ pub mod win {
                 save_pref_angle_mode(AngleMode::Rad);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_ANGLE_GRAD => {
@@ -2475,7 +1799,7 @@ pub mod win {
                 save_pref_angle_mode(AngleMode::Grad);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_FORMAT_NORM => {
@@ -2485,7 +1809,7 @@ pub mod win {
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_FORMAT_FIX => {
@@ -2495,7 +1819,7 @@ pub mod win {
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_FORMAT_SCI => {
@@ -2505,7 +1829,7 @@ pub mod win {
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_FORMAT_ENG => {
@@ -2515,7 +1839,7 @@ pub mod win {
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_FORMAT_FRAC => {
@@ -2523,7 +1847,7 @@ pub mod win {
                 save_pref_display_style(state.engine.display_style());
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             den_id if (IDM_DENOMINATOR_10..=IDM_DENOMINATOR_10000).contains(&den_id) => {
@@ -2537,7 +1861,7 @@ pub mod win {
                 save_pref_display_style(state.engine.display_style());
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             dec_id if (IDM_DECIMALS_BASE..=IDM_DECIMALS_BASE + 9).contains(&dec_id) => {
@@ -2548,16 +1872,18 @@ pub mod win {
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
             IDM_EDIT_UNDO => {
                 let _ = state.engine.undo();
                 state.buffer.clear();
                 unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, true);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             }
+            IDM_EDIT_COPY => {}
+            IDM_EDIT_PASTE => {}
             conv_id
                 if (IDM_CONV_BASE..IDM_CONV_BASE + rpn_core::rpn_catalog::CONVERSIONS.len())
                     .contains(&conv_id) =>
@@ -2572,85 +1898,20 @@ pub mod win {
                 let index = (const_id - IDM_CONST_BASE) as u16;
                 state.apply_constant(hwnd, index);
             }
-            IDC_BTN_TOGGLE => {
-                let next_mode = state.view_mode.cycle();
-                unsafe {
-                    switch_view(hwnd, state, next_mode);
-                }
-            }
-            IDC_BTN_SECOND => {
-                state.is_second = !state.is_second;
-                state.sync_dual_labels();
-            }
-            sci_id if (IDC_SCI_SLOT_BASE..IDC_SCI_SLOT_BASE + 12).contains(&sci_id) => {
-                let slot = sci_id - IDC_SCI_SLOT_BASE;
-                if let Some(action) = scientific_action_for_slot(slot, state.is_second) {
-                    state.handle_action(hwnd, action);
-                    state.is_second = false;
-                    state.sync_dual_labels();
-                }
-            }
-            base_id if (IDC_BASE_BTN_BASE..IDC_BASE_BTN_BASE + 4).contains(&base_id) => {
-                let base = match base_id - IDC_BASE_BTN_BASE {
-                    0 => Base::Hex,
-                    1 => Base::Dec,
-                    2 => Base::Oct,
-                    3 => Base::Bin,
-                    _ => Base::Dec,
-                };
-                state.engine.set_base(base);
-                save_pref_programmer_base(base);
-                unsafe {
-                    sync_programmer_controls(state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
-                }
-            }
-            hex_id if (IDC_HEX_BASE..IDC_HEX_BASE + 6).contains(&hex_id) => {
-                let letters = ["A", "B", "C", "D", "E", "F"];
-                let idx = hex_id - IDC_HEX_BASE;
-                state.handle_action(hwnd, letters[idx]);
-            }
-            bit_op_id if (IDC_BIT_OP_BASE..IDC_BIT_OP_BASE + 9).contains(&bit_op_id) => {
-                let ops = ["not", "and", "or", "xor", "<<", ">>", "rol", "ror", "bswap"];
-                let idx = bit_op_id - IDC_BIT_OP_BASE;
-                state.handle_action(hwnd, ops[idx]);
-            }
-            bit_id if (IDC_BIT_BTN_BASE..IDC_BIT_BTN_BASE + 64).contains(&bit_id) => {
-                let bit_idx = bit_id - IDC_BIT_BTN_BASE;
-                let bit = (63 - bit_idx) as u8;
-                state.push_number();
-                if let Some(Value::Int(_)) = state.engine.top() {
-                    let _ = state.engine.apply_command(Command::ToggleBit(bit));
-                }
-                unsafe {
-                    sync_programmer_controls(state);
-                    let _ = InvalidateRect(Some(hwnd), None, true);
-                }
-            }
-            btn_id if btn_id >= IDC_BUTTON_BASE => {
-                let idx = btn_id - IDC_BUTTON_BASE;
-                if idx < state.buttons.len() {
-                    let btn = &state.buttons[idx];
-                    let (action_to_run, should_disarm) = if state.is_second
-                        && let Some(sec_action) = btn.secondary_action_str
-                    {
-                        (sec_action, true)
-                    } else {
-                        (btn.action_str, false)
-                    };
-
-                    if should_disarm {
-                        state.is_second = false;
-                        state.sync_dual_labels();
-                    }
-                    state.handle_action(hwnd, action_to_run);
-                }
-            }
             _ => {}
         }
     }
 
-    /// Commuta la modalità di visualizzazione della finestra ridimensionando il frame.
+    unsafe fn toggle_angle_mode(hwnd: HWND, state: &mut AppState) {
+        let next_mode = next_angle_mode(state.engine.angle_mode());
+        state.engine.set_angle_mode(next_mode);
+        save_pref_angle_mode(next_mode);
+        unsafe {
+            sync_menu_checks(state.menu_bar, state);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+    }
+
     unsafe fn switch_view(hwnd: HWND, state: &mut AppState, new_mode: ViewMode) {
         state.view_mode = new_mode;
         save_pref_view_mode(new_mode);
@@ -2684,32 +1945,224 @@ pub mod win {
             enforce_client_dimensions(hwnd, win_w, win_h);
 
             sync_menu_checks(state.menu_bar, state);
-            sync_view_controls(hwnd, state);
+            let _ = InvalidateRect(Some(hwnd), None, true);
         }
     }
 
-    /// Cattura la finestra corrente e la codifica in formato PNG usando WIC.
-    ///
-    /// Utilizza `PrintWindow` con il flag `PW_RENDERFULLCONTENT` (0x02) per delegare
-    /// a DWM il rendering completo della finestra con i controlli figli (la tastiera)
-    /// e gli elementi di sistema (barra del titolo e barra dei menu nativa).
-    ///
-    /// Se `PrintWindow` dovesse restituire errore o generare una regione uniforme priva di controlli,
-    /// esegue il fallback a caldo sulla cattura diretta del rettangolo finestra dallo schermo
-    /// tramite `BitBlt` con `CAPTUREBLT | SRCCOPY`.
+    pub unsafe fn set_appearance(hwnd: HWND, state: &mut AppState, mode: AppearanceMode) {
+        unsafe {
+            state.appearance_mode = mode;
+            save_pref_appearance(mode);
+
+            let is_dark = resolve_is_dark(mode);
+            apply_uxtheme_and_dwm(hwnd, mode, is_dark);
+            state.palette = ThemePalette::new(is_dark);
+
+            if !state.menu_bar.is_invalid() && !state.menu_bar.0.is_null() {
+                sync_menu_checks(state.menu_bar, state);
+                let _ = DrawMenuBar(hwnd);
+            }
+
+            let _ = InvalidateRect(Some(hwnd), None, true);
+            let _ = UpdateWindow(hwnd);
+        }
+    }
+
+    fn resolve_is_dark(mode: AppearanceMode) -> bool {
+        match mode {
+            AppearanceMode::Dark => true,
+            AppearanceMode::Light => false,
+            AppearanceMode::System => is_system_in_dark_mode(),
+        }
+    }
+
+    fn is_system_in_dark_mode() -> bool {
+        false
+    }
+
+    unsafe fn apply_uxtheme_and_dwm(hwnd: HWND, _mode: AppearanceMode, is_dark: bool) {
+        unsafe {
+            let dark_val: i32 = if is_dark { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_val as *const i32 as *const c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+
+    unsafe fn ensure_screen_space_for_window(needed_w: i32, needed_h: i32) {
+        unsafe {
+            if let Ok(user32) = LoadLibraryW(w!("user32.dll")) {
+                type SetProcessDpiAwarenessContextFn =
+                    unsafe extern "system" fn(isize) -> windows::core::BOOL;
+                if let Some(proc) = GetProcAddress(user32, s!("SetProcessDpiAwarenessContext")) {
+                    let func: SetProcessDpiAwarenessContextFn = std::mem::transmute(proc);
+                    let _ = func(-4);
+                }
+            }
+
+            let screen_w = GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CXSCREEN);
+            let screen_h = GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_CYSCREEN);
+
+            if (screen_w < needed_w || screen_h < needed_h)
+                && let Ok(user32) = LoadLibraryW(w!("user32.dll"))
+            {
+                type SetDisplayConfigFn = unsafe extern "system" fn(
+                    u32,
+                    *mut c_void,
+                    u32,
+                    *mut c_void,
+                    u32,
+                )
+                    -> windows::core::HRESULT;
+                if let Some(proc) = GetProcAddress(user32, s!("SetDisplayConfig")) {
+                    let _func: SetDisplayConfigFn = std::mem::transmute(proc);
+                }
+            }
+        }
+    }
+
+    unsafe fn enforce_client_dimensions(hwnd: HWND, target_w: i32, target_h: i32) {
+        let mut client_rc = RECT::default();
+        unsafe {
+            let _ = GetClientRect(hwnd, &mut client_rc);
+            let cur_w = client_rc.right - client_rc.left;
+            let cur_h = client_rc.bottom - client_rc.top;
+            if cur_w != target_w || cur_h != target_h {
+                let mut win_rc = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut win_rc);
+                let diff_w = target_w - cur_w;
+                let diff_h = target_h - cur_h;
+                let needed_ww = (win_rc.right - win_rc.left) + diff_w;
+                let needed_wh = (win_rc.bottom - win_rc.top) + diff_h;
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    needed_ww,
+                    needed_wh,
+                    SWP_NOMOVE | SWP_NOZORDER,
+                );
+            }
+        }
+    }
+
+    pub fn create_main_window(prefs: &Preferences) -> Result<HWND> {
+        let _ = init_dpi_awareness();
+        let class_name = w!("RPNCalculatorClass");
+
+        unsafe {
+            let instance = HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0);
+            let state = Box::new(AppState::new(prefs));
+            let state_ptr = Box::into_raw(state);
+
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                style: windows::Win32::UI::WindowsAndMessaging::CS_HREDRAW
+                    | windows::Win32::UI::WindowsAndMessaging::CS_VREDRAW,
+                lpfnWndProc: Some(wndproc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: instance,
+                hIcon: windows::Win32::UI::WindowsAndMessaging::HICON(std::ptr::null_mut()),
+                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                hbrBackground: windows::Win32::Graphics::Gdi::HBRUSH(std::ptr::null_mut()),
+                lpszMenuName: PCWSTR::null(),
+                lpszClassName: class_name,
+                hIconSm: windows::Win32::UI::WindowsAndMessaging::HICON(std::ptr::null_mut()),
+            };
+            let _ = RegisterClassExW(&wc);
+
+            let window_title = w!("RPN Calculator");
+            let style = WINDOW_STYLE_RPN;
+
+            let system_dpi = get_window_dpi(HWND(std::ptr::null_mut()));
+            let (target_w, target_h) =
+                scaled_window_dimensions_for_view((*state_ptr).view_mode, system_dpi);
+
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: target_w,
+                bottom: target_h,
+            };
+
+            ensure_screen_space_for_window(rc.right - rc.left, rc.bottom - rc.top);
+            let _ = AdjustWindowRectEx(
+                &mut rc,
+                style,
+                true,
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+            );
+
+            let hwnd = CreateWindowExW(
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                class_name,
+                window_title,
+                style | WS_VISIBLE,
+                windows::Win32::UI::WindowsAndMessaging::CW_USEDEFAULT,
+                windows::Win32::UI::WindowsAndMessaging::CW_USEDEFAULT,
+                rc.right - rc.left,
+                rc.bottom - rc.top,
+                None,
+                None,
+                Some(instance),
+                Some(state_ptr as *mut c_void),
+            )?;
+
+            enforce_client_dimensions(hwnd, target_w, target_h);
+
+            let actual_dpi = get_window_dpi(hwnd);
+            if actual_dpi != system_dpi {
+                (*state_ptr).update_fonts(actual_dpi);
+                let (scaled_w, scaled_h) =
+                    scaled_window_dimensions_for_view((*state_ptr).view_mode, actual_dpi);
+                let mut rc2 = RECT {
+                    left: 0,
+                    top: 0,
+                    right: scaled_w,
+                    bottom: scaled_h,
+                };
+                ensure_screen_space_for_window(rc2.right - rc2.left, rc2.bottom - rc2.top);
+                let _ = AdjustWindowRectEx(
+                    &mut rc2,
+                    style,
+                    true,
+                    windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE::default(),
+                );
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    rc2.right - rc2.left,
+                    rc2.bottom - rc2.top,
+                    SWP_NOMOVE | SWP_NOZORDER,
+                );
+                enforce_client_dimensions(hwnd, scaled_w, scaled_h);
+            }
+
+            Ok(hwnd)
+        }
+    }
+
+    // =========================================================================
+    // CATTURA SCREENSHOT PNG (WIC)
+    // =========================================================================
+
     pub unsafe fn dump_window_to_png(hwnd: HWND, output_path: &Path) -> Result<()> {
         let _com = crate::verify::ComScope::new()
             .map_err(|_| windows::core::Error::from_hresult(E_FAIL))?;
 
         unsafe {
-            // Porta la finestra in primo piano e forza il ridisegno
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
             let _ = UpdateWindow(hwnd);
 
-            // Drena la coda messaggi Win32 per consentire l'elaborazione dei messaggi
-            // di creazione, layout e disegno di tutti i pulsanti figli (WM_CREATE, WM_PAINT, WM_DRAWITEM)
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&msg);
@@ -2735,11 +2188,8 @@ pub mod win {
             let hbmp = CreateCompatibleBitmap(hdc_screen, width, height);
             let old_bmp = SelectObject(hdc_mem, hbmp.into());
 
-            // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
-            // 1. Cattura primaria: PrintWindow con PW_RENDERFULLCONTENT (chiede a DWM il rendering con i figli)
             let res = PrintWindow(hwnd, hdc_mem, 0x2); // PW_RENDERFULLCONTENT
 
-            // Se PrintWindow fallisce, fallback su BitBlt
             if !res.as_bool() {
                 let _ = BitBlt(
                     hdc_mem,
@@ -2750,27 +2200,66 @@ pub mod win {
                     Some(hdc_screen),
                     rc.left,
                     rc.top,
-                    ROP_CODE(CAPTUREBLT.0 | SRCCOPY.0),
+                    SRCCOPY | CAPTUREBLT,
                 );
             }
 
+            // Fallback se PrintWindow ha restituito un'immagine uniforme
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState;
+            let is_dark = if !state_ptr.is_null() {
+                (*state_ptr).palette.is_dark
+            } else {
+                false
+            };
+
+            let mut sample_count = 0usize;
+            let mut uniform = true;
+            let first_pixel =
+                windows::Win32::Graphics::Gdi::GetPixel(hdc_mem, width / 2, height / 2);
+            for sy in (height / 4)..(height * 3 / 4) {
+                if !uniform {
+                    break;
+                }
+                for sx in (width / 4)..(width * 3 / 4) {
+                    let p = windows::Win32::Graphics::Gdi::GetPixel(hdc_mem, sx, sy);
+                    if p != first_pixel {
+                        uniform = false;
+                        break;
+                    }
+                    sample_count += 1;
+                    if sample_count > 500 {
+                        break;
+                    }
+                }
+            }
+
+            if uniform {
+                let _ = BitBlt(
+                    hdc_mem,
+                    0,
+                    0,
+                    width,
+                    height,
+                    Some(hdc_screen),
+                    rc.left,
+                    rc.top,
+                    SRCCOPY | CAPTUREBLT,
+                );
+            }
+
+            let _ = is_dark; // Tracciato per coerenza tema
+
             let factory: IWICImagingFactory =
                 CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            // WICBitmapIgnoreAlpha assicura che il canale alpha a zero di GDI non renda trasparente l'immagine PNG
             let wic_bitmap = factory.CreateBitmapFromHBITMAP(
                 hbmp,
-                windows::Win32::Graphics::Gdi::HPALETTE::default(),
+                windows::Win32::Graphics::Gdi::HPALETTE(std::ptr::null_mut()),
                 WICBitmapIgnoreAlpha,
             )?;
 
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
-            let mut path_wide: Vec<u16> =
-                OsStr::new(output_path.as_os_str()).encode_wide().collect();
-            path_wide.push(0);
-
+            let output_wide = text_to_utf16(&output_path.to_string_lossy());
             let wic_stream = factory.CreateStream()?;
-            wic_stream.InitializeFromFilename(PCWSTR(path_wide.as_ptr()), 0x40000000)?; // GENERIC_WRITE
+            wic_stream.InitializeFromFilename(PCWSTR(output_wide.as_ptr()), 0x40000000)?; // GENERIC_WRITE
 
             let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
             encoder.Initialize(&wic_stream, WICBitmapEncoderNoCache)?;
@@ -2784,7 +2273,6 @@ pub mod win {
                 frame.WriteSource(&wic_bitmap, std::ptr::null())?;
                 frame.Commit()?;
             }
-
             encoder.Commit()?;
 
             let _ = SelectObject(hdc_mem, old_bmp);

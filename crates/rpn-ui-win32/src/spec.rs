@@ -423,6 +423,414 @@ pub struct ConstantMenuItemSpec {
     pub op: Op,
 }
 
+/// Elemento interattivo disegnato sulla superficie della finestra Win32.
+///
+/// Rappresenta qualsiasi tasto, capsula o commutatore presente nell'area tastiera,
+/// con geometria condivisa, ruolo semantico per la tavolozza e azioni primaria/secondaria.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InteractiveKey {
+    /// Identificativo univoco del tasto nella vista
+    pub id: &'static str,
+    /// Specifica geometrica condivisa da rpn-layout (x, y, width, height, title, is_orange, font_size)
+    pub spec: ButtonSpec,
+    /// Ruolo semantico secondo rpn_layout::design (Digit, Operator, Second, Capsule, Clear, Scientific, ProgrammerBase, ProgrammerBit, Toggle, Angle)
+    pub role: KeyRole,
+    /// Azione primaria eseguita alla pressione
+    pub primary_action: Action,
+    /// Etichetta secondaria (per tasti bivalenti e scientifici), se presente
+    pub secondary_label: Option<&'static str>,
+    /// Azione secondaria (eseguita se il tasto 2º è armato), se presente
+    pub secondary_action: Option<Action>,
+}
+
+impl InteractiveKey {
+    /// Risolve l'azione effettiva da eseguire tenendo conto dello stato di armamento del tasto 2º.
+    #[must_use]
+    pub fn resolved_action(&self, is_second: bool) -> Action {
+        if is_second && let Some(sec) = self.secondary_action {
+            return sec;
+        }
+        self.primary_action
+    }
+
+    /// Calcola il centro del tasto in coordinate logiche DIP Win32 (origine in alto a sinistra).
+    #[must_use]
+    pub fn center_win_dip(&self, window_height: f64) -> (f64, f64) {
+        let cx = self.spec.x + self.spec.width / 2.0;
+        let cy = window_height - self.spec.y - self.spec.height / 2.0;
+        (cx, cy)
+    }
+
+    /// Verifica se il punto logico Win32 (x_dip, y_win_dip) cade all'interno del rettangolo del tasto.
+    #[must_use]
+    pub fn contains_dip(&self, window_height: f64, x_dip: f64, y_win_dip: f64) -> bool {
+        let top = window_height - self.spec.y - self.spec.height;
+        let bottom = top + self.spec.height;
+        let left = self.spec.x;
+        let right = left + self.spec.width;
+        x_dip >= left && x_dip < right && y_win_dip >= top && y_win_dip < bottom
+    }
+}
+
+/// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista.
+#[must_use]
+pub fn interactive_keys_for_view(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+) -> Vec<InteractiveKey> {
+    let mut keys = Vec::new();
+
+    match view {
+        ViewMode::Standard => {
+            // 1. Tasti tastierino standard (25 tasti: 4 colonne base + 5ª colonna)
+            let specs = keypad_button_specs(false);
+            for spec in specs {
+                // Cerca la voce nel catalogo standard
+                let cat_entry = CATALOG_STANDARD
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+
+                let (id, primary_action, secondary_label, secondary_action) =
+                    if let Some(entry) = cat_entry {
+                        (
+                            entry.id,
+                            entry.primary_action,
+                            entry.secondary_label,
+                            entry.secondary_action,
+                        )
+                    } else {
+                        (spec.title, Action::Backspace, None, None)
+                    };
+
+                let role = role_for_button(spec.title, spec.is_orange);
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role,
+                    primary_action,
+                    secondary_label,
+                    secondary_action,
+                });
+            }
+
+            // 2. Capsule stack (5 capsule: x⇄y, LSTx, drop, STO, RCL)
+            let cap_specs = capsule_button_specs(false);
+            for spec in cap_specs {
+                let cat_entry = CATALOG_STANDARD
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("capsule", Action::Op(Op::Swap))
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 3. Commutatore vista (Std)
+            let toggle = toggle_button_spec(view);
+            keys.push(InteractiveKey {
+                id: "toggle_view",
+                spec: toggle,
+                role: KeyRole::Toggle,
+                primary_action: Action::ToggleView,
+                secondary_label: None,
+                secondary_action: None,
+            });
+
+            // 4. Seconda funzione (2º)
+            let second = second_button_spec_for_mode(view);
+            keys.push(InteractiveKey {
+                id: "second",
+                spec: second,
+                role: KeyRole::Second,
+                primary_action: Action::ToggleSecond,
+                secondary_label: None,
+                secondary_action: None,
+            });
+        }
+        ViewMode::Scientific => {
+            // 1. Tasti tastierino standard (20 tasti: 4 colonne)
+            let specs = keypad_button_specs(true);
+            for spec in specs {
+                let cat_entry = CATALOG_SCIENTIFIC
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+
+                let (id, primary_action, secondary_label, secondary_action) =
+                    if let Some(entry) = cat_entry {
+                        (
+                            entry.id,
+                            entry.primary_action,
+                            entry.secondary_label,
+                            entry.secondary_action,
+                        )
+                    } else {
+                        (spec.title, Action::Backspace, None, None)
+                    };
+
+                let role = role_for_button(spec.title, spec.is_orange);
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role,
+                    primary_action,
+                    secondary_label,
+                    secondary_action,
+                });
+            }
+
+            // 2. Capsule stack (5 capsule)
+            let cap_specs = capsule_button_specs(true);
+            for spec in cap_specs {
+                let cat_entry = CATALOG_SCIENTIFIC
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("capsule", Action::Op(Op::Swap))
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 3. Tasti scientifici (12 coppie inverse)
+            let sci_specs = scientific_button_specs();
+            for (idx, spec) in sci_specs.into_iter().enumerate() {
+                let pair = &INVERSE_PAIRS[idx];
+                keys.push(InteractiveKey {
+                    id: pair.direct_label,
+                    spec,
+                    role: KeyRole::Scientific,
+                    primary_action: pair.direct_action,
+                    secondary_label: Some(pair.inverse_label),
+                    secondary_action: Some(pair.inverse_action),
+                });
+            }
+
+            // 4. Commutatore vista (Sci)
+            let toggle = toggle_button_spec(view);
+            keys.push(InteractiveKey {
+                id: "toggle_view",
+                spec: toggle,
+                role: KeyRole::Toggle,
+                primary_action: Action::ToggleView,
+                secondary_label: None,
+                secondary_action: None,
+            });
+
+            // 5. Seconda funzione (2º)
+            let second = second_button_spec_for_mode(view);
+            keys.push(InteractiveKey {
+                id: "second",
+                spec: second,
+                role: KeyRole::Second,
+                primary_action: Action::ToggleSecond,
+                secondary_label: None,
+                secondary_action: None,
+            });
+
+            // 6. Commutatore unità angolare (Deg / Rad / Grad)
+            let angle = angle_button_spec(angle_mode);
+            keys.push(InteractiveKey {
+                id: "angle_toggle",
+                spec: angle,
+                role: KeyRole::Angle,
+                primary_action: Action::ToggleAngle,
+                secondary_label: None,
+                secondary_action: None,
+            });
+        }
+        ViewMode::Programmer => {
+            // 1. Tasti tastierino standard (20 tasti: 4 colonne)
+            let specs = keypad_button_specs(true);
+            for spec in specs {
+                let cat_entry = CATALOG_PROGRAMMER
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+
+                let (id, primary_action) = if let Some(entry) = cat_entry {
+                    (entry.id, entry.primary_action)
+                } else {
+                    (spec.title, Action::Backspace)
+                };
+
+                let role = role_for_button(spec.title, spec.is_orange);
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role,
+                    primary_action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 2. Capsule stack (5 capsule)
+            let cap_specs = capsule_button_specs(true);
+            for spec in cap_specs {
+                let cat_entry = CATALOG_PROGRAMMER
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("capsule", Action::Op(Op::Swap))
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 3. Tasti esadecimali A-F (6 tasti)
+            let hex_specs = hex_button_specs();
+            for (idx, spec) in hex_specs.into_iter().enumerate() {
+                let digit = 10 + idx as u8;
+                let id = match idx {
+                    0 => "hex_a",
+                    1 => "hex_b",
+                    2 => "hex_c",
+                    3 => "hex_d",
+                    4 => "hex_e",
+                    _ => "hex_f",
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Digit,
+                    primary_action: Action::Digit(digit),
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 4. Operazioni sui bit (9 tasti)
+            let bit_op_specs = bit_op_button_specs();
+            let bit_ops = [
+                ("bit_not", Action::Op(Op::BitNot)),
+                ("bit_and", Action::Op(Op::BitAnd)),
+                ("bit_or", Action::Op(Op::BitOr)),
+                ("bit_xor", Action::Op(Op::BitXor)),
+                ("bit_shl", Action::Op(Op::Shl)),
+                ("bit_shr", Action::Op(Op::Shr)),
+                ("bit_rol", Action::Op(Op::RotateLeft)),
+                ("bit_ror", Action::Op(Op::RotateRight)),
+                ("bit_bswap", Action::Op(Op::ByteFlip)),
+            ];
+            for (idx, spec) in bit_op_specs.into_iter().enumerate() {
+                let (id, action) = bit_ops[idx];
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Operator,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 5. Selettori base HEX, DEC, OCT, BIN (4 tasti)
+            let base_specs = base_button_specs();
+            let bases = [
+                ("base_hex", rpn_core::Base::Hex),
+                ("base_dec", rpn_core::Base::Dec),
+                ("base_oct", rpn_core::Base::Oct),
+                ("base_bin", rpn_core::Base::Bin),
+            ];
+            for (idx, spec) in base_specs.into_iter().enumerate() {
+                let (id, base) = bases[idx];
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::ProgrammerBase,
+                    primary_action: Action::SetBase(base),
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 6. Riga 64 bit (64 pulsanti individuali bit 63..0)
+            let bit_specs = bit_row_specs();
+            for (idx, spec) in bit_specs.into_iter().enumerate() {
+                let bit = (63 - idx) as u8;
+                let id = CATALOG_PROGRAMMER[44 + idx].id;
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::ProgrammerBit,
+                    primary_action: Action::ToggleBit(bit),
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 7. Commutatore vista (Prog)
+            let toggle = toggle_button_spec(view);
+            keys.push(InteractiveKey {
+                id: "toggle_view",
+                spec: toggle,
+                role: KeyRole::Toggle,
+                primary_action: Action::ToggleView,
+                secondary_label: None,
+                secondary_action: None,
+            });
+        }
+    }
+
+    keys
+}
+
+/// Esegue l'hit-testing sulle coordinate logiche DIP (x_dip, y_win_dip con origine in alto a sinistra).
+///
+/// Restituisce il tasto interattivo che contiene il punto, o `None` se il clic cade nello spazio vuoto o sul display.
+#[must_use]
+pub fn hit_test_dip(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    x_dip: f64,
+    y_win_dip: f64,
+) -> Option<InteractiveKey> {
+    let (_, win_h) = window_dimensions_for_view(view);
+    let win_h_f64 = win_h as f64;
+    let keys = interactive_keys_for_view(view, angle_mode);
+    keys.into_iter()
+        .find(|key| key.contains_dip(win_h_f64, x_dip, y_win_dip))
+}
+
+/// Esegue l'hit-testing sulle coordinate fisiche in pixel per una data risoluzione DPI.
+#[must_use]
+pub fn hit_test_pixel(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    x_px: i32,
+    y_px: i32,
+    dpi: u32,
+) -> Option<InteractiveKey> {
+    let scale = dpi_scale_factor(dpi);
+    let x_dip = x_px as f64 / scale;
+    let y_dip = y_px as f64 / scale;
+    hit_test_dip(view, angle_mode, x_dip, y_dip)
+}
+
 /// Costruisce l'elenco delle voci di menu per le conversioni a partire dalle famiglie del catalogo.
 #[must_use]
 pub fn build_conversion_menu_spec(
@@ -1114,5 +1522,213 @@ mod tests {
             translate_char_to_action('$', plain, ViewMode::Standard),
             None
         );
+    }
+
+    #[test]
+    fn test_exhaustive_hit_testing_all_views_and_keys() {
+        use rpn_core::AngleMode;
+
+        // Verifica che ogni tasto di ogni vista (Standard: 32, Scientifica: 40, Programmatore: 109)
+        // se colpito al suo centro esatto produca esattamente quell'azione e quel tasto.
+        let views = [
+            (ViewMode::Standard, 32usize, "Standard"),
+            (ViewMode::Scientific, 40usize, "Scientifica"),
+            (ViewMode::Programmer, 109usize, "Programmatore"),
+        ];
+
+        let mut total_tested = 0;
+
+        for (mode, expected_count, mode_name) in views {
+            let (_, win_h) = window_dimensions_for_view(mode);
+            let keys = interactive_keys_for_view(mode, AngleMode::Deg);
+            assert_eq!(
+                keys.len(),
+                expected_count,
+                "Vista {mode_name}: attesi {expected_count} tasti, trovati {}",
+                keys.len()
+            );
+
+            for (idx, key) in keys.iter().enumerate() {
+                let (cx, cy) = key.center_win_dip(win_h as f64);
+                let hit = hit_test_dip(mode, AngleMode::Deg, cx, cy);
+
+                assert!(
+                    hit.is_some(),
+                    "Vista {mode_name}, tasto #{idx} ('{}', id '{}') al centro ({cx:.1}, {cy:.1}) non ha prodotto hit",
+                    key.spec.title,
+                    key.id
+                );
+
+                let hit_key = hit.unwrap();
+                assert_eq!(
+                    hit_key.id, key.id,
+                    "Vista {mode_name}, tasto #{idx}: atteso id '{}', ottenuto '{}'",
+                    key.id, hit_key.id
+                );
+                assert_eq!(
+                    hit_key.primary_action, key.primary_action,
+                    "Vista {mode_name}, tasto #{idx} ('{}'): l'azione primaria prodotta non coincide",
+                    key.spec.title
+                );
+
+                // Verifica anche con hit_test_pixel a 96, 144 e 192 DPI
+                for dpi in [96, 144, 192] {
+                    let px_x = scale_dip(cx, dpi);
+                    let px_y = scale_dip(cy, dpi);
+                    let hit_px = hit_test_pixel(mode, AngleMode::Deg, px_x, px_y, dpi);
+                    assert!(
+                        hit_px.is_some(),
+                        "Vista {mode_name}, tasto '{}' a DPI {dpi} al centro pixel ({px_x}, {px_y}) deve corrispondere",
+                        key.spec.title
+                    );
+                    assert_eq!(
+                        hit_px.unwrap().id,
+                        key.id,
+                        "Vista {mode_name}, tasto '{}' a DPI {dpi} deve avere id '{}'",
+                        key.spec.title,
+                        key.id
+                    );
+                }
+
+                total_tested += 1;
+            }
+            println!(
+                "Hit-testing OK: Vista {mode_name} -> {expected_count}/{expected_count} tasti verificati al centro"
+            );
+        }
+
+        // Totale tasti verificati: 32 + 40 + 109 = 181 tasti
+        assert_eq!(
+            total_tested, 181,
+            "L'hit testing esaustivo deve coprire tutti i 181 tasti totali delle 3 viste"
+        );
+        println!(
+            "Totale hit-testing esaustivo completato: 181/181 tasti coperti con successo a 96, 144 e 192 DPI"
+        );
+    }
+
+    #[test]
+    fn test_colors_derived_from_roles() {
+        use rpn_layout::design::{
+            CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE, CORNER_RADIUS_STANDARD, DARK_BUTTON_BG,
+            DARK_BUTTON_TEXT, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST, FONT_SIZE_CAPSULE,
+            FONT_SIZE_KEYPAD_PRIMARY, KeyRole, KeyVisualState, LIGHT_BUTTON_BG_GTK,
+            LIGHT_BUTTON_TEXT, LIGHT_SECOND_LABEL, ORANGE_OPERATOR_BG, SECOND_BUTTON_REST_BG,
+            ThemeAppearance, corner_radius_for_role, display_colors, font_size_for_role,
+            role_style,
+        };
+
+        for appearance in [ThemeAppearance::Light, ThemeAppearance::Dark] {
+            // 1. Operatori: arancione con testo bianco, identico a macOS
+            let op_style = role_style(KeyRole::Operator, appearance, KeyVisualState::Rest);
+            assert_eq!(
+                op_style.background, ORANGE_OPERATOR_BG,
+                "Gli operatori devono usare lo sfondo arancione ORANGE_OPERATOR_BG"
+            );
+            assert_eq!(
+                op_style.text,
+                rpn_layout::design::COLOR_WHITE,
+                "Gli operatori devono avere testo bianco sia in chiaro che in scuro"
+            );
+            assert_eq!(
+                corner_radius_for_role(KeyRole::Operator),
+                CORNER_RADIUS_STANDARD,
+                "Gli operatori devono avere raggio angoli standard (12.0 pt)"
+            );
+
+            // 2. Etichette secondarie dei tasti scientifici: colore dedicato del ruolo
+            let sci_style = role_style(KeyRole::Scientific, appearance, KeyVisualState::Rest);
+            let expected_sec_color = match appearance {
+                ThemeAppearance::Light => LIGHT_SECOND_LABEL,
+                ThemeAppearance::Dark => DUAL_LABEL_TOP_DARK_REST,
+            };
+            assert_eq!(
+                sci_style.secondary_text,
+                Some(expected_sec_color),
+                "Le etichette secondarie a riposo devono usare il colore secondario dedicato"
+            );
+
+            // Stato attivo di seconda funzione: colore vivace
+            let sci_active = role_style(KeyRole::Scientific, appearance, KeyVisualState::Active);
+            assert_eq!(
+                sci_active.secondary_text,
+                Some(DUAL_LABEL_TOP_ACTIVE),
+                "Le etichette secondarie armate devono usare DUAL_LABEL_TOP_ACTIVE"
+            );
+
+            // Tasto 2º a riposo: colore giallo
+            let second_style = role_style(KeyRole::Second, appearance, KeyVisualState::Rest);
+            assert_eq!(
+                second_style.background, SECOND_BUTTON_REST_BG,
+                "Il tasto 2º a riposo deve usare SECOND_BUTTON_REST_BG"
+            );
+
+            // 3. Capsule distinte dai tasti normali per raggio e dimensione font
+            let cap_style = role_style(KeyRole::Capsule, appearance, KeyVisualState::Rest);
+            let expected_cap_bg = match appearance {
+                ThemeAppearance::Light => LIGHT_BUTTON_BG_GTK,
+                ThemeAppearance::Dark => DARK_BUTTON_BG,
+            };
+            let expected_cap_text = match appearance {
+                ThemeAppearance::Light => LIGHT_BUTTON_TEXT,
+                ThemeAppearance::Dark => DARK_BUTTON_TEXT,
+            };
+            assert_eq!(cap_style.background, expected_cap_bg);
+            assert_eq!(cap_style.text, expected_cap_text);
+
+            assert_eq!(
+                corner_radius_for_role(KeyRole::Capsule),
+                CORNER_RADIUS_CAPSULE,
+                "Le capsule devono avere raggio 8.0 pt (CORNER_RADIUS_CAPSULE), distinto da 12.0 pt dei tasti normali"
+            );
+            assert_ne!(
+                corner_radius_for_role(KeyRole::Capsule),
+                corner_radius_for_role(KeyRole::Digit),
+                "Le capsule devono essere geometricamente distinte dai tasti normali"
+            );
+            assert_eq!(
+                font_size_for_role(KeyRole::Capsule),
+                FONT_SIZE_CAPSULE,
+                "Le capsule devono usare font_size_for_role(Capsule) = 12.0 pt"
+            );
+            assert_ne!(
+                font_size_for_role(KeyRole::Capsule),
+                font_size_for_role(KeyRole::Digit),
+                "Le capsule devono avere corpo tipografico distinto dai tasti normali"
+            );
+
+            // 4. Cifre numeriche e tasti normali: testo ad alto contrasto
+            let digit_style = role_style(KeyRole::Digit, appearance, KeyVisualState::Rest);
+            let expected_digit_text = match appearance {
+                ThemeAppearance::Light => LIGHT_BUTTON_TEXT,
+                ThemeAppearance::Dark => DARK_BUTTON_TEXT,
+            };
+            assert_eq!(digit_style.text, expected_digit_text);
+            assert_eq!(
+                corner_radius_for_role(KeyRole::Digit),
+                CORNER_RADIUS_STANDARD
+            );
+            assert_eq!(font_size_for_role(KeyRole::Digit), FONT_SIZE_KEYPAD_PRIMARY);
+
+            // 5. Bit programmatore: raggio specifico
+            assert_eq!(
+                corner_radius_for_role(KeyRole::ProgrammerBit),
+                CORNER_RADIUS_BIT
+            );
+
+            // 6. Colori display e finestra dalla tavolozza
+            let disp = display_colors(appearance);
+            assert_eq!(
+                disp.window_background,
+                match appearance {
+                    ThemeAppearance::Light => rpn_layout::design::LIGHT_WINDOW_BG,
+                    ThemeAppearance::Dark => rpn_layout::design::DARK_WINDOW_BG,
+                }
+            );
+
+            println!(
+                "Verifica colori dai ruoli OK: tema {appearance:?} rispetta tutti i ruoli e la tavolozza design"
+            );
+        }
     }
 }
