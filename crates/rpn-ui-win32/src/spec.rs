@@ -7,7 +7,7 @@
 
 pub use rpn_layout::*;
 
-use rpn_core::{Command, Engine, Op, Value};
+use rpn_core::{AngleMode, Base, Command, DisplayStyle, Engine, NumberMode, Op, Value};
 
 // Costanti geometriche convertite in i32 per uso nativo con l'API Win32
 pub const WINDOW_WIDTH_STANDARD_I32: i32 = WINDOW_WIDTH_STANDARD as i32;
@@ -128,7 +128,7 @@ pub fn translate_char_to_action(
         match ch {
             'a' | 'A' => return Some("A"),
             'b' | 'B' => return Some("B"),
-            'c' | 'C' => return Some("C"),
+            'c' | 'C' => return Some("C_hex"),
             'd' | 'D' => return Some("D"),
             'e' | 'E' => return Some("E"),
             'f' | 'F' => return Some("F"),
@@ -469,6 +469,295 @@ impl InteractiveKey {
         let left = self.spec.x;
         let right = left + self.spec.width;
         x_dip >= left && x_dip < right && y_win_dip >= top && y_win_dip < bottom
+    }
+}
+
+/// Controller headless della calcolatrice RPN per la piattaforma Win32.
+///
+/// Incapsula il motore matematico (`rpn_core::Engine`), il buffer di digitazione corrente,
+/// lo stato di attesa per comandi con argomento (`PendingState`), la vista attiva (`ViewMode`)
+/// e lo stato di armamento della seconda funzione (`is_second`).
+///
+/// Garantisce la totale invarianza di comportamento con le interfacce macOS e GTK,
+/// permettendo l'esecuzione della suite di test su qualsiasi piattaforma senza display.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Win32Controller {
+    pub engine: Engine,
+    pub buffer: String,
+    pub pending: PendingState,
+    pub view_mode: ViewMode,
+    pub is_second: bool,
+}
+
+impl Default for Win32Controller {
+    fn default() -> Self {
+        Self::new(
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        )
+    }
+}
+
+impl Win32Controller {
+    #[must_use]
+    pub fn new(
+        view_mode: ViewMode,
+        angle_mode: AngleMode,
+        base: Base,
+        display_style: DisplayStyle,
+    ) -> Self {
+        let mut engine = Engine::new();
+        engine.set_angle_mode(angle_mode);
+        engine.set_display_style(display_style);
+        engine.set_base(base);
+        if view_mode == ViewMode::Programmer {
+            engine.set_number_mode(NumberMode::Integer);
+        } else {
+            engine.set_number_mode(NumberMode::Real);
+        }
+        Self {
+            engine,
+            buffer: String::new(),
+            pending: PendingState::None,
+            view_mode,
+            is_second: false,
+        }
+    }
+
+    /// Se il buffer contiene cifre, lo valuta e lo impila nell'engine azzerando il buffer.
+    pub fn push_number(&mut self) {
+        if !self.buffer.is_empty() {
+            let normalized = self.buffer.replace(',', ".");
+            let _ = self.engine.eval_line(&normalized);
+            self.buffer.clear();
+        }
+    }
+
+    /// Gestione centralizzata dell'input per stringa di azione.
+    pub fn handle_action(&mut self, action_str: &str) {
+        // 1. Pending state (STO / RCL)
+        if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
+            self.pending = next_state;
+            match outcome {
+                PendingOutcome::Execute(cmd) => {
+                    let _ = self.engine.apply_command(cmd);
+                }
+                PendingOutcome::CancelAndClear => {
+                    self.engine.clear();
+                    self.buffer.clear();
+                }
+                PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
+            }
+            return;
+        }
+
+        // 2. Azioni standard a riposo (nessuna attesa)
+        match action_str {
+            "1" => {
+                if self.is_second {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::Pi);
+                } else {
+                    self.buffer.push('1');
+                }
+            }
+            "2" => {
+                if self.is_second {
+                    self.push_number();
+                    let _ = self.engine.apply(Op::E);
+                } else {
+                    self.buffer.push('2');
+                }
+            }
+            "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F" => {
+                self.buffer.push_str(action_str);
+            }
+            "C_hex" => {
+                self.buffer.push('C');
+            }
+            "," | "." => {
+                if !self.buffer.contains('.') && !self.buffer.contains(',') {
+                    if self.buffer.is_empty() {
+                        self.buffer.push('0');
+                    }
+                    self.buffer.push('.');
+                }
+            }
+            "+/−" | "neg" => {
+                if !self.buffer.is_empty() {
+                    if self.buffer.starts_with('-') {
+                        self.buffer.remove(0);
+                    } else {
+                        self.buffer.insert(0, '-');
+                    }
+                } else {
+                    let _ = self.engine.apply(Op::Neg);
+                }
+            }
+            "enter" | "Enter" | "ENTER↑" => {
+                self.push_number();
+                let _ = self.engine.apply(Op::Enter);
+            }
+            "C" => {
+                // Un colpo solo: svuota cifre digitate e pila.
+                self.buffer.clear();
+                self.engine.clear();
+            }
+            "⌫" | "Backspace" => {
+                if self.is_second {
+                    self.buffer.clear();
+                    let _ = self.engine.apply(Op::ClearX);
+                } else if !self.buffer.is_empty() {
+                    self.buffer.pop();
+                } else {
+                    let _ = self.engine.apply(Op::ClearX);
+                }
+            }
+            "CLX" | "clx" | "CLx" => {
+                self.buffer.clear();
+                let _ = self.engine.apply(Op::ClearX);
+            }
+            "STO" => {
+                self.push_number();
+                self.pending = PendingState::Store;
+            }
+            "RCL" => {
+                self.push_number();
+                self.pending = PendingState::Recall;
+            }
+            "2º" => {
+                self.is_second = !self.is_second;
+            }
+            "deg_rad_toggle" | "Deg" | "Rad" | "Grad" => {
+                self.toggle_angle_mode();
+            }
+            "toggle_view" | "view_toggle" => {
+                self.cycle_view();
+            }
+            _ => {
+                self.push_number();
+                if let Some(op) = action_to_op(action_str) {
+                    let _ = self.engine.apply(op);
+                }
+            }
+        }
+    }
+
+    /// Esecuzione dell'azione di un tasto interattivo (`InteractiveKey`).
+    pub fn execute_key(&mut self, key: &InteractiveKey) {
+        match key.role {
+            KeyRole::Toggle => {
+                self.cycle_view();
+            }
+            KeyRole::Second => {
+                self.is_second = !self.is_second;
+            }
+            KeyRole::Angle => {
+                self.toggle_angle_mode();
+            }
+            KeyRole::ProgrammerBase => {
+                if let Action::SetBase(base) = key.primary_action {
+                    self.set_base(base);
+                }
+            }
+            KeyRole::ProgrammerBit => {
+                if let Action::ToggleBit(bit) = key.primary_action {
+                    self.toggle_bit(bit);
+                }
+            }
+            _ => {
+                let action_to_run = if self.is_second {
+                    if let Some(sec) = key.secondary_action {
+                        sec.as_action_str()
+                    } else {
+                        key.primary_action.as_action_str()
+                    }
+                } else {
+                    key.primary_action.as_action_str()
+                };
+
+                self.handle_action(action_to_run);
+            }
+        }
+    }
+
+    pub fn set_view_mode(&mut self, new_mode: ViewMode) {
+        self.view_mode = new_mode;
+        self.is_second = false;
+        if new_mode == ViewMode::Programmer {
+            self.engine.set_number_mode(NumberMode::Integer);
+            let prefs = crate::prefs::load_preferences();
+            self.engine.set_base(prefs.programmer_base);
+        } else {
+            self.engine.set_number_mode(NumberMode::Real);
+            self.engine.set_base(Base::Dec);
+        }
+    }
+
+    pub fn switch_view(&mut self, new_mode: ViewMode) {
+        self.set_view_mode(new_mode);
+    }
+
+    pub fn cycle_view(&mut self) -> ViewMode {
+        let next = self.view_mode.cycle();
+        self.switch_view(next);
+        next
+    }
+
+    pub fn toggle_angle_mode(&mut self) -> AngleMode {
+        let next = rpn_layout::cycle::next_angle_mode(self.engine.angle_mode());
+        self.engine.set_angle_mode(next);
+        next
+    }
+
+    pub fn set_angle_mode(&mut self, mode: AngleMode) {
+        self.engine.set_angle_mode(mode);
+    }
+
+    pub fn set_base(&mut self, base: Base) {
+        self.push_number();
+        self.engine.set_base(base);
+    }
+
+    pub fn toggle_bit(&mut self, bit: u8) {
+        self.push_number();
+        if let Some(Value::Int(_)) = self.engine.top() {
+            let _ = self.engine.apply_command(Command::ToggleBit(bit));
+        }
+    }
+
+    pub fn toggle_second_function(&mut self) -> bool {
+        self.is_second = !self.is_second;
+        self.is_second
+    }
+
+    pub fn apply_conversion(&mut self, index: u16) {
+        self.push_number();
+        let _ = self.engine.apply(Op::Conv(index));
+    }
+
+    pub fn apply_constant(&mut self, index: u16) {
+        self.push_number();
+        let _ = self.engine.apply(Op::Const(index));
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.pending = PendingState::None;
+        self.buffer.clear();
+        self.engine.undo()
+    }
+
+    #[must_use]
+    pub fn display_rows(&self) -> (String, String, String, String) {
+        compute_display_rows(&self.engine, &self.buffer, self.pending)
+    }
+
+    #[must_use]
+    pub fn current_display_text(&self) -> String {
+        let (x, _, _, _) = self.display_rows();
+        x
     }
 }
 
@@ -1483,7 +1772,7 @@ mod tests {
             Some("x!")
         );
 
-        // 7. Vista Programmatore: cifre esadecimali A-F
+        // 7. Vista Programmatore: cifre esadecimali A-F ('c' e 'C' inseriscono C_hex, non Clear)
         assert_eq!(
             translate_char_to_action('a', plain, ViewMode::Programmer),
             Some("A")
@@ -1494,6 +1783,18 @@ mod tests {
         );
         assert_eq!(
             translate_char_to_action('c', plain, ViewMode::Programmer),
+            Some("C_hex")
+        );
+        assert_eq!(
+            translate_char_to_action('C', plain, ViewMode::Programmer),
+            Some("C_hex")
+        );
+        assert_eq!(
+            translate_char_to_action('c', plain, ViewMode::Standard),
+            Some("C")
+        );
+        assert_eq!(
+            translate_char_to_action('c', plain, ViewMode::Scientific),
             Some("C")
         );
         assert_eq!(
@@ -1730,5 +2031,549 @@ mod tests {
                 "Verifica colori dai ruoli OK: tema {appearance:?} rispetta tutti i ruoli e la tavolozza design"
             );
         }
+    }
+
+    #[test]
+    fn test_backspace_and_clx_four_behavior_rows() {
+        let mut ctrl = Win32Controller::default();
+
+        // Riga 1: numero in corso con cifre ("12")
+        // Caso A: backspace normale toglie l'ultima cifra
+        ctrl.handle_action("1");
+        ctrl.handle_action("2");
+        assert_eq!(ctrl.buffer, "12");
+        assert_eq!(ctrl.current_display_text(), "12");
+
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.buffer, "1");
+        assert_eq!(ctrl.current_display_text(), "1");
+
+        // Caso B: con 2º armato (CLX) -> X = 0 e cancella il numero in corso
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.handle_action("⌫");
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+        // Disarma 2º (rimane attivo finché non disarmato o cambio vista)
+        ctrl.handle_action("2º");
+        assert!(!ctrl.is_second);
+
+        // Riga 3: nessun numero in corso (buffer vuoto)
+        // Caso C: tasto ⌫ normale su cima esistente (es. "42") -> X = 0 (ClearX), NON un drop
+        ctrl.handle_action("C");
+        ctrl.handle_action("4");
+        ctrl.handle_action("2");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop"); // lascia solo un 42 nello stack
+        assert_eq!(ctrl.engine.stack().len(), 1);
+        assert_eq!(ctrl.current_display_text(), "42");
+        assert!(ctrl.buffer.is_empty());
+
+        ctrl.handle_action("⌫");
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+        assert_eq!(
+            ctrl.engine.stack().len(),
+            1,
+            "ClearX azzera X ma NON fa drop dell'elemento"
+        );
+
+        // Caso D: tasto ⌫ con 2º armato su cima esistente ("99") -> X = 0 (ClearX)
+        ctrl.handle_action("C");
+        ctrl.handle_action("9");
+        ctrl.handle_action("9");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        assert_eq!(ctrl.current_display_text(), "99");
+
+        ctrl.handle_action("2º");
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+        assert_eq!(ctrl.engine.stack().len(), 1);
+        ctrl.handle_action("2º");
+
+        // Caso E: azione diretta CLX con buffer in corso ("7") -> azzera e X = 0
+        ctrl.handle_action("7");
+        ctrl.handle_action("CLX");
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+
+        // Caso F: regola del sollevamento dopo ClearX (CLI: 5 clx 7 -> [7])
+        // Dopo ClearX lift_enabled e' disabilitato: il numero successivo sostituisce lo zero
+        ctrl.handle_action("C");
+        ctrl.handle_action("5");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        ctrl.handle_action("CLX");
+        assert_eq!(ctrl.engine.stack().len(), 1);
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+        assert!(!ctrl.engine.lift_enabled());
+
+        ctrl.handle_action("7");
+        ctrl.push_number();
+        assert_eq!(
+            ctrl.engine.stack().len(),
+            1,
+            "Dopo ClearX, il numero successivo sostituisce lo zero senza sollevare"
+        );
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(7.0)));
+    }
+
+    #[test]
+    fn test_enter_produces_op_enter_and_lift() {
+        let mut ctrl = Win32Controller::default();
+
+        // 1. Digitando '5' -> buffer "5", stack vuoto
+        ctrl.handle_action("5");
+        assert_eq!(ctrl.buffer, "5");
+        assert_eq!(ctrl.current_display_text(), "5");
+        assert_eq!(ctrl.engine.stack().len(), 0);
+
+        // 2. ENTER -> stack [5, 5], lift disabilitato, buffer vuoto
+        ctrl.handle_action("enter");
+        let (x, y, z, t) = ctrl.display_rows();
+        assert_eq!(x, "5");
+        assert_eq!(y, "5");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert!(!ctrl.engine.lift_enabled());
+        assert_eq!(ctrl.engine.stack().len(), 2);
+
+        // 3. Digitando '3' -> X="3", Y="5" (sostituisce cima perche' lift disabilitato)
+        ctrl.handle_action("3");
+        let (x, y, z, t) = ctrl.display_rows();
+        assert_eq!(x, "3");
+        assert_eq!(y, "5");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+
+        // 4. Operazione '+' -> 5 + 3 = 8 (un solo elemento nello stack)
+        ctrl.handle_action("+");
+        let (x, y, z, t) = ctrl.display_rows();
+        assert_eq!(x, "8");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+        assert_eq!(ctrl.engine.stack(), &[Value::Real(8.0)]);
+        assert!(ctrl.engine.lift_enabled());
+
+        // Varianti Enter ("Enter", "ENTER↑")
+        ctrl.handle_action("C");
+        ctrl.handle_action("4");
+        ctrl.handle_action("Enter");
+        assert_eq!(ctrl.engine.stack().len(), 2);
+        ctrl.handle_action("C");
+        ctrl.handle_action("9");
+        ctrl.handle_action("ENTER↑");
+        assert_eq!(ctrl.engine.stack().len(), 2);
+    }
+
+    #[test]
+    fn test_clear_single_stroke() {
+        let mut ctrl = Win32Controller::default();
+
+        // Buffer con cifre e stack popolato
+        ctrl.handle_action("1");
+        ctrl.handle_action("2");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("3");
+        ctrl.handle_action("4");
+        assert_eq!(ctrl.buffer, "34");
+        assert_eq!(ctrl.engine.stack().len(), 2);
+
+        // 'C' in un colpo solo svuota cifre digitate e pila
+        ctrl.handle_action("C");
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(ctrl.engine.stack().len(), 0);
+        let (x, y, z, t) = ctrl.display_rows();
+        assert_eq!(x, "0");
+        assert_eq!(y, "");
+        assert_eq!(z, "");
+        assert_eq!(t, "");
+    }
+
+    #[test]
+    fn test_digits_decimal_separator_neg_and_arithmetic_ops() {
+        let mut ctrl = Win32Controller::default();
+
+        // Cifre e virgola/punto decimale
+        ctrl.handle_action("1");
+        ctrl.handle_action("2");
+        ctrl.handle_action(".");
+        ctrl.handle_action("5");
+        assert_eq!(ctrl.buffer, "12.5");
+        assert_eq!(ctrl.current_display_text(), "12.5");
+
+        // Virgola ripetuta ignorata
+        ctrl.handle_action(",");
+        assert_eq!(ctrl.buffer, "12.5");
+
+        // Inversione segno su buffer
+        ctrl.handle_action("+/−");
+        assert_eq!(ctrl.buffer, "-12.5");
+        ctrl.handle_action("+/−");
+        assert_eq!(ctrl.buffer, "12.5");
+
+        // Impila 12.5
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop"); // lascia [12.5]
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(12.5)));
+
+        // Inversione segno su stack (buffer vuoto)
+        ctrl.handle_action("+/−");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(-12.5)));
+
+        // Operazioni aritmetiche: 10 enter 2 / -> 5
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("0");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("2");
+        ctrl.handle_action("÷");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(5.0)));
+
+        // 5 enter 3 * -> 15
+        ctrl.handle_action("enter");
+        ctrl.handle_action("3");
+        ctrl.handle_action("×");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(15.0)));
+
+        // 15 enter 7 - -> 8
+        ctrl.handle_action("enter");
+        ctrl.handle_action("7");
+        ctrl.handle_action("−");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(8.0)));
+
+        // 8 enter 4 + -> 12
+        ctrl.handle_action("enter");
+        ctrl.handle_action("4");
+        ctrl.handle_action("+");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(12.0)));
+    }
+
+    #[test]
+    fn test_sto_rcl_pending_state_machine_and_out_of_bounds() {
+        let mut ctrl = Win32Controller::default();
+
+        // 1. Impila 42 e memorizza in R3
+        ctrl.handle_action("4");
+        ctrl.handle_action("2");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(42.0)));
+
+        ctrl.handle_action("STO");
+        assert_eq!(ctrl.pending, PendingState::Store);
+        let (x, _, _, _) = ctrl.display_rows();
+        assert_eq!(x, "STO _");
+
+        // Cifra 3 completa la memorizzazione
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.pending, PendingState::None);
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(42.0)));
+
+        // Azzera stack e richiama R3
+        ctrl.handle_action("C");
+        assert_eq!(ctrl.engine.stack().len(), 0);
+
+        ctrl.handle_action("RCL");
+        assert_eq!(ctrl.pending, PendingState::Recall);
+        let (x, _, _, _) = ctrl.display_rows();
+        assert_eq!(x, "RCL _");
+
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.pending, PendingState::None);
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(42.0)));
+
+        // 2. Operazione aritmetica su registro: STO + 3 con 8 -> R3 = 42 + 8 = 50
+        ctrl.handle_action("8");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        ctrl.handle_action("STO");
+        ctrl.handle_action("+");
+        assert_eq!(ctrl.pending, PendingState::StoreOp(Op::Add));
+        let (x, _, _, _) = ctrl.display_rows();
+        assert_eq!(x, "STO + _");
+
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.pending, PendingState::None);
+
+        // Richiama R3 per verificare il valore 50
+        ctrl.handle_action("RCL");
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(50.0)));
+
+        // 3. Tasto fuori intervallo / non valido durante attesa STO: annulla senza errore
+        ctrl.handle_action("STO");
+        assert_eq!(ctrl.pending, PendingState::Store);
+        ctrl.handle_action("enter");
+        assert_eq!(
+            ctrl.pending,
+            PendingState::None,
+            "Tasto non valido annulla l'attesa"
+        );
+
+        // 4. 'C' durante attesa: CancelAndClear azzera tutto
+        ctrl.handle_action("STO");
+        assert_eq!(ctrl.pending, PendingState::Store);
+        ctrl.handle_action("C");
+        assert_eq!(ctrl.pending, PendingState::None);
+        assert_eq!(ctrl.engine.stack().len(), 0);
+    }
+
+    #[test]
+    fn test_scientific_twelve_inverse_pairs_actions_first_and_second_level() {
+        // Verifica per ciascuno dei 12 slot scientifici sia il 1º sia il 2º livello
+        for pair in INVERSE_PAIRS {
+            let mut ctrl = Win32Controller::new(
+                ViewMode::Scientific,
+                AngleMode::Deg,
+                Base::Dec,
+                DisplayStyle::default(),
+            );
+
+            let sci_key_l1 = InteractiveKey {
+                id: pair.direct_label,
+                spec: ButtonSpec {
+                    title: pair.direct_label,
+                    tooltip: "",
+                    shortcut: "",
+                    is_orange: false,
+                    font_size: 14.0,
+                    x: 0.0,
+                    y: 0.0,
+                    width: 50.0,
+                    height: 30.0,
+                },
+                role: KeyRole::Scientific,
+                primary_action: pair.direct_action,
+                secondary_label: Some(pair.inverse_label),
+                secondary_action: Some(pair.inverse_action),
+            };
+
+            // Test 1º livello (a riposo)
+            ctrl.handle_action("4");
+            ctrl.handle_action("enter");
+            ctrl.handle_action("drop");
+            ctrl.execute_key(&sci_key_l1);
+            assert!(
+                ctrl.engine.top().is_some(),
+                "Slot {} ({}) al 1º livello deve eseguire con successo",
+                pair.slot,
+                pair.direct_label
+            );
+
+            // Test 2º livello (con 2º attivo)
+            let mut ctrl_l2 = Win32Controller::new(
+                ViewMode::Scientific,
+                AngleMode::Deg,
+                Base::Dec,
+                DisplayStyle::default(),
+            );
+            ctrl_l2.handle_action("4");
+            ctrl_l2.handle_action("enter");
+            ctrl_l2.handle_action("drop");
+            ctrl_l2.handle_action("2º");
+            assert!(ctrl_l2.is_second);
+            ctrl_l2.execute_key(&sci_key_l1);
+            assert!(
+                ctrl_l2.engine.top().is_some(),
+                "Slot {} ({}) al 2º livello deve eseguire con successo",
+                pair.slot,
+                pair.inverse_label
+            );
+        }
+
+        // Verifica anche i tasti bivalenti 1 (π) e 2 (e)
+        let mut ctrl = Win32Controller::default();
+        ctrl.handle_action("1");
+        assert_eq!(ctrl.buffer, "1");
+        ctrl.handle_action("C");
+
+        ctrl.handle_action("2º");
+        ctrl.handle_action("1");
+        assert_eq!(ctrl.buffer, "");
+        if let Some(Value::Real(v)) = ctrl.engine.top() {
+            assert!((v - std::f64::consts::PI).abs() < 1e-12);
+        } else {
+            panic!("Atteso Pi");
+        }
+
+        ctrl.handle_action("2");
+        assert_eq!(ctrl.buffer, "");
+        if let Some(Value::Real(v)) = ctrl.engine.top() {
+            assert!((v - std::f64::consts::E).abs() < 1e-12);
+        } else {
+            panic!("Atteso E");
+        }
+    }
+
+    #[test]
+    fn test_programmer_bits_bases_and_bitwise_ops() {
+        let mut ctrl = Win32Controller::new(
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Hex,
+            DisplayStyle::default(),
+        );
+
+        // 1. Inserimento cifre esadecimali, inclusa C_hex
+        ctrl.handle_action("1");
+        ctrl.handle_action("A");
+        ctrl.handle_action("2");
+        ctrl.handle_action("B");
+        ctrl.handle_action("C_hex");
+        ctrl.handle_action("D");
+        assert_eq!(ctrl.buffer, "1A2BCD");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(0x1A2BCD)));
+
+        // 2. Cambio base con buffer: flush del buffer prima del cambio (in HEX "10" = 16 decimale)
+        ctrl.handle_action("1");
+        ctrl.handle_action("0");
+        ctrl.set_base(Base::Dec);
+        assert_eq!(ctrl.buffer, "");
+        assert_eq!(ctrl.engine.base(), Base::Dec);
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(16)));
+
+        // 3. Bit click: inverti bit 0 (16 è 0b10000 -> bit 0 diventa 1 -> 17)
+        ctrl.toggle_bit(0);
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(17)));
+        ctrl.toggle_bit(0);
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(16)));
+
+        // 4. Operazioni bit a bit (AND, OR, XOR, NOT, shift)
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("2"); // 12
+        ctrl.handle_action("enter");
+        ctrl.handle_action("1");
+        ctrl.handle_action("0"); // 10
+        ctrl.handle_action("AND"); // 12 & 10 = 8
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(8)));
+
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("2");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("1");
+        ctrl.handle_action("0");
+        ctrl.handle_action("OR"); // 12 | 10 = 14
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(14)));
+
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("2");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("1");
+        ctrl.handle_action("0");
+        ctrl.handle_action("XOR"); // 12 ^ 10 = 6
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(6)));
+
+        ctrl.handle_action("C");
+        ctrl.handle_action("0");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("drop");
+        ctrl.handle_action("NOT"); // ~0 = -1
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(-1)));
+
+        // Shift: 1 << 3 = 8
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("3");
+        ctrl.handle_action("<<");
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(8)));
+
+        // Shift: 8 >> 2 = 2
+        ctrl.handle_action("enter");
+        ctrl.handle_action("2");
+        ctrl.handle_action(">>");
+        assert_eq!(ctrl.engine.top(), Some(Value::Int(2)));
+    }
+
+    #[test]
+    fn test_view_mode_switching_and_angle_mode_cycle() {
+        let mut ctrl = Win32Controller::default();
+        assert_eq!(ctrl.view_mode, ViewMode::Standard);
+        assert_eq!(ctrl.engine.number_mode(), NumberMode::Real);
+
+        // Arma 2º prima di cambiare vista
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+
+        // Commuta in Scientifica: 2º deve essere disarmato
+        ctrl.switch_view(ViewMode::Scientific);
+        assert_eq!(ctrl.view_mode, ViewMode::Scientific);
+        assert!(!ctrl.is_second, "Cambio di vista deve disarmare 2º");
+        assert_eq!(ctrl.engine.number_mode(), NumberMode::Real);
+
+        // Commuta in Programmatore: number_mode deve diventare Integer
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.switch_view(ViewMode::Programmer);
+        assert_eq!(ctrl.view_mode, ViewMode::Programmer);
+        assert!(!ctrl.is_second, "Cambio di vista deve disarmare 2º");
+        assert_eq!(
+            ctrl.engine.number_mode(),
+            NumberMode::Integer,
+            "Entrando in vista Programmatore number_mode deve essere Integer"
+        );
+
+        // Torna a Standard: number_mode deve tornare Real
+        ctrl.switch_view(ViewMode::Standard);
+        assert_eq!(ctrl.view_mode, ViewMode::Standard);
+        assert_eq!(
+            ctrl.engine.number_mode(),
+            NumberMode::Real,
+            "Uscendo da vista Programmatore number_mode deve essere Real"
+        );
+
+        // Angolo: Deg -> Rad -> Grad -> Deg
+        assert_eq!(ctrl.engine.angle_mode(), AngleMode::Deg);
+        assert_eq!(ctrl.toggle_angle_mode(), AngleMode::Rad);
+        assert_eq!(ctrl.engine.angle_mode(), AngleMode::Rad);
+        assert_eq!(ctrl.toggle_angle_mode(), AngleMode::Grad);
+        assert_eq!(ctrl.engine.angle_mode(), AngleMode::Grad);
+        assert_eq!(ctrl.toggle_angle_mode(), AngleMode::Deg);
+        assert_eq!(ctrl.engine.angle_mode(), AngleMode::Deg);
+    }
+
+    #[test]
+    fn test_all_181_surface_keys_dispatch_without_error() {
+        let mut total_keys_dispatched = 0;
+
+        for view in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let keys = interactive_keys_for_view(view, AngleMode::Deg);
+            for key in &keys {
+                let mut ctrl =
+                    Win32Controller::new(view, AngleMode::Deg, Base::Dec, DisplayStyle::default());
+
+                // Esegui a riposo
+                ctrl.execute_key(key);
+
+                // Esegui con 2º armato
+                let mut ctrl_2nd =
+                    Win32Controller::new(view, AngleMode::Deg, Base::Dec, DisplayStyle::default());
+                ctrl_2nd.is_second = true;
+                ctrl_2nd.execute_key(key);
+
+                total_keys_dispatched += 1;
+            }
+        }
+
+        assert_eq!(
+            total_keys_dispatched, 181,
+            "Tutti i 181 tasti della superficie grafica devono essere verificati dal dispatch"
+        );
     }
 }

@@ -15,15 +15,12 @@ pub mod win {
     use std::ffi::c_void;
     use std::path::Path;
 
-    use rpn_core::{AngleMode, Command, DisplayFormat, Engine, Op, Value};
-    use rpn_layout::cycle::next_angle_mode;
+    use rpn_core::{AngleMode, DisplayFormat, Value};
     use rpn_layout::design::{
         DARK_WINDOW_BG, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST, KeyRole, KeyVisualState,
         LIGHT_BUTTON_BG_GTK, corner_radius_for_role, display_colors, role_style,
     };
-    use rpn_layout::{
-        Action, DISPLAY_WIDTH_SCIENTIFIC, DISPLAY_WIDTH_STANDARD, ViewMode, action_to_op,
-    };
+    use rpn_layout::{Action, DISPLAY_WIDTH_SCIENTIFIC, DISPLAY_WIDTH_STANDARD, ViewMode};
     use windows::Win32::Foundation::{E_FAIL, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Gdi::{
@@ -446,11 +443,7 @@ pub mod win {
     }
 
     pub struct AppState {
-        pub engine: Engine,
-        pub buffer: String,
-        pub pending: PendingState,
-        pub view_mode: ViewMode,
-        pub is_second: bool,
+        pub controller: Win32Controller,
         pub appearance_mode: AppearanceMode,
         pub dpi: u32,
         pub menu_bar: HMENU,
@@ -461,20 +454,18 @@ pub mod win {
 
     impl AppState {
         pub fn new(prefs: &Preferences) -> Self {
-            let mut engine = Engine::new();
-            engine.set_angle_mode(prefs.angle_mode);
-            engine.set_display_style(prefs.display_style);
-            engine.set_base(prefs.programmer_base);
+            let controller = Win32Controller::new(
+                prefs.view_mode,
+                prefs.angle_mode,
+                prefs.programmer_base,
+                prefs.display_style,
+            );
 
             let is_dark = resolve_is_dark(prefs.appearance);
             let palette = ThemePalette::new(is_dark);
 
             Self {
-                engine,
-                buffer: String::new(),
-                pending: PendingState::None,
-                view_mode: prefs.view_mode,
-                is_second: false,
+                controller,
                 appearance_mode: prefs.appearance,
                 dpi: 96,
                 menu_bar: HMENU(std::ptr::null_mut()),
@@ -488,128 +479,8 @@ pub mod win {
             self.dpi = dpi;
         }
 
-        pub fn push_number(&mut self) {
-            if !self.buffer.is_empty() {
-                let normalized = self.buffer.replace(',', ".");
-                let _ = self.engine.eval_line(&normalized);
-                self.buffer.clear();
-            }
-        }
-
         pub fn handle_action(&mut self, hwnd: HWND, action_str: &str) {
-            // 1. Pending state (STO / RCL)
-            if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
-                self.pending = next_state;
-                match outcome {
-                    PendingOutcome::Execute(cmd) => {
-                        let _ = self.engine.apply_command(cmd);
-                    }
-                    PendingOutcome::CancelAndClear => {
-                        self.engine.clear();
-                        self.buffer.clear();
-                    }
-                    PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
-                }
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                }
-                return;
-            }
-
-            // 2. Azioni standard a riposo
-            match action_str {
-                "1" => {
-                    if self.is_second {
-                        self.push_number();
-                        let _ = self.engine.apply(Op::Pi);
-                        self.is_second = false;
-                    } else {
-                        self.buffer.push('1');
-                    }
-                }
-                "2" => {
-                    if self.is_second {
-                        self.push_number();
-                        let _ = self.engine.apply(Op::E);
-                        self.is_second = false;
-                    } else {
-                        self.buffer.push('2');
-                    }
-                }
-                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
-                    self.buffer.push_str(action_str);
-                }
-                "A" | "B" | "D" | "E" | "F" => {
-                    self.buffer.push_str(action_str);
-                }
-                "," | "." => {
-                    if !self.buffer.contains('.') && !self.buffer.contains(',') {
-                        if self.buffer.is_empty() {
-                            self.buffer.push('0');
-                        }
-                        self.buffer.push('.');
-                    }
-                }
-                "+/−" => {
-                    if !self.buffer.is_empty() {
-                        if self.buffer.starts_with('-') {
-                            self.buffer.remove(0);
-                        } else {
-                            self.buffer.insert(0, '-');
-                        }
-                    } else {
-                        let _ = self.engine.apply(Op::Neg);
-                    }
-                }
-                "enter" => {
-                    self.push_number();
-                    let _ = self.engine.apply(Op::Enter);
-                }
-                "C" => {
-                    // Un colpo solo, come macOS e come il `clear` della CLI: svuota le cifre
-                    // digitate E la pila. La variante a due passi (prima il buffer, poi la pila)
-                    // e' la convenzione C/AC di altre calcolatrici, ma qui le tre UI devono dire
-                    // la stessa cosa e la regola e' una sola.
-                    self.buffer.clear();
-                    self.engine.clear();
-                }
-                "⌫" => {
-                    if self.is_second {
-                        self.buffer.clear();
-                        let _ = self.engine.apply(Op::ClearX);
-                        self.is_second = false;
-                    } else if !self.buffer.is_empty() {
-                        self.buffer.pop();
-                    } else {
-                        // Con il buffer vuoto `⌫` applica `ClearX` (cima = 0), NON un `Drop`:
-                        // e' la regola documentata in hp-stack-enter-lastx-clx.md («buffer non
-                        // vuoto -> backspace, altrimenti Op::ClearX») ed e' cio' che fanno macOS e
-                        // GTK. Il `Drop` toglierebbe l'elemento, e la pila si svuoterebbe.
-                        let _ = self.engine.apply(Op::ClearX);
-                    }
-                }
-                "STO" => {
-                    self.push_number();
-                    self.pending = PendingState::Store;
-                }
-                "RCL" => {
-                    self.push_number();
-                    self.pending = PendingState::Recall;
-                }
-                "2º" => {
-                    self.is_second = !self.is_second;
-                }
-                "deg_rad_toggle" => unsafe {
-                    toggle_angle_mode(hwnd, self);
-                },
-                _ => {
-                    self.push_number();
-                    if let Some(op) = action_to_op(action_str) {
-                        let _ = self.engine.apply(op);
-                    }
-                }
-            }
-
+            self.controller.handle_action(action_str);
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
@@ -618,13 +489,13 @@ pub mod win {
         pub fn execute_key(&mut self, hwnd: HWND, key: &InteractiveKey) {
             match key.role {
                 KeyRole::Toggle => {
-                    let next_mode = self.view_mode.cycle();
+                    let next_mode = self.controller.view_mode.cycle();
                     unsafe {
                         switch_view(hwnd, self, next_mode);
                     }
                 }
                 KeyRole::Second => {
-                    self.is_second = !self.is_second;
+                    self.controller.toggle_second_function();
                     unsafe {
                         let _ = InvalidateRect(Some(hwnd), None, false);
                     }
@@ -634,7 +505,7 @@ pub mod win {
                 },
                 KeyRole::ProgrammerBase => {
                     if let Action::SetBase(base) = key.primary_action {
-                        self.engine.set_base(base);
+                        self.controller.set_base(base);
                         save_pref_programmer_base(base);
                         unsafe {
                             sync_menu_checks(self.menu_bar, self);
@@ -644,53 +515,37 @@ pub mod win {
                 }
                 KeyRole::ProgrammerBit => {
                     if let Action::ToggleBit(bit) = key.primary_action {
-                        self.push_number();
-                        if let Some(Value::Int(_)) = self.engine.top() {
-                            let _ = self.engine.apply_command(Command::ToggleBit(bit));
-                        }
+                        self.controller.toggle_bit(bit);
                         unsafe {
                             let _ = InvalidateRect(Some(hwnd), None, false);
                         }
                     }
                 }
                 _ => {
-                    let (action_to_run, should_disarm) = if self.is_second {
+                    let action_to_run = if self.controller.is_second {
                         if let Some(sec) = key.secondary_action {
-                            (sec.as_action_str(), true)
+                            sec.as_action_str()
                         } else {
-                            (key.primary_action.as_action_str(), false)
+                            key.primary_action.as_action_str()
                         }
                     } else {
-                        (key.primary_action.as_action_str(), false)
+                        key.primary_action.as_action_str()
                     };
 
-                    if should_disarm {
-                        self.is_second = false;
-                    }
-
-                    if key.id == "hex_c" {
-                        self.buffer.push('C');
-                        unsafe {
-                            let _ = InvalidateRect(Some(hwnd), None, false);
-                        }
-                    } else {
-                        self.handle_action(hwnd, action_to_run);
-                    }
+                    self.handle_action(hwnd, action_to_run);
                 }
             }
         }
 
         pub fn apply_conversion(&mut self, hwnd: HWND, index: u16) {
-            self.push_number();
-            let _ = self.engine.apply(Op::Conv(index));
+            self.controller.apply_conversion(index);
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
 
         pub fn apply_constant(&mut self, hwnd: HWND, index: u16) {
-            self.push_number();
-            let _ = self.engine.apply(Op::Const(index));
+            self.controller.apply_constant(index);
             unsafe {
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
@@ -742,7 +597,7 @@ pub mod win {
     }
 
     unsafe fn draw_display_gdiplus(graphics: *mut c_void, state: &AppState) {
-        let disp_w_dip = if state.view_mode == ViewMode::Standard {
+        let disp_w_dip = if state.controller.view_mode == ViewMode::Standard {
             DISPLAY_WIDTH_STANDARD
         } else {
             DISPLAY_WIDTH_SCIENTIFIC
@@ -779,7 +634,7 @@ pub mod win {
         let top_header_h = scale_dip_f32(18.0, state.dpi);
 
         // Contatore STACK: n a destra
-        let stack_text = format!("STACK: {}", state.engine.stack().len());
+        let stack_text = format!("STACK: {}", state.controller.engine.stack().len());
         let stack_rect = RectF {
             x: x + pad,
             y: top_header_y,
@@ -799,7 +654,7 @@ pub mod win {
         );
 
         // Indicatore di formato a sinistra o prima dello stack
-        if let Some(indicator) = state.engine.display_style().indicator_label() {
+        if let Some(indicator) = state.controller.engine.display_style().indicator_label() {
             let ind_rect = RectF {
                 x: x + pad,
                 y: top_header_y,
@@ -825,8 +680,7 @@ pub mod win {
         }
 
         // Righe dello stack (T, Z, Y, X)
-        let (row_x, row_y, row_z, row_t) =
-            compute_display_rows(&state.engine, &state.buffer, state.pending);
+        let (row_x, row_y, row_z, row_t) = state.controller.display_rows();
 
         let row_h = scale_dip_f32(31.0, state.dpi);
         let rows_base_y = y + scale_dip_f32(24.0, state.dpi);
@@ -858,7 +712,7 @@ pub mod win {
 
             if is_primary {
                 // Riga X in evidenza
-                let prefix_offset = if state.view_mode == ViewMode::Scientific {
+                let prefix_offset = if state.controller.view_mode == ViewMode::Scientific {
                     scale_dip_f32(56.0, state.dpi) // Lascia spazio per il tasto Angle
                 } else {
                     pad
@@ -950,8 +804,11 @@ pub mod win {
     }
 
     unsafe fn draw_keys_gdiplus(graphics: *mut c_void, state: &AppState) {
-        let keys = interactive_keys_for_view(state.view_mode, state.engine.angle_mode());
-        let (_, win_h) = window_dimensions_for_view(state.view_mode);
+        let keys = interactive_keys_for_view(
+            state.controller.view_mode,
+            state.controller.engine.angle_mode(),
+        );
+        let (_, win_h) = window_dimensions_for_view(state.controller.view_mode);
         let win_h_f64 = win_h as f64;
 
         for key in &keys {
@@ -968,17 +825,17 @@ pub mod win {
             let is_pressed = state.pressed_key_id.as_deref() == Some(key.id);
 
             let is_active = match key.role {
-                KeyRole::Second => state.is_second,
+                KeyRole::Second => state.controller.is_second,
                 KeyRole::ProgrammerBase => {
                     if let Action::SetBase(b) = key.primary_action {
-                        state.engine.base() == b
+                        state.controller.engine.base() == b
                     } else {
                         false
                     }
                 }
                 KeyRole::ProgrammerBit => {
                     if let Action::ToggleBit(bit) = key.primary_action {
-                        match state.engine.top() {
+                        match state.controller.engine.top() {
                             Some(Value::Int(i)) => ((i >> bit) & 1) == 1,
                             _ => false,
                         }
@@ -1040,7 +897,7 @@ pub mod win {
             } else if let Some(sec_text) = key.secondary_label {
                 // Tasto bivalente a due livelli (scientifici + tastierino 1/π, 2/e, ⌫/CLX)
                 // Livello superiore: funzione secondaria (più piccola, del colore del ruolo)
-                let sec_color = if state.is_second {
+                let sec_color = if state.controller.is_second {
                     to_gdiplus_argb(DUAL_LABEL_TOP_ACTIVE, 255)
                 } else {
                     to_gdiplus_argb(
@@ -1050,7 +907,7 @@ pub mod win {
                 };
                 let sec_font_name = font_for_text(sec_text);
                 let sec_font_size = scale_dip_f32(13.0, state.dpi);
-                let sec_style = if state.is_second { 1 } else { 0 };
+                let sec_style = if state.controller.is_second { 1 } else { 0 };
                 let sec_rect = RectF {
                     x,
                     y: y + scale_dip_f32(3.0, state.dpi),
@@ -1071,7 +928,7 @@ pub mod win {
 
                 // Livello inferiore: funzione primaria
                 let prim_text = key.spec.title;
-                let prim_color = if state.is_second {
+                let prim_color = if state.controller.is_second {
                     to_gdiplus_argb(state.palette.display.text_secondary, 255)
                 } else {
                     to_gdiplus_argb(style.text, 255)
@@ -1317,7 +1174,7 @@ pub mod win {
             }
 
             // Vista
-            let active_view_id = match state.view_mode {
+            let active_view_id = match state.controller.view_mode {
                 ViewMode::Standard => IDM_VIEW_STANDARD,
                 ViewMode::Scientific => IDM_VIEW_SCIENTIFIC,
                 ViewMode::Programmer => IDM_VIEW_PROGRAMMER,
@@ -1331,7 +1188,7 @@ pub mod win {
             );
 
             // Angolo
-            let active_angle_id = match state.engine.angle_mode() {
+            let active_angle_id = match state.controller.engine.angle_mode() {
                 AngleMode::Deg => IDM_ANGLE_DEG,
                 AngleMode::Rad => IDM_ANGLE_RAD,
                 AngleMode::Grad => IDM_ANGLE_GRAD,
@@ -1345,7 +1202,7 @@ pub mod win {
             );
 
             // Formato
-            let style = state.engine.display_style();
+            let style = state.controller.engine.display_style();
             let active_format_id = match style.format {
                 DisplayFormat::Norm => IDM_FORMAT_NORM,
                 DisplayFormat::Fix => IDM_FORMAT_FIX,
@@ -1568,8 +1425,7 @@ pub mod win {
                             }
                             0x5A => {
                                 // Ctrl+Z
-                                let _ = state.engine.undo();
-                                state.buffer.clear();
+                                state.controller.undo();
                                 unsafe {
                                     let _ = InvalidateRect(Some(hwnd), None, false);
                                 }
@@ -1592,7 +1448,9 @@ pub mod win {
                         return LRESULT(0);
                     }
 
-                    if let Some(action) = resolve_keyboard_action(vk, lparam.0, state.view_mode) {
+                    if let Some(action) =
+                        resolve_keyboard_action(vk, lparam.0, state.controller.view_mode)
+                    {
                         state.handle_action(hwnd, action);
                         return LRESULT(0);
                     }
@@ -1617,7 +1475,7 @@ pub mod win {
                             is_ctrl,
                         };
                         if let Some(action) =
-                            translate_char_to_action(ch, modifiers, state.view_mode)
+                            translate_char_to_action(ch, modifiers, state.controller.view_mode)
                         {
                             state.handle_action(hwnd, action);
                             return LRESULT(0);
@@ -1633,8 +1491,8 @@ pub mod win {
                     let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
                     let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
                     if let Some(key) = hit_test_pixel(
-                        state.view_mode,
-                        state.engine.angle_mode(),
+                        state.controller.view_mode,
+                        state.controller.engine.angle_mode(),
                         x_px,
                         y_px,
                         state.dpi,
@@ -1659,8 +1517,8 @@ pub mod win {
                     let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
                     let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
                     if let Some(key) = hit_test_pixel(
-                        state.view_mode,
-                        state.engine.angle_mode(),
+                        state.controller.view_mode,
+                        state.controller.engine.angle_mode(),
                         x_px,
                         y_px,
                         state.dpi,
@@ -1784,7 +1642,7 @@ pub mod win {
                 set_appearance(hwnd, state, AppearanceMode::Dark);
             },
             IDM_ANGLE_DEG => {
-                state.engine.set_angle_mode(AngleMode::Deg);
+                state.controller.set_angle_mode(AngleMode::Deg);
                 save_pref_angle_mode(AngleMode::Deg);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1792,7 +1650,7 @@ pub mod win {
                 }
             }
             IDM_ANGLE_RAD => {
-                state.engine.set_angle_mode(AngleMode::Rad);
+                state.controller.set_angle_mode(AngleMode::Rad);
                 save_pref_angle_mode(AngleMode::Rad);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1800,7 +1658,7 @@ pub mod win {
                 }
             }
             IDM_ANGLE_GRAD => {
-                state.engine.set_angle_mode(AngleMode::Grad);
+                state.controller.set_angle_mode(AngleMode::Grad);
                 save_pref_angle_mode(AngleMode::Grad);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1808,9 +1666,9 @@ pub mod win {
                 }
             }
             IDM_FORMAT_NORM => {
-                let mut style = state.engine.display_style();
+                let mut style = state.controller.engine.display_style();
                 style.format = DisplayFormat::Norm;
-                state.engine.set_display_style(style);
+                state.controller.engine.set_display_style(style);
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1818,9 +1676,9 @@ pub mod win {
                 }
             }
             IDM_FORMAT_FIX => {
-                let mut style = state.engine.display_style();
+                let mut style = state.controller.engine.display_style();
                 style.format = DisplayFormat::Fix;
-                state.engine.set_display_style(style);
+                state.controller.engine.set_display_style(style);
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1828,9 +1686,9 @@ pub mod win {
                 }
             }
             IDM_FORMAT_SCI => {
-                let mut style = state.engine.display_style();
+                let mut style = state.controller.engine.display_style();
                 style.format = DisplayFormat::Sci;
-                state.engine.set_display_style(style);
+                state.controller.engine.set_display_style(style);
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1838,9 +1696,9 @@ pub mod win {
                 }
             }
             IDM_FORMAT_ENG => {
-                let mut style = state.engine.display_style();
+                let mut style = state.controller.engine.display_style();
                 style.format = DisplayFormat::Eng;
-                state.engine.set_display_style(style);
+                state.controller.engine.set_display_style(style);
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1848,8 +1706,11 @@ pub mod win {
                 }
             }
             IDM_FORMAT_FRAC => {
-                state.engine.set_display_format(DisplayFormat::Frac);
-                save_pref_display_style(state.engine.display_style());
+                state
+                    .controller
+                    .engine
+                    .set_display_format(DisplayFormat::Frac);
+                save_pref_display_style(state.controller.engine.display_style());
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1862,8 +1723,8 @@ pub mod win {
                     IDM_DENOMINATOR_10000 => 10000,
                     _ => 1000,
                 };
-                state.engine.set_max_denominator(den);
-                save_pref_display_style(state.engine.display_style());
+                state.controller.engine.set_max_denominator(den);
+                save_pref_display_style(state.controller.engine.display_style());
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -1871,9 +1732,9 @@ pub mod win {
             }
             dec_id if (IDM_DECIMALS_BASE..=IDM_DECIMALS_BASE + 9).contains(&dec_id) => {
                 let decimals = (dec_id - IDM_DECIMALS_BASE) as u8;
-                let mut style = state.engine.display_style();
+                let mut style = state.controller.engine.display_style();
                 style.decimals = decimals;
-                state.engine.set_display_style(style);
+                state.controller.engine.set_display_style(style);
                 save_pref_display_style(style);
                 unsafe {
                     sync_menu_checks(state.menu_bar, state);
@@ -1881,8 +1742,7 @@ pub mod win {
                 }
             }
             IDM_EDIT_UNDO => {
-                let _ = state.engine.undo();
-                state.buffer.clear();
+                state.controller.undo();
                 unsafe {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
@@ -1908,8 +1768,7 @@ pub mod win {
     }
 
     unsafe fn toggle_angle_mode(hwnd: HWND, state: &mut AppState) {
-        let next_mode = next_angle_mode(state.engine.angle_mode());
-        state.engine.set_angle_mode(next_mode);
+        let next_mode = state.controller.toggle_angle_mode();
         save_pref_angle_mode(next_mode);
         unsafe {
             sync_menu_checks(state.menu_bar, state);
@@ -1918,7 +1777,7 @@ pub mod win {
     }
 
     unsafe fn switch_view(hwnd: HWND, state: &mut AppState, new_mode: ViewMode) {
-        state.view_mode = new_mode;
+        state.controller.switch_view(new_mode);
         save_pref_view_mode(new_mode);
 
         let (win_w, win_h) = scaled_window_dimensions_for_view(new_mode, state.dpi);
@@ -2086,7 +1945,7 @@ pub mod win {
 
             let system_dpi = get_window_dpi(HWND(std::ptr::null_mut()));
             let (target_w, target_h) =
-                scaled_window_dimensions_for_view((*state_ptr).view_mode, system_dpi);
+                scaled_window_dimensions_for_view((*state_ptr).controller.view_mode, system_dpi);
 
             let mut rc = RECT {
                 left: 0,
@@ -2123,8 +1982,10 @@ pub mod win {
             let actual_dpi = get_window_dpi(hwnd);
             if actual_dpi != system_dpi {
                 (*state_ptr).update_fonts(actual_dpi);
-                let (scaled_w, scaled_h) =
-                    scaled_window_dimensions_for_view((*state_ptr).view_mode, actual_dpi);
+                let (scaled_w, scaled_h) = scaled_window_dimensions_for_view(
+                    (*state_ptr).controller.view_mode,
+                    actual_dpi,
+                );
                 let mut rc2 = RECT {
                     left: 0,
                     top: 0,

@@ -412,7 +412,7 @@ mod tests {
             let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
             assert!(!state_ptr.is_null());
             assert_eq!(
-                (*state_ptr).buffer,
+                (*state_ptr).controller.buffer,
                 "5",
                 "Dopo WM_KEYDOWN con '5', il buffer deve contenere '5'"
             );
@@ -420,7 +420,7 @@ mod tests {
             // 2. Invia Enter (VK_RETURN = 0x0D)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x0D)), Some(LPARAM(0)));
             assert_eq!(
-                (*state_ptr).buffer,
+                (*state_ptr).controller.buffer,
                 "",
                 "Dopo Enter, il buffer viene riversato nello stack"
             );
@@ -428,11 +428,11 @@ mod tests {
             // HP, quello chiesto da Stefano (`enter` duplica la cima: `5 enter +` -> 10, e con il
             // buffer vuoto `enter` lascia due livelli uguali). Quindi X = 5 e Y = 5.
             assert_eq!(
-                (*state_ptr).engine.stack().len(),
+                (*state_ptr).controller.engine.stack().len(),
                 2,
                 "Dopo Enter: X=5 e Y=5 (enter duplica la cima, comportamento HP)"
             );
-            let top_is_five = match (*state_ptr).engine.top() {
+            let top_is_five = match (*state_ptr).controller.engine.top() {
                 Some(rpn_core::Value::Real(v)) => (v - 5.0).abs() < 1e-12,
                 Some(rpn_core::Value::Int(i)) => i == 5,
                 _ => false,
@@ -441,13 +441,13 @@ mod tests {
 
             // 3. Invia '3' (VK_3 = 0x33)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
-            assert_eq!((*state_ptr).buffer, "3");
+            assert_eq!((*state_ptr).controller.buffer, "3");
 
             // 4. Invia '+' (VK_ADD = 0x6B)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x6B)), Some(LPARAM(0)));
-            assert_eq!((*state_ptr).buffer, "");
-            assert_eq!((*state_ptr).engine.stack().len(), 1);
-            if let Some(rpn_core::Value::Real(v)) = (*state_ptr).engine.top() {
+            assert_eq!((*state_ptr).controller.buffer, "");
+            assert_eq!((*state_ptr).controller.engine.stack().len(), 1);
+            if let Some(rpn_core::Value::Real(v)) = (*state_ptr).controller.engine.top() {
                 assert!(
                     (v - 8.0).abs() < 1e-12,
                     "5 + 3 deve produrre 8.0 nello stack"
@@ -462,11 +462,11 @@ mod tests {
             // l'oracolo (la CLI) lo conferma: `5 enter 3 + clx` -> [0], un solo elemento a zero.
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x08)), Some(LPARAM(0)));
             assert_eq!(
-                (*state_ptr).engine.stack().len(),
+                (*state_ptr).controller.engine.stack().len(),
                 1,
                 "Backspace con buffer vuoto applica ClearX: la pila resta di un elemento"
             );
-            let top_is_zero = match (*state_ptr).engine.top() {
+            let top_is_zero = match (*state_ptr).controller.engine.top() {
                 Some(rpn_core::Value::Real(v)) => v.abs() < 1e-12,
                 Some(rpn_core::Value::Int(i)) => i == 0,
                 _ => false,
@@ -475,10 +475,51 @@ mod tests {
 
             // 6. Invia '7' poi Escape (VK_ESCAPE = 0x1B): azzera
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x37)), Some(LPARAM(0)));
-            assert_eq!((*state_ptr).buffer, "7");
+            assert_eq!((*state_ptr).controller.buffer, "7");
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x1B)), Some(LPARAM(0)));
-            assert_eq!((*state_ptr).buffer, "", "Escape azzera il buffer");
-            assert_eq!((*state_ptr).engine.stack().len(), 0);
+            assert_eq!(
+                (*state_ptr).controller.buffer,
+                "",
+                "Escape azzera il buffer"
+            );
+            assert_eq!((*state_ptr).controller.engine.stack().len(), 0);
+
+            // 7. Passaggio a vista Programmatore e digitazione 'C' (VK_C = 0x43):
+            // In vista Programmatore 'C' inserisce la cifra esadecimale C (C_hex), NON cancella lo stack!
+            use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+            SendMessageW(
+                hwnd,
+                WM_COMMAND,
+                Some(WPARAM(crate::ui::win::IDM_VIEW_PROGRAMMER)),
+                Some(LPARAM(0)),
+            );
+            assert_eq!(
+                (*state_ptr).controller.view_mode,
+                rpn_layout::ViewMode::Programmer
+            );
+
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x43)), Some(LPARAM(0)));
+            assert_eq!(
+                (*state_ptr).controller.buffer,
+                "C",
+                "In vista Programmatore il tasto 'C' deve inserire la cifra esadecimale 'C' nel buffer"
+            );
+
+            // Backspace cancella 'C' dal buffer
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x08)), Some(LPARAM(0)));
+            assert_eq!((*state_ptr).controller.buffer, "");
+
+            // Ritorno a vista Standard
+            SendMessageW(
+                hwnd,
+                WM_COMMAND,
+                Some(WPARAM(crate::ui::win::IDM_VIEW_STANDARD)),
+                Some(LPARAM(0)),
+            );
+            assert_eq!(
+                (*state_ptr).controller.view_mode,
+                rpn_layout::ViewMode::Standard
+            );
 
             let _ = DestroyWindow(hwnd);
         }
