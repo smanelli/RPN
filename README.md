@@ -1,21 +1,25 @@
 # RPN — calcolatrice in notazione polacca inversa
 
 Calcolatrice RPN scritta in Rust: **un motore** e **tre interfacce native** — macOS (AppKit), Linux
-(GTK4 + libadwaita) e Windows (Win32) — più una **CLI** per il terminale.
+(GTK4 + libadwaita) e Windows (Win32) — più una **CLI** per il terminale. Con frazioni approssimate,
+conversioni di unità di misura e costanti fisiche.
 
 ```console
 $ rpn "3 4 +"
 7
+$ rpn "frac 1000 3.14159265358979"
+3 16/113
 ```
 
-Versione corrente: **0.6.0**. Motore completo, le tre interfacce descritte dalla stessa tavola di tasti, test e
-clippy su tre piattaforme, release automatiche sui tag.
+Versione pubblicata: **0.6.0**. Su `main` c'è già di più (frazioni, catalogo di unità e costanti, menu
+relativi): la **0.7.0** è la prossima release.
 
 ## Struttura
 
 | Crate | Cos'è |
 |---|---|
-| `crates/rpn-core` | il **motore**: pila, operazioni, modi numerici, formati, errori. Non conosce nessuna interfaccia. |
+| `crates/rpn-core` | il **motore**: pila, operazioni, modi numerici, formati, frazioni, errori. Non conosce nessuna interfaccia. |
+| `crates/rpn-catalog` | il **catalogo**: 10 famiglie di unità (78 conversioni) e 10 costanti fisiche. Solo dati. |
 | `crates/rpn-layout` | la **tavola condivisa**: tasti, etichette, azioni, coppie inverse, capsule, geometrie, cicli. |
 | `crates/rpn-prefs` | le **preferenze su file** (INI), con percorso iniettabile così i test non toccano quelle vere. |
 | `crates/rpn-cli` | la CLI, binario `rpn`. |
@@ -23,9 +27,9 @@ clippy su tre piattaforme, release automatiche sui tag.
 | `crates/rpn-ui-gtk` | l'app Linux, binario `rpn-app-gtk`. |
 | `crates/rpn-ui-win32` | l'app Windows, binario `rpn-app-win32`. |
 
-**La regola delle dipendenze**: le interfacce e la CLI dipendono dal motore, mai il contrario. Tavola e
-preferenze sono condivise, così le tre interfacce mostrano gli stessi tasti e leggono le stesse impostazioni:
-cambiare un'etichetta o un tasto si fa **in un posto solo**.
+**La regola delle dipendenze**: le interfacce e la CLI dipendono dal motore e dal catalogo, mai il contrario.
+Tavola, preferenze e catalogo sono condivisi: un'etichetta, un tasto o un'unità di misura si aggiungono **in un
+posto solo**, e le tre interfacce li mostrano senza sapere niente dei dettagli.
 
 ## Scaricare ed eseguire
 
@@ -54,7 +58,7 @@ bash scripts/install-hooks.sh      # una volta per clone: check.sh a ogni commit
 ```
 
 Le UI richiedono le rispettive librerie di sistema: **gtk4** e **libadwaita** (pacchetti di sviluppo) per la
-Linux, il solo SDK di sistema per macOS e Windows. Il motore e la CLI non hanno dipendenze.
+Linux, il solo SDK di sistema per macOS e Windows. Motore, catalogo e CLI non hanno dipendenze.
 
 ## La CLI
 
@@ -73,13 +77,55 @@ di un valore), `ncr`, `npr`, `mod`, `dpct` (variazione percentuale), `fact`, `du
 `lastx`, `clx`, `clear`.
 
 **Scientifiche** — `sin cos tan` e le inverse `asin acos atan`, le iperboliche `sinh cosh tanh` e le inverse
-`asinh acosh atanh`, `exp`, `exp10`, `ln`, `log`, `pi`, `e`, `ee`.
+`asinh acosh atanh`, `exp`, `exp10`, `ln`, `log`, `pi`, `e`, `ee` (mantissa ed esponente: `2 enter 3 ee` → 2000).
 
 **Bit a bit** (in modo intero) — `not and or xor`, `shl`, `shr`, `rol`, `ror`, `bswap`.
 
 **Comandi** — `deg`/`rad`/`grad` (unità angolare), `int`/`real` (modo numerico), `hex`/`dec`/`oct`/`bin` (base),
-`sto n` e `rcl n` (registri), `sto+ n`, `sto− n`, `sto× n`, `sto÷ n` (aritmetica sui registri),
-`norm`, `fix n`, `sci n`, `eng n` (formati numerici), `hms` e `h` (ore/gradi ↔ minuti/secondi).
+`sto n` e `rcl n` (registri; il numero va **dopo** il comando), `sto+ n`, `sto− n`, `sto× n`, `sto÷ n`
+(aritmetica sui registri), `hms` e `h` (ore/gradi ↔ minuti/secondi).
+
+**Formati numerici** — `norm`, `fix n`, `sci n`, `eng n`, e **`frac n`** per le frazioni approssimate con
+denominatore massimo `n`:
+
+```console
+$ rpn "frac 1000 3.14159265358979"     # 3 16/113   (π con denominatore fino a 1000)
+$ rpn "frac 1000 -3"                   # -3
+$ rpn "frac 10 0.123456789"            # 1/8
+$ rpn "norm 1 3 /"                     # 0.3333333333333333
+```
+
+La frazione è **una scelta di formato**, non un tasto: vale per ogni numero finché non si torna a `norm`.
+
+**Conversioni di unità** — `x conv <da> <a>`:
+
+```console
+$ rpn "1 conv m ft"         # 3.280839895013123
+$ rpn "32 conv °F K"        # 273.15
+$ rpn "-40 conv °F °C"      # -40
+$ rpn "1 conv km/h m/s"     # 0.2777777777777778
+$ rpn conv                  # elenca tutte le 78 conversioni
+```
+
+Le dieci famiglie: **lunghezza** (`m ft in cm mi km yd nmi`), **massa** (`kg lb g oz t`), **temperatura**
+(`°C °F K` — l'unica **affine**: scala *e* scostamento, quindi i punti fissi tornano nei due sensi), **volume**
+(`l gal qt m3 ml fl-oz`), **velocità** (`km/h m/s mph kn`), **pressione** (`bar psi atm kPa torr`), **energia**
+(`J cal kWh MJ eV btu kJ`), **angolo** (`deg rad grad`), **tempo** (`h min s d ms`), **dati**
+(`B b KB KiB MB MiB GB GiB TB TiB`).
+
+Le conversioni sono **coppie esplicite**, non una matrice completa: esiste `qt → l` ma non `qt → ml`. Per
+sapere esattamente cosa è disponibile: `rpn conv`, che le elenca tutte con famiglia, simboli e nomi.
+
+**Costanti fisiche** — `const <simbolo>`:
+
+```console
+$ rpn "const c 2 *"         # 599584916        (c = 299 792 458 m/s, esatto)
+$ rpn "const R"             # 8.31446261815324 (J/(mol·K))
+$ rpn const                 # elenca le costanti con i loro valori
+```
+
+Sono dieci, con i valori **esatti** delle definizioni SI dove esistono: `c`, `h`, `e` (carica elementare),
+`k_B`, `N_A`, `g`, `G`, `m_e`, `m_p`, `R`.
 
 ## La tastiera
 
@@ -90,18 +136,33 @@ di un valore), `ncr`, `npr`, `mod`, `dpct` (variazione percentuale), `fact`, `du
   `cosh`/`cosh⁻¹`, `tanh`/`tanh⁻¹`, `1/x`/`x!`. Il tasto `2º` arma la seconda funzione.
 - **Capsule**: `x⇄y`, `LSTx`, `drop`, `STO`, `RCL`.
 - **Display**: quattro righe etichettate `T:`, `Z:`, `Y:`, `X:` e il numero di valori nella pila in alto a
-  destra; l'indicatore del formato compare solo quando il formato non è quello normale.
-- **Aspetto**: tre stati — *Sistema*, *Chiaro*, *Scuro* — su tutte e tre le interfacce.
+  destra; l'indicatore del formato (`FIX 2`, `SCI 3`, …) compare solo quando il formato non è quello normale.
+- **Aspetto**: tre stati — *Sistema*, *Chiaro*, *Scuro*.
+
+### Menu
+
+Le tre interfacce hanno gli stessi comandi nei loro menu, e le voci che dipendono dai dati sono **generate dal
+catalogo** (aggiungere un'unità là la fa comparire nei menu, senza toccare le interfacce):
+
+- *Formato numerico* — normale, fisso, scientifico, ingegneria, **frazioni** e i quattro denominatori massimi
+  (10, 100, 1000, 10000).
+- *Conversioni* — un sottomenu per ognuna delle dieci famiglie.
+- *Costanti* — le dieci costanti fisiche.
+- *Angolo* — gradi, radianti, gradi centesimali.
+- *Aspetto* — sistema, chiaro, scuro.
 
 ## Qualità e processo
 
 - `bash scripts/check.sh` = `fmt` + `clippy` (con i warning trattati come errori) + test. È **la stessa cosa**
-  che l'hook di pre-commit e la CI eseguono a ogni push, su **tre** piattaforme.
+  che l'hook di pre-commit e la CI eseguono a ogni push, su **tre** piattaforme — Windows compresa, dove clippy
+  gira per il target `x86_64-pc-windows-msvc`.
 - I test sono **ermetici**: non scrivono mai nelle preferenze vere dell'utente (il percorso è iniettabile), e
   non dipendono l'uno dall'altro.
 - Le release nascono **automaticamente** dai tag `v*`: pacchetti per le tre piattaforme e pubblicazione.
+- Ogni decisione di progetto è in `DESIGN.md` **con la sua via di ritorno**: cosa fare se un giorno si decidesse
+  il contrario.
 
 ## Documenti
 
-- `DESIGN.md` — ambito, decisioni prese **con la via di ritorno**, API e fasi di lavoro.
+- `DESIGN.md` — ambito, decisioni (D1…D22) con la via di ritorno, API e fasi di lavoro.
 - `LICENSE` — MIT. Autore: Stefano Manelli.
