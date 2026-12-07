@@ -52,6 +52,24 @@ jobs:
         run: cargo test -p rpn-core -p rpn-cli -p rpn-catalog -p rpn-layout -p rpn-prefs -p rpn-ui-win32
       - name: Compilazione binario Windows (release)
         run: cargo build --release -p rpn-ui-win32
+      - name: Esegui la UI Win32 su Windows con verifica PNG
+        # Compilare non è girare. Qui la UI Win32 viene eseguita davvero su Windows,
+        # producendo un PNG verificabile: prova che il binario parte, disegna e non crasha.
+        run: |
+          set -euo pipefail
+          ./target/release/rpn-app-win32.exe --view=standard --dump-png=target/ci-dump-win32.png
+          test -s target/ci-dump-win32.png
+          ./target/release/rpn-app-win32.exe --verify-png=target/ci-dump-win32.png
+      - name: Pacchetto Windows della UI Win32
+        run: |
+          set -euo pipefail
+          (cd target/release && 7z a -tzip ../RPN-windows-x86_64.zip rpn-app-win32.exe)
+          7z l target/RPN-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RPN-windows-x86_64
+          path: target/RPN-windows-x86_64.zip
+          if-no-files-found: error
       - name: Cattura screenshot delle tre viste (WIC PNG)
         run: |
           ./target/release/rpn-app-win32.exe --view=standard --dump-png=screenshot-standard.png
