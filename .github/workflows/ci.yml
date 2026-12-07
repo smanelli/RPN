@@ -52,6 +52,11 @@ jobs:
         run: cargo test -p rpn-core -p rpn-cli -p rpn-catalog -p rpn-layout -p rpn-prefs -p rpn-ui-win32
       - name: Compilazione binario Windows (release)
         run: cargo build --release -p rpn-ui-win32
+      - name: Verifica consapevolezza DPI (la finestra non deve essere unaware)
+        # `--dpi-info` esce con codice 1 se la consapevolezza DPI e' 0 (PROCESS_DPI_UNAWARE):
+        # il verdetto lo da' l'applicazione, non un'asserzione scritta qui. Se un giorno la
+        # chiamata a SetProcessDpiAwarenessContext sparisse, questo passo diventerebbe rosso.
+        run: ./target/release/rpn-app-win32.exe --dpi-info
       - name: Esegui la UI Win32 su Windows con verifica PNG
         # Compilare non è girare. Qui la UI Win32 viene eseguita davvero su Windows,
         # producendo un PNG verificabile: prova che il binario parte, disegna e non crasha.
