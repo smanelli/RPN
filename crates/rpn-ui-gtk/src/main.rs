@@ -3,6 +3,7 @@
 //! Stessa interfaccia della versione macOS (stesse funzioni, stessi tasti,
 //! stessi tooltip, stesse scorciatoie), basata su GTK4 e libadwaita.
 
+mod placement;
 mod prefs;
 mod spec;
 mod ui;

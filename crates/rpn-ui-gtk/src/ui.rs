@@ -599,6 +599,12 @@ pub struct UiWidgets {
     pub scientific_grid: gtk4::Grid,
     pub programmer_box: gtk4::Box,
     pub programmer_mid_box: gtk4::Box,
+    pub root_fixed: gtk4::Fixed,
+    pub display_box: gtk4::Box,
+    pub capsule_buttons: Vec<gtk4::Button>,
+    pub keypad_buttons: Vec<gtk4::Button>,
+    pub programmer_bit_op_buttons: Vec<gtk4::Button>,
+    pub programmer_hex_buttons: Vec<gtk4::Button>,
 }
 
 pub struct AppState {
@@ -873,7 +879,6 @@ impl AppController {
 
         let is_sci = new_mode == ViewMode::Scientific;
         let is_prog = new_mode == ViewMode::Programmer;
-        let is_std = new_mode == ViewMode::Standard;
 
         // 1. Commuta il motore
         {
@@ -888,7 +893,7 @@ impl AppController {
             }
         }
 
-        // 2. Dimensioni finestra
+        // 2. Dimensioni finestra e contenitore principale
         let (target_w, target_h) = match new_mode {
             ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
             ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
@@ -896,23 +901,23 @@ impl AppController {
         };
         self.0.window.set_default_size(target_w, target_h);
         self.0.window.set_size_request(target_w, target_h);
+        self.0
+            .widgets
+            .root_fixed
+            .set_size_request(target_w, target_h);
 
-        // 3. Visibilità dei componenti specifici
-        self.0.widgets.scientific_grid.set_visible(is_sci);
-        self.0.widgets.programmer_box.set_visible(is_prog);
-        self.0.widgets.programmer_mid_box.set_visible(is_prog);
-        self.0.widgets.angle_button.set_visible(true);
-        self.0.widgets.second_button.set_visible(true);
+        // 3. Fascia display (180 px in ogni vista)
+        let display_h = (new_mode.window_height() - new_mode.display_base_y()) as i32;
+        self.0
+            .widgets
+            .display_box
+            .set_size_request(target_w, display_h);
+        self.0
+            .widgets
+            .root_fixed
+            .move_(&self.0.widgets.display_box, 0.0, 0.0);
 
-        // 4. Quinta colonna del tastierino (visibile solo in vista standard)
-        for btn in &self.0.widgets.col5_buttons {
-            btn.set_visible(is_std);
-        }
-
-        // 5. Configurazione della riga capsule/second_button
-        self.rebuild_capsule_area(new_mode);
-
-        // 6. Commutatore della vista corrente
+        // 4. Commutatore della vista corrente e unità angolare
         let toggle_spec = toggle_button_spec(new_mode);
         self.0.widgets.toggle_button.set_label(toggle_spec.title);
         self.0
@@ -920,59 +925,155 @@ impl AppController {
             .toggle_button
             .set_tooltip_text(Some(toggle_spec.tooltip));
 
+        let angle_mode = self.0.engine.borrow().angle_mode();
+        let angle_spec = angle_button_spec_for_mode(new_mode, angle_mode);
+        self.0.widgets.angle_button.set_label(angle_spec.title);
+        self.0
+            .widgets
+            .angle_button
+            .set_tooltip_text(Some(angle_spec.tooltip));
+        if is_sci {
+            self.0.widgets.angle_button.remove_css_class("angle-muted");
+        } else {
+            self.0.widgets.angle_button.add_css_class("angle-muted");
+        }
+
+        let sec_spec = second_button_spec_for_mode(new_mode);
+        self.0
+            .widgets
+            .second_button
+            .set_tooltip_text(Some(sec_spec.tooltip));
+
+        // 5. Riposizionamento e visibilità di tutti i tasti
+        self.reposition_keys(new_mode);
+
         self.update_display();
     }
 
-    /// Ricostruisce la riga delle capsule per rispettare la geometria canonica della vista.
-    fn rebuild_capsule_area(&self, mode: ViewMode) {
-        let area = &self.0.widgets.capsule_area;
-        let cap_box = &self.0.widgets.capsule_box;
-        let sec_btn = &self.0.widgets.second_button;
-        let toggle_btn = &self.0.widgets.toggle_button;
-        let angle_btn = &self.0.widgets.angle_button;
+    /// Riposiziona e imposta la visibilità dei tasti ricavando le coordinate dalla tavola condivisa.
+    fn reposition_keys(&self, mode: ViewMode) {
+        let key_rects = crate::placement::key_rects_for_view(mode);
+        let mut rect_iter = key_rects.iter();
 
-        // Rimuove tutti i figli attuali
-        while let Some(child) = area.first_child() {
-            area.remove(&child);
+        // 1. Toggle
+        let (_, r_tog) = rect_iter.next().expect("rect toggle");
+        self.0.widgets.toggle_button.set_visible(true);
+        self.0
+            .widgets
+            .toggle_button
+            .set_size_request(r_tog.width as i32, r_tog.height as i32);
+        self.0
+            .widgets
+            .root_fixed
+            .move_(&self.0.widgets.toggle_button, r_tog.x, r_tog.y);
+
+        // 2. Angle
+        let (_, r_ang) = rect_iter.next().expect("rect angle");
+        self.0.widgets.angle_button.set_visible(true);
+        self.0
+            .widgets
+            .angle_button
+            .set_size_request(r_ang.width as i32, r_ang.height as i32);
+        self.0
+            .widgets
+            .root_fixed
+            .move_(&self.0.widgets.angle_button, r_ang.x, r_ang.y);
+
+        // 3. Second
+        let (_, r_sec) = rect_iter.next().expect("rect second");
+        self.0.widgets.second_button.set_visible(true);
+        self.0
+            .widgets
+            .second_button
+            .set_size_request(r_sec.width as i32, r_sec.height as i32);
+        self.0
+            .widgets
+            .root_fixed
+            .move_(&self.0.widgets.second_button, r_sec.x, r_sec.y);
+
+        // 4. Capsule (5)
+        for cap_btn in &self.0.widgets.capsule_buttons {
+            let (_, r) = rect_iter.next().expect("rect capsule");
+            cap_btn.set_visible(true);
+            cap_btn.set_size_request(r.width as i32, r.height as i32);
+            self.0.widgets.root_fixed.move_(cap_btn, r.x, r.y);
         }
 
-        sec_btn.set_visible(true);
-        let sec_spec = second_button_spec_for_mode(mode);
-        sec_btn.set_tooltip_text(Some(sec_spec.tooltip));
-
-        let toggle_spec = toggle_button_spec(mode);
-        toggle_btn.set_label(toggle_spec.title);
-        toggle_btn.set_tooltip_text(Some(toggle_spec.tooltip));
-
-        let angle_mode = self.0.engine.borrow().angle_mode();
-        let angle_spec = angle_button_spec_for_mode(mode, angle_mode);
-        angle_btn.set_label(angle_spec.title);
-        angle_btn.set_tooltip_text(Some(angle_spec.tooltip));
-        if mode == ViewMode::Scientific {
-            angle_btn.remove_css_class("angle-muted");
-        } else {
-            angle_btn.add_css_class("angle-muted");
+        // 5. Keypad buttons
+        // In Standard e Scientific: tutti i 25 tasti sono attivi.
+        // In Programmer: solo i primi 20 tasti sono attivi; i 5 tasti col5_buttons sono nascosti.
+        let kp_count = if mode == ViewMode::Programmer { 20 } else { 25 };
+        for (i, btn) in self.0.widgets.keypad_buttons.iter().enumerate() {
+            if i < kp_count {
+                let (_, r) = rect_iter.next().expect("rect keypad");
+                btn.set_visible(true);
+                btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(btn, r.x, r.y);
+            } else {
+                btn.set_visible(false);
+            }
         }
 
-        let gap1 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        gap1.set_size_request(8, 28);
-        let gap2 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        gap2.set_size_request(8, 28);
-        let gap3 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        gap3.set_size_request(8, 28);
+        // 6. Scientific (12)
+        let is_sci = mode == ViewMode::Scientific;
+        for sci_btn in &self.0.widgets.scientific_buttons {
+            if is_sci {
+                let (_, r) = rect_iter.next().expect("rect sci");
+                sci_btn.set_visible(true);
+                sci_btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(sci_btn, r.x, r.y);
+            } else {
+                sci_btn.set_visible(false);
+            }
+        }
 
-        let end_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        let end_w = if mode == ViewMode::Standard { 12 } else { 96 };
-        end_spacer.set_size_request(end_w, 28);
+        // 7. Programmer (bit_op: 9, hex: 6, base: 4, bit: 64)
+        let is_prog = mode == ViewMode::Programmer;
+        for btn in &self.0.widgets.programmer_bit_op_buttons {
+            if is_prog {
+                let (_, r) = rect_iter.next().expect("rect bit_op");
+                btn.set_visible(true);
+                btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(btn, r.x, r.y);
+            } else {
+                btn.set_visible(false);
+            }
+        }
+        for btn in &self.0.widgets.programmer_hex_buttons {
+            if is_prog {
+                let (_, r) = rect_iter.next().expect("rect hex");
+                btn.set_visible(true);
+                btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(btn, r.x, r.y);
+            } else {
+                btn.set_visible(false);
+            }
+        }
+        for btn in &self.0.widgets.programmer_base_buttons {
+            if is_prog {
+                let (_, r) = rect_iter.next().expect("rect base");
+                btn.set_visible(true);
+                btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(btn, r.x, r.y);
+            } else {
+                btn.set_visible(false);
+            }
+        }
+        for btn in &self.0.widgets.programmer_bit_buttons {
+            if is_prog {
+                let (_, r) = rect_iter.next().expect("rect bit");
+                btn.set_visible(true);
+                btn.set_size_request(r.width as i32, r.height as i32);
+                self.0.widgets.root_fixed.move_(btn, r.x, r.y);
+            } else {
+                btn.set_visible(false);
+            }
+        }
 
-        area.append(sec_btn);
-        area.append(&gap1);
-        area.append(toggle_btn);
-        area.append(&gap2);
-        area.append(angle_btn);
-        area.append(&gap3);
-        area.append(cap_box);
-        area.append(&end_spacer);
+        assert!(
+            rect_iter.next().is_none(),
+            "tutti i rect della vista devono essere stati consumati"
+        );
     }
 
     /// Commuta ciclicamente tra le tre viste: Std -> Sci -> Prog -> Std.
@@ -1501,8 +1602,9 @@ pub fn build_ui(
     menu_btn.set_size_request(38, 24);
     menu_btn.set_icon_name("open-menu-symbolic");
 
-    let main_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    main_box.add_css_class("main-container");
+    let root_fixed = gtk4::Fixed::new();
+    root_fixed.add_css_class("main-container");
+    root_fixed.set_size_request(init_w, init_h);
 
     // 1. Display e commutatori
     let display_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -1620,16 +1722,10 @@ pub fn build_ui(
     sep_x.add_css_class("display-separator");
     display_box.append(&sep_x);
 
-    main_box.append(&display_box);
+    let display_h = (initial_view.window_height() - initial_view.display_base_y()) as i32;
+    display_box.set_size_request(init_w, display_h);
 
-    // 2. Controlli intermedi della vista programmatore (basi e 64 bit)
-    let programmer_mid_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    programmer_mid_box.set_margin_start(16);
-    programmer_mid_box.set_margin_end(16);
-    programmer_mid_box.set_margin_bottom(8);
-    programmer_mid_box.set_visible(false);
-
-    let base_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    // 2. Controlli base e bit della vista programmatore
     let mut programmer_base_buttons = Vec::with_capacity(4);
     for spec in &base_button_specs() {
         let btn = gtk4::Button::with_label(spec.title);
@@ -1637,16 +1733,11 @@ pub fn build_ui(
         btn.add_css_class("calc-btn");
         btn.add_css_class("base-btn");
         btn.add_css_class("font-13");
-        btn.set_size_request(118, 28);
-        base_box.append(&btn);
         programmer_base_buttons.push(btn);
     }
-    programmer_mid_box.append(&base_box);
 
-    let bits_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     let mut programmer_bit_buttons = Vec::with_capacity(64);
     for byte_idx in 0..8 {
-        let byte_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 1);
         for bit_in_byte in 0..8 {
             let bit_idx = byte_idx * 8 + bit_in_byte;
             let bit_pos = 63 - bit_idx;
@@ -1655,53 +1746,17 @@ pub fn build_ui(
             btn.add_css_class("calc-btn");
             btn.add_css_class("bit-btn");
             btn.add_css_class("font-9");
-            btn.set_size_request(6, 44);
-            byte_box.append(&btn);
             programmer_bit_buttons.push(btn);
         }
-        bits_box.append(&byte_box);
     }
-    programmer_mid_box.append(&bits_box);
-    main_box.append(&programmer_mid_box);
 
-    // 3. Griglia scientifica (2 colonne x 6 righe, bottoni 76x76, spaziatura 8)
-    let scientific_grid = gtk4::Grid::new();
-    scientific_grid.set_column_spacing(8);
-    scientific_grid.set_row_spacing(8);
-    scientific_grid.set_visible(false);
-
-    // 4. Tasto seconda funzione (2º, 40x28)
+    // 3. Tasto seconda funzione (2º)
     let sec_spec = second_button_spec_for_mode(initial_view);
     let second_button = gtk4::Button::with_label(sec_spec.title);
     second_button.set_tooltip_text(Some(sec_spec.tooltip));
     second_button.add_css_class("calc-btn");
     second_button.add_css_class("second-btn");
     second_button.add_css_class("font-13");
-    second_button.set_size_request(40, 28);
-
-    // 5. Contenitore programmatore inferiore: 9 bit ops (col 0) + 6 hex keys A-F (col 1)
-    let programmer_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    programmer_box.set_visible(false);
-
-    let bit_op_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    bit_op_box.set_valign(gtk4::Align::End);
-
-    let hex_grid = gtk4::Grid::new();
-    hex_grid.set_column_spacing(8);
-    hex_grid.set_row_spacing(8);
-    hex_grid.set_valign(gtk4::Align::End);
-
-    programmer_box.append(&bit_op_box);
-    programmer_box.append(&hex_grid);
-
-    // 6. Riga delle capsule e tasto 2º
-    let capsule_area = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    capsule_area.set_margin_start(16);
-    capsule_area.set_margin_end(16);
-    capsule_area.set_margin_bottom(12);
-
-    let capsule_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    capsule_box.set_size_request(232, 28);
 
     let widgets = UiWidgets {
         display_t,
@@ -1724,8 +1779,8 @@ pub fn build_ui(
         angle_button: angle_button.clone(),
         toggle_button: toggle_btn.clone(),
         second_button: second_button.clone(),
-        capsule_area: capsule_area.clone(),
-        capsule_box: capsule_box.clone(),
+        capsule_area: gtk4::Box::new(gtk4::Orientation::Horizontal, 0),
+        capsule_box: gtk4::Box::new(gtk4::Orientation::Horizontal, 0),
         scientific_buttons: Vec::new(),
         col5_buttons: Vec::new(),
         bivalent_keypad_buttons: [
@@ -1735,9 +1790,15 @@ pub fn build_ui(
         ],
         programmer_base_buttons: programmer_base_buttons.clone(),
         programmer_bit_buttons: programmer_bit_buttons.clone(),
-        scientific_grid: scientific_grid.clone(),
-        programmer_box: programmer_box.clone(),
-        programmer_mid_box: programmer_mid_box.clone(),
+        scientific_grid: gtk4::Grid::new(),
+        programmer_box: gtk4::Box::new(gtk4::Orientation::Horizontal, 0),
+        programmer_mid_box: gtk4::Box::new(gtk4::Orientation::Vertical, 0),
+        root_fixed: root_fixed.clone(),
+        display_box: display_box.clone(),
+        capsule_buttons: Vec::new(),
+        keypad_buttons: Vec::new(),
+        programmer_bit_op_buttons: Vec::new(),
+        programmer_hex_buttons: Vec::new(),
     };
 
     let controller = AppController::new(
@@ -1846,16 +1907,13 @@ pub fn build_ui(
         });
     }
 
-    // Popola la griglia scientifica con i 12 tasti stabili (2 colonne x 6 righe, bottoni 76x76)
+    // Popola i 12 tasti scientifici stabili
     let mut created_sci_buttons = Vec::with_capacity(12);
     for (slot, s) in SCI_SLOTS.iter().enumerate() {
-        let col = if slot < 6 { 0 } else { 1 };
-        let row = (slot % 6) as i32;
         let btn = gtk4::Button::new();
         btn.set_tooltip_text(Some(s.tooltip));
         btn.add_css_class("calc-btn");
         btn.add_css_class("sci-btn");
-        btn.set_size_request(76, 76);
         update_dual_label(&btn, s.level2_title, s.level1_title, false);
 
         let ctrl = controller.clone();
@@ -1863,155 +1921,139 @@ pub fn build_ui(
             ctrl.handle_sci_click(slot);
         });
 
-        scientific_grid.attach(&btn, col, row, 1, 1);
         created_sci_buttons.push(btn);
     }
-    // Assegna i riferimenti ai tasti scientifici
-    unsafe {
-        let app_state = Rc::as_ptr(&controller.0) as *mut AppState;
-        (*app_state).widgets.scientific_buttons = created_sci_buttons;
-    }
 
-    // Popola le operazioni sui bit in colonna 0 (9 bottoni, 76x42)
+    // Popola le 9 operazioni sui bit
+    let mut created_bit_op_buttons = Vec::with_capacity(9);
     for spec in &bit_op_button_specs() {
         let btn = create_button_with_action(spec, &controller, Some("bit-op-btn"), None);
-        btn.set_size_request(76, 42);
-        bit_op_box.append(&btn);
+        created_bit_op_buttons.push(btn);
     }
 
-    // Popola le lettere esadecimali A-F in colonna 1 (6 bottoni, 76x76, row 0 è A, row 5 è F)
-    for (idx, spec) in hex_button_specs().iter().enumerate() {
-        let row = idx as i32;
+    // Popola le 6 lettere esadecimali A-F
+    let mut created_hex_buttons = Vec::with_capacity(6);
+    for spec in hex_button_specs().iter() {
         let btn = if spec.title == "C" {
             create_button_with_action(spec, &controller, Some("hex-btn"), Some("C_hex"))
         } else {
             create_button_with_action(spec, &controller, Some("hex-btn"), None)
         };
-        btn.set_size_request(76, 76);
-        hex_grid.attach(&btn, 0, row, 1, 1);
+        created_hex_buttons.push(btn);
     }
 
     // Popola le 5 capsule standard (x⇄y, LSTx, drop, STO, RCL)
     let cap_specs = capsule_button_specs(false);
+    let mut created_capsule_buttons = Vec::with_capacity(5);
     for (idx, cap_def) in CAPSULES.iter().enumerate() {
         let spec = &cap_specs[idx];
         let btn =
             create_button_with_action(spec, &controller, Some("capsule-btn"), Some(cap_def.label));
-        btn.set_size_request(40, 28);
-        capsule_box.append(&btn);
+        created_capsule_buttons.push(btn);
     }
-    main_box.append(&capsule_area);
 
-    // Popola il tastierino: 5 colonne x 5 righe (col 4 contiene MOD, nPr, nCr, EE, Δ%)
-    let keypad_grid = gtk4::Grid::new();
-    keypad_grid.set_column_spacing(8);
-    keypad_grid.set_row_spacing(8);
-    keypad_grid.set_valign(gtk4::Align::End);
-
+    // Popola i 25 tasti del tastierino nell'ordine canonico 0..25 di keypad_button_specs
     let kp_specs = keypad_button_specs(false);
-    // Indici standard da kp_specs:
-    // Row 0: ⌫ (16), C (17), % (18), ÷ (19), Δ% (24)
-    // Row 1: 7 (12), 8 (13), 9 (14), × (15), EE (20)
-    // Row 2: 4 (8), 5 (9), 6 (10), − (11), nCr (23)
-    // Row 3: 1 (4), 2 (5), 3 (6), + (7), nPr (22)
-    // Row 4: +/− (0), 0 (1), , (2), enter (3), MOD (21)
-    let grid_indices = [
-        [16, 17, 18, 19, 24],
-        [12, 13, 14, 15, 20],
-        [8, 9, 10, 11, 23],
-        [4, 5, 6, 7, 22],
-        [0, 1, 2, 3, 21],
-    ];
-
-    let mut col5_buttons = Vec::with_capacity(5);
+    let mut created_keypad_buttons = Vec::with_capacity(25);
     let mut btn_backspace = gtk4::Button::new();
     let mut btn_one = gtk4::Button::new();
     let mut btn_two = gtk4::Button::new();
 
-    for (row_idx, row) in grid_indices.iter().enumerate() {
-        for (col_idx, &spec_idx) in row.iter().enumerate() {
-            let spec = &kp_specs[spec_idx];
-            let is_col4 = col_idx == 4;
-
-            let btn = match spec_idx {
-                16 => {
-                    // ⌫ con CLX
-                    let b = gtk4::Button::new();
-                    b.set_tooltip_text(Some(
-                        "cancella l'ultimo carattere o X — ⌫ · con 2º: azzera il registro X (CLX)",
-                    ));
-                    b.add_css_class("calc-btn");
-                    b.set_size_request(76, 76);
-                    update_dual_label(&b, "CLX", "⌫", false);
-                    let ctrl = controller.clone();
-                    b.connect_clicked(move |_| {
-                        ctrl.handle_action("⌫");
-                    });
-                    btn_backspace = b.clone();
-                    b
-                }
-                4 => {
-                    // 1 con π
-                    let b = gtk4::Button::new();
-                    b.set_tooltip_text(Some("cifra 1 — 1 · con 2º: pi greco (π)"));
-                    b.add_css_class("calc-btn");
-                    b.set_size_request(76, 76);
-                    update_dual_label(&b, "π", "1", false);
-                    let ctrl = controller.clone();
-                    b.connect_clicked(move |_| {
-                        ctrl.handle_action("1");
-                    });
-                    btn_one = b.clone();
-                    b
-                }
-                5 => {
-                    // 2 con e
-                    let b = gtk4::Button::new();
-                    b.set_tooltip_text(Some("cifra 2 — 2 · con 2º: costante di Nepero (e)"));
-                    b.add_css_class("calc-btn");
-                    b.set_size_request(76, 76);
-                    update_dual_label(&b, "e", "2", false);
-                    let ctrl = controller.clone();
-                    b.connect_clicked(move |_| {
-                        ctrl.handle_action("2");
-                    });
-                    btn_two = b.clone();
-                    b
-                }
-                _ => {
-                    let b = create_button_with_action(spec, &controller, None, None);
-                    b.set_size_request(76, 76);
-                    b
-                }
-            };
-
-            if is_col4 {
-                col5_buttons.push(btn.clone());
+    for (spec_idx, spec) in kp_specs.iter().enumerate() {
+        let btn = match spec_idx {
+            16 => {
+                // ⌫ con CLX
+                let b = gtk4::Button::new();
+                b.set_tooltip_text(Some(
+                    "cancella l'ultimo carattere o X — ⌫ · con 2º: azzera il registro X (CLX)",
+                ));
+                b.add_css_class("calc-btn");
+                update_dual_label(&b, "CLX", "⌫", false);
+                let ctrl = controller.clone();
+                b.connect_clicked(move |_| {
+                    ctrl.handle_action("⌫");
+                });
+                btn_backspace = b.clone();
+                b
             }
-
-            keypad_grid.attach(&btn, col_idx as i32, row_idx as i32, 1, 1);
-        }
+            4 => {
+                // 1 con π
+                let b = gtk4::Button::new();
+                b.set_tooltip_text(Some("cifra 1 — 1 · con 2º: pi greco (π)"));
+                b.add_css_class("calc-btn");
+                update_dual_label(&b, "π", "1", false);
+                let ctrl = controller.clone();
+                b.connect_clicked(move |_| {
+                    ctrl.handle_action("1");
+                });
+                btn_one = b.clone();
+                b
+            }
+            5 => {
+                // 2 con e
+                let b = gtk4::Button::new();
+                b.set_tooltip_text(Some("cifra 2 — 2 · con 2º: costante di Nepero (e)"));
+                b.add_css_class("calc-btn");
+                update_dual_label(&b, "e", "2", false);
+                let ctrl = controller.clone();
+                b.connect_clicked(move |_| {
+                    ctrl.handle_action("2");
+                });
+                btn_two = b.clone();
+                b
+            }
+            _ => create_button_with_action(spec, &controller, None, None),
+        };
+        created_keypad_buttons.push(btn);
     }
+
+    let col5_buttons = vec![
+        created_keypad_buttons[20].clone(),
+        created_keypad_buttons[21].clone(),
+        created_keypad_buttons[22].clone(),
+        created_keypad_buttons[23].clone(),
+        created_keypad_buttons[24].clone(),
+    ];
 
     unsafe {
         let app_state = Rc::as_ptr(&controller.0) as *mut AppState;
+        (*app_state).widgets.capsule_buttons = created_capsule_buttons.clone();
+        (*app_state).widgets.keypad_buttons = created_keypad_buttons.clone();
+        (*app_state).widgets.scientific_buttons = created_sci_buttons.clone();
         (*app_state).widgets.col5_buttons = col5_buttons;
         (*app_state).widgets.bivalent_keypad_buttons = [btn_backspace, btn_one, btn_two];
+        (*app_state).widgets.programmer_bit_op_buttons = created_bit_op_buttons.clone();
+        (*app_state).widgets.programmer_hex_buttons = created_hex_buttons.clone();
     }
 
-    // Contenitore inferiore: scientific_grid / programmer_box + keypad_grid
-    let bottom_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    bottom_box.set_margin_start(16);
-    bottom_box.set_margin_end(16);
-    bottom_box.set_margin_bottom(16);
-    bottom_box.set_halign(gtk4::Align::End);
+    // Collocazione di tutti i componenti nel contenitore Fixed
+    root_fixed.put(&display_box, 0.0, 0.0);
+    root_fixed.put(&toggle_btn, 0.0, 0.0);
+    root_fixed.put(&angle_button, 0.0, 0.0);
+    root_fixed.put(&second_button, 0.0, 0.0);
+    for btn in &created_capsule_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &created_keypad_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &created_sci_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &created_bit_op_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &created_hex_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &programmer_base_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &programmer_bit_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
 
-    bottom_box.append(&scientific_grid);
-    bottom_box.append(&programmer_box);
-    bottom_box.append(&keypad_grid);
-    main_box.append(&bottom_box);
-
-    window.set_content(Some(&main_box));
+    window.set_content(Some(&root_fixed));
 
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
