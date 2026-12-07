@@ -87,18 +87,6 @@ mod macos {
         (measured_prog_width() + TOGGLE_BUTTON_MARGIN).ceil()
     }
 
-    /// Colore scuro `#1e1e1e` per il testo a contrasto e lo stato attivo del tasto 2º sotto apparenza scura.
-    pub const DARK_SECOND_RED: f64 = 0.1176;
-    pub const DARK_SECOND_GREEN: f64 = 0.1176;
-    pub const DARK_SECOND_BLUE: f64 = 0.1176;
-
-    /// Colore per lo stato attivo del tasto 2º sotto apparenza chiara.
-    /// Variante chiara della stessa tinta scura/neutra a contrasto: `#424242` (RGB ~0.2588)
-    /// che mantiene leggibile il testo giallo `systemYellowColor` evitando l'effetto "scuro su chiaro" eccessivo.
-    pub const LIGHT_SECOND_ACTIVE_RED: f64 = 0.2588;
-    pub const LIGHT_SECOND_ACTIVE_GREEN: f64 = 0.2588;
-    pub const LIGHT_SECOND_ACTIVE_BLUE: f64 = 0.2588;
-
     /// Verifica se l'apparenza specificata è scura (DarkAqua o variante VibrantDark).
     #[must_use]
     pub fn is_dark_appearance(appearance: &NSAppearance) -> bool {
@@ -147,19 +135,6 @@ mod macos {
         }
     }
 
-    /// Colore ocra scuro `#856900` per il testo della funzione secondaria sotto apparenza chiara.
-    /// Valore sRGB (0.5216, 0.4118, 0.0) che mantiene la tonalità del giallo Apple (47.4°)
-    /// e supera la soglia di contrasto WCAG AA (>= 4.5:1) sullo sfondo del tasto `#F2F2F2`.
-    pub const LIGHT_SECOND_LABEL_RED: f64 = 0.5216;
-    pub const LIGHT_SECOND_LABEL_GREEN: f64 = 0.4118;
-    pub const LIGHT_SECOND_LABEL_BLUE: f64 = 0.0;
-
-    /// Opacità a riposo per l'etichetta secondaria in apparenza scura (~70%).
-    pub const DARK_SECOND_REST_ALPHA: f64 = 0.70;
-
-    /// Opacità a riposo per l'etichetta secondaria in apparenza chiara (1.0 per contrasto >= 4.5:1).
-    pub const LIGHT_SECOND_REST_ALPHA: f64 = 1.0;
-
     /// Colore per il testo della funzione secondaria sotto apparenza chiara (`#856900`).
     #[must_use]
     pub fn second_label_light_color() -> Retained<NSColor> {
@@ -188,69 +163,6 @@ mod macos {
         } else {
             second_label_light_color()
         }
-    }
-
-    /// Colore di sfondo sRGB del tasto in apparenza chiara (`#F2F2F2`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const LIGHT_BUTTON_BG_RED: f64 = 242.0 / 255.0;
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const LIGHT_BUTTON_BG_GREEN: f64 = 242.0 / 255.0;
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const LIGHT_BUTTON_BG_BLUE: f64 = 242.0 / 255.0;
-
-    /// Colore di sfondo sRGB del tasto in apparenza scura (`#3A3A3C`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const DARK_BUTTON_BG_RED: f64 = 58.0 / 255.0;
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const DARK_BUTTON_BG_GREEN: f64 = 58.0 / 255.0;
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const DARK_BUTTON_BG_BLUE: f64 = 60.0 / 255.0;
-
-    /// Converte una componente sRGB normalizzata [0.0, 1.0] in luminanza lineare (formula WCAG 2.1).
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn srgb_to_linear(c: f64) -> f64 {
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    }
-
-    /// Calcola la luminanza relativa di un colore sRGB (formula WCAG 2.1).
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn relative_luminance(r: f64, g: f64, b: f64) -> f64 {
-        0.2126 * srgb_to_linear(r) + 0.7152 * srgb_to_linear(g) + 0.0722 * srgb_to_linear(b)
-    }
-
-    /// Calcola il rapporto di contrasto WCAG 2.1 tra due luminanze relative: (L1 + 0.05) / (L2 + 0.05).
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn wcag_contrast_ratio(l1: f64, l2: f64) -> f64 {
-        let lighter = l1.max(l2);
-        let darker = l1.min(l2);
-        (lighter + 0.05) / (darker + 0.05)
-    }
-
-    /// Calcola il colore risultante dalla composizione alfa di un colore di primo piano
-    /// con un colore di sfondo opaco: `c_comp = alpha * c_fg + (1 - alpha) * c_bg`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub fn composite_over(
-        fg_r: f64,
-        fg_g: f64,
-        fg_b: f64,
-        alpha: f64,
-        bg_r: f64,
-        bg_g: f64,
-        bg_b: f64,
-    ) -> (f64, f64, f64) {
-        (
-            alpha * fg_r + (1.0 - alpha) * bg_r,
-            alpha * fg_g + (1.0 - alpha) * bg_g,
-            alpha * fg_b + (1.0 - alpha) * bg_b,
-        )
     }
 
     /// Crea il titolo attribuito per il tasto `2º`:

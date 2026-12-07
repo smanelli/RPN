@@ -8,6 +8,7 @@ pub mod action;
 pub mod capsule;
 pub mod catalog;
 pub mod cycle;
+pub mod design;
 pub mod genre;
 pub mod geometry;
 pub mod inverse;
@@ -22,6 +23,7 @@ pub use cycle::{
     ViewMode, angle_mode_as_str, angle_mode_from_str_lossy, angle_mode_label, base_as_str,
     base_from_str_lossy, next_angle_mode,
 };
+pub use design::*;
 pub use genre::KeyGenre;
 pub use geometry::*;
 pub use inverse::{INVERSE_PAIRS, InversePair};

@@ -917,4 +917,415 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn test_gtk_css_generated_matches_historical_css() {
+        let historical_css = r#"/* Stile base contenitore */
+window, .background {
+    background-color: #1e1e1e;
+    color: #ffffff;
+}
+
+.main-container {
+    background-color: #1e1e1e;
+    padding: 0;
+}
+
+.display-box {
+    margin-left: 16px;
+    margin-right: 16px;
+    margin-top: 4px;
+    margin-bottom: 8px;
+}
+
+.display-label-prefix {
+    font-family: monospace;
+    font-size: 20px;
+    font-weight: 400;
+    color: #8e8e93;
+    min-width: 28px;
+    padding-left: 2px;
+}
+
+.display-label-prefix.prefix-x {
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.display-label {
+    font-family: monospace;
+    font-size: 22px;
+    font-weight: 400;
+    color: #8e8e93;
+    padding-right: 4px;
+    min-height: 31px;
+}
+
+.display-label.display-label-x {
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.display-row-x {
+    border-radius: 4px;
+}
+
+.stack-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8e8e93;
+}
+
+.format-indicator-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #8e8e93;
+    margin-right: 8px;
+}
+
+.display-separator {
+    min-height: 1px;
+    background-color: #38383a;
+}
+
+button.calc-btn.menu-btn {
+    border-radius: 6px;
+    background-color: #2c2c2e;
+    color: #ffffff;
+    min-height: 24px;
+    min-width: 36px;
+    padding: 0 4px;
+}
+
+button.calc-btn.menu-btn:hover {
+    background-color: #3a3a3c;
+}
+
+/* Pulsanti base */
+button.calc-btn {
+    border-radius: 12px;
+    border: none;
+    background-image: none;
+    background-color: #3a3a3c;
+    color: #ffffff;
+    font-weight: 400;
+    box-shadow: none;
+    padding: 0;
+}
+
+button.calc-btn:hover {
+    background-color: #48484a;
+}
+
+button.calc-btn:active {
+    background-color: #636366;
+}
+
+button.calc-btn label {
+    color: #ffffff;
+}
+
+/* Commutatore della vista corrente (45x24, 11px font) */
+button.calc-btn.toggle-btn {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    border-radius: 8px;
+    min-width: 45px;
+    min-height: 24px;
+}
+
+/* Tasto 2º: a riposo giallo (#ffcc00), testo scuro; attivo bezel scuro e testo giallo */
+button.calc-btn.second-btn {
+    background-color: #ffcc00;
+    color: #1e1e1e;
+    border-radius: 8px;
+    font-weight: 700;
+    min-width: 76px;
+    min-height: 28px;
+}
+
+button.calc-btn.second-btn label {
+    color: #1e1e1e;
+    font-weight: 700;
+}
+
+button.calc-btn.second-btn:hover {
+    background-color: #ffd633;
+}
+
+button.calc-btn.second-btn.second-btn-active {
+    background-color: #1e1e1e;
+    border: 1px solid #ffcc00;
+    color: #ffcc00;
+}
+
+button.calc-btn.second-btn.second-btn-active label {
+    color: #ffcc00;
+}
+
+/* Capsule (40x28, 12px font) */
+button.calc-btn.capsule-btn {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    border-radius: 8px;
+    min-width: 40px;
+    min-height: 28px;
+    padding: 0;
+}
+
+button.calc-btn.capsule-btn label {
+    color: #ffffff;
+    font-size: 12px;
+}
+
+/* Tasti scientifici (76x76, due etichette stabili) */
+button.calc-btn.sci-btn {
+    min-width: 76px;
+    min-height: 76px;
+    border-radius: 12px;
+}
+
+/* Commutatore angolare Deg/Rad/Grad (44x24, 11px font) */
+button.calc-btn.angle-btn {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    border-radius: 8px;
+    min-width: 44px;
+    min-height: 24px;
+}
+
+/* Tasti basi numeriche (118x28, 13px font) */
+button.calc-btn.base-btn {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    border-radius: 10px;
+    min-width: 118px;
+    min-height: 28px;
+}
+
+/* Pulsanti parola a 64 bit (6x44, 9px font) */
+button.calc-btn.bit-btn {
+    background-color: #3a3a3c;
+    color: #ffffff;
+    border-radius: 2px;
+    min-width: 6px;
+    min-height: 44px;
+    padding: 0;
+    margin: 0;
+}
+
+button.calc-btn.bit-btn label {
+    font-size: 9px;
+    padding: 0;
+    margin: 0;
+}
+
+/* Pulsanti operazioni bit (76x42, 14px font) */
+button.calc-btn.bit-op-btn {
+    min-width: 76px;
+    min-height: 42px;
+    border-radius: 12px;
+}
+
+/* Tasti esadecimali A-F (76x76, 24px font) */
+button.calc-btn.hex-btn {
+    min-width: 76px;
+    min-height: 76px;
+    border-radius: 12px;
+}
+
+/* ===== TEMA CHIARO (Applicato quando la finestra ha classe theme-light) ===== */
+window.theme-light, .theme-light .main-container, .theme-light.background {
+    background-color: #f2f2f7;
+    color: #000000;
+}
+
+.theme-light .display-label-prefix {
+    color: #6e6e73;
+}
+
+.theme-light .display-label-prefix.prefix-x {
+    color: #000000;
+}
+
+.theme-light .display-label {
+    color: #6e6e73;
+}
+
+.theme-light .display-label.display-label-x {
+    color: #000000;
+}
+
+.theme-light .stack-label {
+    color: #6e6e73;
+}
+
+.theme-light .format-indicator-label {
+    color: #6e6e73;
+}
+
+.theme-light .display-separator {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn.menu-btn {
+    background-color: #e5e5ea;
+    color: #000000;
+}
+
+.theme-light button.calc-btn.menu-btn:hover {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.theme-light button.calc-btn:hover {
+    background-color: #e5e5ea;
+}
+
+.theme-light button.calc-btn:active {
+    background-color: #d1d1d6;
+}
+
+.theme-light button.calc-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.toggle-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.toggle-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.angle-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.angle-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.capsule-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.capsule-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.base-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.base-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.bit-btn {
+    background-color: #ffffff;
+    color: #000000;
+    border: 1px solid #d1d1d6;
+}
+
+.theme-light button.calc-btn.bit-btn label {
+    color: #000000;
+}
+
+.theme-light button.calc-btn.second-btn {
+    background-color: #ffcc00;
+    color: #1e1e1e;
+    border: none;
+}
+
+.theme-light button.calc-btn.second-btn label {
+    color: #1e1e1e;
+}
+
+.theme-light button.calc-btn.second-btn.second-btn-active {
+    background-color: #424242;
+    border: 1px solid #ffcc00;
+    color: #ffcc00;
+}
+
+.theme-light button.calc-btn.second-btn.second-btn-active label {
+    color: #ffcc00;
+}
+
+/* Pulsanti arancioni: identici in entrambi i temi */
+button.calc-btn.orange-btn, .theme-light button.calc-btn.orange-btn {
+    background-color: #ff9f0a;
+    color: #ffffff;
+    border: none;
+}
+
+button.calc-btn.orange-btn:hover, .theme-light button.calc-btn.orange-btn:hover {
+    background-color: #ffb340;
+}
+
+button.calc-btn.orange-btn:active, .theme-light button.calc-btn.orange-btn:active {
+    background-color: #c77700;
+}
+
+button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label {
+    color: #ffffff;
+}
+
+/* Dimensioni del testo dei pulsanti */
+button.calc-btn.font-24 label {
+    font-size: 24px;
+}
+
+button.calc-btn.font-21 label {
+    font-size: 21px;
+}
+
+button.calc-btn.font-20 label {
+    font-size: 20px;
+}
+
+button.calc-btn.font-18 label {
+    font-size: 18px;
+}
+
+button.calc-btn.font-16 label {
+    font-size: 16px;
+}
+
+button.calc-btn.font-14 label {
+    font-size: 14px;
+}
+
+button.calc-btn.font-13 label {
+    font-size: 13px;
+}
+
+button.calc-btn.font-12 label {
+    font-size: 12px;
+}
+
+button.calc-btn.font-11 label {
+    font-size: 11px;
+}
+
+button.calc-btn.font-9 label {
+    font-size: 9px;
+}
+"#;
+        assert_eq!(*crate::ui::CSS_DATA, historical_css);
+    }
 }

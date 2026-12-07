@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use gtk4::gdk;
 use gtk4::gio;
@@ -17,422 +18,495 @@ use crate::prefs::{
     save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
 };
 use crate::spec::{
-    ButtonSpec, CAPSULES, DISPLAY_ROW_PREFIXES, PendingOutcome, PendingState, SCI_SLOTS, ViewMode,
-    WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32,
-    WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32,
-    action_to_op, angle_button_spec, base_button_specs, bit_op_button_specs, capsule_button_specs,
-    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs, next_angle_mode,
-    option_key_to_action, scientific_action_for_slot, second_button_spec, toggle_button_spec,
+    BORDER_WIDTH_BUTTON, ButtonSpec, CAPSULES, COLOR_BLACK, COLOR_WHITE, CORNER_RADIUS_ANGLE,
+    CORNER_RADIUS_BASE, CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE, CORNER_RADIUS_DISPLAY_ROW_X,
+    CORNER_RADIUS_MENU, CORNER_RADIUS_SECOND, CORNER_RADIUS_STANDARD, CORNER_RADIUS_TOGGLE,
+    DARK_BUTTON_ACTIVE, DARK_BUTTON_BG, DARK_BUTTON_HOVER, DARK_DISPLAY_PREFIX,
+    DARK_DISPLAY_SEPARATOR, DARK_MENU_BUTTON_BG, DARK_WINDOW_BG, DISPLAY_MARGIN_BOTTOM,
+    DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP, DISPLAY_PREFIX_MIN_WIDTH,
+    DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST,
+    DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN,
+    FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD,
+    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, LIGHT_BUTTON_ACTIVE,
+    LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX,
+    LIGHT_DISPLAY_SEPARATOR, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG, ORANGE_OPERATOR_ACTIVE,
+    ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
+    SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
+    SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
+    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
+    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
+    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec, base_button_specs,
+    bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
+    key_to_action, keypad_button_specs, next_angle_mode, option_key_to_action,
+    scientific_action_for_slot, second_button_spec, toggle_button_spec,
 };
 
-/// Foglio di stile CSS dell'applicazione (supporto tema chiaro e scuro).
-const CSS_DATA: &str = r#"
-/* Stile base contenitore */
-window, .background {
-    background-color: #1e1e1e;
-    color: #ffffff;
-}
+/// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
+fn build_css_data() -> String {
+    format!(
+        r#"/* Stile base contenitore */
+window, .background {{
+    background-color: {dark_win_bg};
+    color: {white};
+}}
 
-.main-container {
-    background-color: #1e1e1e;
+.main-container {{
+    background-color: {dark_win_bg};
     padding: 0;
-}
+}}
 
-.display-box {
-    margin-left: 16px;
-    margin-right: 16px;
-    margin-top: 4px;
-    margin-bottom: 8px;
-}
+.display-box {{
+    margin-left: {disp_m_x:.0}px;
+    margin-right: {disp_m_x:.0}px;
+    margin-top: {disp_m_top:.0}px;
+    margin-bottom: {disp_m_bottom:.0}px;
+}}
 
-.display-label-prefix {
+.display-label-prefix {{
     font-family: monospace;
-    font-size: 20px;
-    font-weight: 400;
-    color: #8e8e93;
-    min-width: 28px;
+    font-size: {font_disp_pfx:.0}px;
+    font-weight: {weight_reg};
+    color: {dark_disp_pfx};
+    min-width: {disp_pfx_min_w:.0}px;
     padding-left: 2px;
-}
+}}
 
-.display-label-prefix.prefix-x {
-    color: #ffffff;
-    font-weight: 700;
-}
+.display-label-prefix.prefix-x {{
+    color: {white};
+    font-weight: {weight_bold};
+}}
 
-.display-label {
+.display-label {{
     font-family: monospace;
-    font-size: 22px;
-    font-weight: 400;
-    color: #8e8e93;
+    font-size: {font_disp_main:.0}px;
+    font-weight: {weight_reg};
+    color: {dark_disp_pfx};
     padding-right: 4px;
-    min-height: 31px;
-}
+    min-height: {disp_row_min_h:.0}px;
+}}
 
-.display-label.display-label-x {
-    color: #ffffff;
-    font-weight: 700;
-}
+.display-label.display-label-x {{
+    color: {white};
+    font-weight: {weight_bold};
+}}
 
-.display-row-x {
-    border-radius: 4px;
-}
+.display-row-x {{
+    border-radius: {radius_disp_x:.0}px;
+}}
 
-.stack-label {
-    font-size: 11px;
-    font-weight: 500;
-    color: #8e8e93;
-}
+.stack-label {{
+    font-size: {font_stack:.0}px;
+    font-weight: {weight_med};
+    color: {dark_disp_pfx};
+}}
 
-.format-indicator-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: #8e8e93;
+.format-indicator-label {{
+    font-size: {font_format:.0}px;
+    font-weight: {weight_semi};
+    color: {dark_disp_pfx};
     margin-right: 8px;
-}
+}}
 
-.display-separator {
-    min-height: 1px;
-    background-color: #38383a;
-}
+.display-separator {{
+    min-height: {sep_thick:.0}px;
+    background-color: {dark_sep};
+}}
 
-button.calc-btn.menu-btn {
-    border-radius: 6px;
-    background-color: #2c2c2e;
-    color: #ffffff;
+button.calc-btn.menu-btn {{
+    border-radius: {radius_menu:.0}px;
+    background-color: {dark_menu_bg};
+    color: {white};
     min-height: 24px;
     min-width: 36px;
     padding: 0 4px;
-}
+}}
 
-button.calc-btn.menu-btn:hover {
-    background-color: #3a3a3c;
-}
+button.calc-btn.menu-btn:hover {{
+    background-color: {dark_btn_bg};
+}}
 
 /* Pulsanti base */
-button.calc-btn {
-    border-radius: 12px;
+button.calc-btn {{
+    border-radius: {radius_std:.0}px;
     border: none;
     background-image: none;
-    background-color: #3a3a3c;
-    color: #ffffff;
-    font-weight: 400;
+    background-color: {dark_btn_bg};
+    color: {white};
+    font-weight: {weight_reg};
     box-shadow: none;
     padding: 0;
-}
+}}
 
-button.calc-btn:hover {
-    background-color: #48484a;
-}
+button.calc-btn:hover {{
+    background-color: {dark_btn_hov};
+}}
 
-button.calc-btn:active {
-    background-color: #636366;
-}
+button.calc-btn:active {{
+    background-color: {dark_btn_act};
+}}
 
-button.calc-btn label {
-    color: #ffffff;
-}
+button.calc-btn label {{
+    color: {white};
+}}
 
 /* Commutatore della vista corrente (45x24, 11px font) */
-button.calc-btn.toggle-btn {
-    background-color: #3a3a3c;
-    color: #ffffff;
-    border-radius: 8px;
+button.calc-btn.toggle-btn {{
+    background-color: {dark_btn_bg};
+    color: {white};
+    border-radius: {radius_tog:.0}px;
     min-width: 45px;
     min-height: 24px;
-}
+}}
 
 /* Tasto 2º: a riposo giallo (#ffcc00), testo scuro; attivo bezel scuro e testo giallo */
-button.calc-btn.second-btn {
-    background-color: #ffcc00;
-    color: #1e1e1e;
-    border-radius: 8px;
-    font-weight: 700;
+button.calc-btn.second-btn {{
+    background-color: {sec_rest_bg};
+    color: {dark_win_bg};
+    border-radius: {radius_sec:.0}px;
+    font-weight: {weight_bold};
     min-width: 76px;
     min-height: 28px;
-}
+}}
 
-button.calc-btn.second-btn label {
-    color: #1e1e1e;
-    font-weight: 700;
-}
+button.calc-btn.second-btn label {{
+    color: {dark_win_bg};
+    font-weight: {weight_bold};
+}}
 
-button.calc-btn.second-btn:hover {
-    background-color: #ffd633;
-}
+button.calc-btn.second-btn:hover {{
+    background-color: {sec_rest_hov};
+}}
 
-button.calc-btn.second-btn.second-btn-active {
-    background-color: #1e1e1e;
-    border: 1px solid #ffcc00;
-    color: #ffcc00;
-}
+button.calc-btn.second-btn.second-btn-active {{
+    background-color: {sec_dark_act_bg};
+    border: 1px solid {sec_act_border};
+    color: {sec_act_text};
+}}
 
-button.calc-btn.second-btn.second-btn-active label {
-    color: #ffcc00;
-}
+button.calc-btn.second-btn.second-btn-active label {{
+    color: {sec_act_text};
+}}
 
 /* Capsule (40x28, 12px font) */
-button.calc-btn.capsule-btn {
-    background-color: #3a3a3c;
-    color: #ffffff;
-    border-radius: 8px;
+button.calc-btn.capsule-btn {{
+    background-color: {dark_btn_bg};
+    color: {white};
+    border-radius: {radius_cap:.0}px;
     min-width: 40px;
     min-height: 28px;
     padding: 0;
-}
+}}
 
-button.calc-btn.capsule-btn label {
-    color: #ffffff;
-    font-size: 12px;
-}
+button.calc-btn.capsule-btn label {{
+    color: {white};
+    font-size: {font_cap:.0}px;
+}}
 
 /* Tasti scientifici (76x76, due etichette stabili) */
-button.calc-btn.sci-btn {
+button.calc-btn.sci-btn {{
     min-width: 76px;
     min-height: 76px;
-    border-radius: 12px;
-}
+    border-radius: {radius_std:.0}px;
+}}
 
 /* Commutatore angolare Deg/Rad/Grad (44x24, 11px font) */
-button.calc-btn.angle-btn {
-    background-color: #3a3a3c;
-    color: #ffffff;
-    border-radius: 8px;
+button.calc-btn.angle-btn {{
+    background-color: {dark_btn_bg};
+    color: {white};
+    border-radius: {radius_ang:.0}px;
     min-width: 44px;
     min-height: 24px;
-}
+}}
 
 /* Tasti basi numeriche (118x28, 13px font) */
-button.calc-btn.base-btn {
-    background-color: #3a3a3c;
-    color: #ffffff;
-    border-radius: 10px;
+button.calc-btn.base-btn {{
+    background-color: {dark_btn_bg};
+    color: {white};
+    border-radius: {radius_base:.0}px;
     min-width: 118px;
     min-height: 28px;
-}
+}}
 
 /* Pulsanti parola a 64 bit (6x44, 9px font) */
-button.calc-btn.bit-btn {
-    background-color: #3a3a3c;
-    color: #ffffff;
-    border-radius: 2px;
+button.calc-btn.bit-btn {{
+    background-color: {dark_btn_bg};
+    color: {white};
+    border-radius: {radius_bit:.0}px;
     min-width: 6px;
     min-height: 44px;
     padding: 0;
     margin: 0;
-}
+}}
 
-button.calc-btn.bit-btn label {
-    font-size: 9px;
+button.calc-btn.bit-btn label {{
+    font-size: {font_bit:.0}px;
     padding: 0;
     margin: 0;
-}
+}}
 
 /* Pulsanti operazioni bit (76x42, 14px font) */
-button.calc-btn.bit-op-btn {
+button.calc-btn.bit-op-btn {{
     min-width: 76px;
     min-height: 42px;
-    border-radius: 12px;
-}
+    border-radius: {radius_std:.0}px;
+}}
 
 /* Tasti esadecimali A-F (76x76, 24px font) */
-button.calc-btn.hex-btn {
+button.calc-btn.hex-btn {{
     min-width: 76px;
     min-height: 76px;
-    border-radius: 12px;
-}
+    border-radius: {radius_std:.0}px;
+}}
 
 /* ===== TEMA CHIARO (Applicato quando la finestra ha classe theme-light) ===== */
-window.theme-light, .theme-light .main-container, .theme-light.background {
-    background-color: #f2f2f7;
-    color: #000000;
-}
+window.theme-light, .theme-light .main-container, .theme-light.background {{
+    background-color: {light_win_bg};
+    color: {black};
+}}
 
-.theme-light .display-label-prefix {
-    color: #6e6e73;
-}
+.theme-light .display-label-prefix {{
+    color: {light_disp_pfx};
+}}
 
-.theme-light .display-label-prefix.prefix-x {
-    color: #000000;
-}
+.theme-light .display-label-prefix.prefix-x {{
+    color: {black};
+}}
 
-.theme-light .display-label {
-    color: #6e6e73;
-}
+.theme-light .display-label {{
+    color: {light_disp_pfx};
+}}
 
-.theme-light .display-label.display-label-x {
-    color: #000000;
-}
+.theme-light .display-label.display-label-x {{
+    color: {black};
+}}
 
-.theme-light .stack-label {
-    color: #6e6e73;
-}
+.theme-light .stack-label {{
+    color: {light_disp_pfx};
+}}
 
-.theme-light .format-indicator-label {
-    color: #6e6e73;
-}
+.theme-light .format-indicator-label {{
+    color: {light_disp_pfx};
+}}
 
-.theme-light .display-separator {
-    background-color: #d1d1d6;
-}
+.theme-light .display-separator {{
+    background-color: {light_sep};
+}}
 
-.theme-light button.calc-btn.menu-btn {
-    background-color: #e5e5ea;
-    color: #000000;
-}
+.theme-light button.calc-btn.menu-btn {{
+    background-color: {light_menu_bg};
+    color: {black};
+}}
 
-.theme-light button.calc-btn.menu-btn:hover {
-    background-color: #d1d1d6;
-}
+.theme-light button.calc-btn.menu-btn:hover {{
+    background-color: {light_sep};
+}}
 
-.theme-light button.calc-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
+.theme-light button.calc-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
+}}
 
-.theme-light button.calc-btn:hover {
-    background-color: #e5e5ea;
-}
+.theme-light button.calc-btn:hover {{
+    background-color: {light_btn_hov};
+}}
 
-.theme-light button.calc-btn:active {
-    background-color: #d1d1d6;
-}
+.theme-light button.calc-btn:active {{
+    background-color: {light_btn_act};
+}}
 
-.theme-light button.calc-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.toggle-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
-}
+.theme-light button.calc-btn.toggle-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
+}}
 
-.theme-light button.calc-btn.toggle-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn.toggle-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.angle-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
-}
+.theme-light button.calc-btn.angle-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
+}}
 
-.theme-light button.calc-btn.angle-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn.angle-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.capsule-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
-}
+.theme-light button.calc-btn.capsule-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
+}}
 
-.theme-light button.calc-btn.capsule-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn.capsule-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.base-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
-}
+.theme-light button.calc-btn.base-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
+}}
 
-.theme-light button.calc-btn.base-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn.base-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.bit-btn {
-    background-color: #ffffff;
-    color: #000000;
-    border: 1px solid #d1d1d6;
-}
+.theme-light button.calc-btn.bit-btn {{
+    background-color: {light_btn_bg};
+    color: {black};
+    border: {btn_border_w:.0}px solid {light_btn_border};
+}}
 
-.theme-light button.calc-btn.bit-btn label {
-    color: #000000;
-}
+.theme-light button.calc-btn.bit-btn label {{
+    color: {black};
+}}
 
-.theme-light button.calc-btn.second-btn {
-    background-color: #ffcc00;
-    color: #1e1e1e;
+.theme-light button.calc-btn.second-btn {{
+    background-color: {sec_rest_bg};
+    color: {dark_win_bg};
     border: none;
-}
+}}
 
-.theme-light button.calc-btn.second-btn label {
-    color: #1e1e1e;
-}
+.theme-light button.calc-btn.second-btn label {{
+    color: {dark_win_bg};
+}}
 
-.theme-light button.calc-btn.second-btn.second-btn-active {
-    background-color: #424242;
-    border: 1px solid #ffcc00;
-    color: #ffcc00;
-}
+.theme-light button.calc-btn.second-btn.second-btn-active {{
+    background-color: {sec_light_act_bg};
+    border: 1px solid {sec_act_border};
+    color: {sec_act_text};
+}}
 
-.theme-light button.calc-btn.second-btn.second-btn-active label {
-    color: #ffcc00;
-}
+.theme-light button.calc-btn.second-btn.second-btn-active label {{
+    color: {sec_act_text};
+}}
 
 /* Pulsanti arancioni: identici in entrambi i temi */
-button.calc-btn.orange-btn, .theme-light button.calc-btn.orange-btn {
-    background-color: #ff9f0a;
-    color: #ffffff;
+button.calc-btn.orange-btn, .theme-light button.calc-btn.orange-btn {{
+    background-color: {orange_bg};
+    color: {white};
     border: none;
-}
+}}
 
-button.calc-btn.orange-btn:hover, .theme-light button.calc-btn.orange-btn:hover {
-    background-color: #ffb340;
-}
+button.calc-btn.orange-btn:hover, .theme-light button.calc-btn.orange-btn:hover {{
+    background-color: {orange_hov};
+}}
 
-button.calc-btn.orange-btn:active, .theme-light button.calc-btn.orange-btn:active {
-    background-color: #c77700;
-}
+button.calc-btn.orange-btn:active, .theme-light button.calc-btn.orange-btn:active {{
+    background-color: {orange_act};
+}}
 
-button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label {
-    color: #ffffff;
-}
+button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label {{
+    color: {white};
+}}
 
 /* Dimensioni del testo dei pulsanti */
-button.calc-btn.font-24 label {
+button.calc-btn.font-24 label {{
     font-size: 24px;
-}
+}}
 
-button.calc-btn.font-21 label {
+button.calc-btn.font-21 label {{
     font-size: 21px;
-}
+}}
 
-button.calc-btn.font-20 label {
+button.calc-btn.font-20 label {{
     font-size: 20px;
-}
+}}
 
-button.calc-btn.font-18 label {
+button.calc-btn.font-18 label {{
     font-size: 18px;
-}
+}}
 
-button.calc-btn.font-16 label {
+button.calc-btn.font-16 label {{
     font-size: 16px;
-}
+}}
 
-button.calc-btn.font-14 label {
+button.calc-btn.font-14 label {{
     font-size: 14px;
-}
+}}
 
-button.calc-btn.font-13 label {
+button.calc-btn.font-13 label {{
     font-size: 13px;
-}
+}}
 
-button.calc-btn.font-12 label {
+button.calc-btn.font-12 label {{
     font-size: 12px;
-}
+}}
 
-button.calc-btn.font-11 label {
+button.calc-btn.font-11 label {{
     font-size: 11px;
+}}
+
+button.calc-btn.font-9 label {{
+    font-size: 9px;
+}}
+"#,
+        dark_win_bg = DARK_WINDOW_BG.as_hex(),
+        light_win_bg = LIGHT_WINDOW_BG.as_hex(),
+        white = COLOR_WHITE.as_hex(),
+        black = COLOR_BLACK.as_hex(),
+        dark_disp_pfx = DARK_DISPLAY_PREFIX.as_hex(),
+        light_disp_pfx = LIGHT_DISPLAY_PREFIX.as_hex(),
+        dark_sep = DARK_DISPLAY_SEPARATOR.as_hex(),
+        light_sep = LIGHT_DISPLAY_SEPARATOR.as_hex(),
+        dark_menu_bg = DARK_MENU_BUTTON_BG.as_hex(),
+        light_menu_bg = LIGHT_MENU_BUTTON_BG.as_hex(),
+        dark_btn_bg = DARK_BUTTON_BG.as_hex(),
+        dark_btn_hov = DARK_BUTTON_HOVER.as_hex(),
+        dark_btn_act = DARK_BUTTON_ACTIVE.as_hex(),
+        light_btn_bg = LIGHT_BUTTON_BG_GTK.as_hex(),
+        light_btn_hov = LIGHT_BUTTON_HOVER.as_hex(),
+        light_btn_act = LIGHT_BUTTON_ACTIVE.as_hex(),
+        light_btn_border = LIGHT_BUTTON_BORDER.as_hex(),
+        sec_rest_bg = SECOND_BUTTON_REST_BG.as_hex(),
+        sec_rest_hov = SECOND_BUTTON_REST_HOVER.as_hex(),
+        sec_dark_act_bg = SECOND_BUTTON_DARK_ACTIVE_BG.as_hex(),
+        sec_light_act_bg = SECOND_BUTTON_LIGHT_ACTIVE_BG.as_hex(),
+        sec_act_border = SECOND_BUTTON_ACTIVE_BORDER.as_hex(),
+        sec_act_text = SECOND_BUTTON_ACTIVE_TEXT.as_hex(),
+        orange_bg = ORANGE_OPERATOR_BG.as_hex(),
+        orange_hov = ORANGE_OPERATOR_HOVER.as_hex(),
+        orange_act = ORANGE_OPERATOR_ACTIVE.as_hex(),
+        disp_m_x = DISPLAY_MARGIN_HORIZONTAL,
+        disp_m_top = DISPLAY_MARGIN_TOP,
+        disp_m_bottom = DISPLAY_MARGIN_BOTTOM,
+        font_disp_pfx = FONT_SIZE_DISPLAY_PREFIX,
+        disp_pfx_min_w = DISPLAY_PREFIX_MIN_WIDTH,
+        disp_row_min_h = DISPLAY_ROW_MIN_HEIGHT,
+        font_disp_main = FONT_SIZE_DISPLAY_MAIN,
+        font_stack = FONT_SIZE_STACK_LABEL,
+        font_format = FONT_SIZE_FORMAT_INDICATOR,
+        font_cap = FONT_SIZE_CAPSULE,
+        font_bit = FONT_SIZE_BIT,
+        radius_disp_x = CORNER_RADIUS_DISPLAY_ROW_X,
+        radius_menu = CORNER_RADIUS_MENU,
+        radius_std = CORNER_RADIUS_STANDARD,
+        radius_base = CORNER_RADIUS_BASE,
+        radius_cap = CORNER_RADIUS_CAPSULE,
+        radius_tog = CORNER_RADIUS_TOGGLE,
+        radius_ang = CORNER_RADIUS_ANGLE,
+        radius_sec = CORNER_RADIUS_SECOND,
+        radius_bit = CORNER_RADIUS_BIT,
+        btn_border_w = BORDER_WIDTH_BUTTON,
+        sep_thick = SEPARATOR_THICKNESS,
+        weight_reg = FONT_WEIGHT_REGULAR,
+        weight_med = FONT_WEIGHT_MEDIUM,
+        weight_semi = FONT_WEIGHT_SEMIBOLD,
+        weight_bold = FONT_WEIGHT_BOLD,
+    )
 }
 
-button.calc-btn.font-9 label {
-    font-size: 9px;
-}
-"#;
+/// Foglio di stile CSS dell'applicazione costruito dai token condivisi di `rpn_layout::design`.
+pub static CSS_DATA: LazyLock<String> = LazyLock::new(build_css_data);
 
 /// Imposta o aggiorna la visualizzazione a due righe su un pulsante con Pango markup.
 pub fn update_dual_label(btn: &gtk4::Button, top_text: &str, bot_text: &str, is_second: bool) {
@@ -449,19 +523,23 @@ pub fn update_dual_label_styled(
     is_dark: bool,
 ) {
     let top_color = if is_second {
-        "#ffd60a"
+        DUAL_LABEL_TOP_ACTIVE.as_hex()
     } else if is_dark {
-        "#e6c300"
+        DUAL_LABEL_TOP_DARK_REST.as_hex()
     } else {
-        "#b27b00"
+        DUAL_LABEL_TOP_LIGHT_REST.as_hex()
     };
 
     let bot_color = if is_second {
-        if is_dark { "#8e8e93" } else { "#6e6e73" }
+        if is_dark {
+            DARK_DISPLAY_PREFIX.as_hex()
+        } else {
+            LIGHT_DISPLAY_PREFIX.as_hex()
+        }
     } else if is_dark {
-        "#ffffff"
+        COLOR_WHITE.as_hex()
     } else {
-        "#000000"
+        COLOR_BLACK.as_hex()
     };
 
     let top_weight = if is_second { "weight=\"bold\"" } else { "" };
@@ -1295,7 +1373,7 @@ pub fn build_ui(
 ) -> (libadwaita::ApplicationWindow, AppController) {
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
-    provider.load_from_data(CSS_DATA);
+    provider.load_from_data(&CSS_DATA);
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
@@ -2113,9 +2191,11 @@ pub fn dump_window_to_png(
     let is_dark = libadwaita::StyleManager::default().is_dark();
     let rect = gtk4::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
     let bg_color = if is_dark {
-        gdk::RGBA::new(30.0 / 255.0, 30.0 / 255.0, 30.0 / 255.0, 1.0)
+        let (r, g, b) = DARK_WINDOW_BG.to_srgb_f64();
+        gdk::RGBA::new(r as f32, g as f32, b as f32, 1.0)
     } else {
-        gdk::RGBA::new(242.0 / 255.0, 242.0 / 255.0, 247.0 / 255.0, 1.0)
+        let (r, g, b) = LIGHT_WINDOW_BG.to_srgb_f64();
+        gdk::RGBA::new(r as f32, g as f32, b as f32, 1.0)
     };
     snapshot.append_color(&bg_color, &rect);
 
