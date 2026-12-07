@@ -456,13 +456,22 @@ mod tests {
                 panic!("Atteso valore reale 8.0 in cima allo stack");
             }
 
-            // 5. Invia Backspace (VK_BACK = 0x08): con buffer vuoto fa Drop dello stack
+            // 5. Backspace (VK_BACK = 0x08) con buffer vuoto: NON fa drop dell'elemento, applica
+            // `Op::ClearX` (cima = 0). Regola documentata in hp-stack-enter-lastx-clx.md («buffer
+            // non vuoto -> backspace, altrimenti `Op::ClearX`») ed e' cio' che fa la UI macOS;
+            // l'oracolo (la CLI) lo conferma: `5 enter 3 + clx` -> [0], un solo elemento a zero.
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x08)), Some(LPARAM(0)));
             assert_eq!(
                 (*state_ptr).engine.stack().len(),
-                0,
-                "Backspace con buffer vuoto fa drop dell'elemento"
+                1,
+                "Backspace con buffer vuoto applica ClearX: la pila resta di un elemento"
             );
+            let top_is_zero = match (*state_ptr).engine.top() {
+                Some(rpn_core::Value::Real(v)) => v.abs() < 1e-12,
+                Some(rpn_core::Value::Int(i)) => i == 0,
+                _ => false,
+            };
+            assert!(top_is_zero, "Dopo ClearX la cima deve valere 0");
 
             // 6. Invia '7' poi Escape (VK_ESCAPE = 0x1B): azzera
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x37)), Some(LPARAM(0)));
