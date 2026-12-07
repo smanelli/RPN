@@ -765,6 +765,19 @@ impl Win32Controller {
     }
 }
 
+/// Calcola il valore a 64 bit da visualizzare nella barra dei bit della vista programmatore.
+///
+/// Legge prioritariamente il buffer di digitazione interpretato nella base corrente;
+/// se il buffer è vuoto ricade sul valore intero in cima alla pila.
+#[must_use]
+pub fn bit_value_for_display(controller: &Win32Controller) -> Option<u64> {
+    rpn_core::int_value_for_bits(
+        &controller.buffer,
+        controller.engine.base(),
+        controller.engine.top().as_ref(),
+    )
+}
+
 /// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista.
 #[must_use]
 pub fn interactive_keys_for_view(
@@ -2532,6 +2545,66 @@ mod tests {
         ctrl.handle_action("2");
         ctrl.handle_action(">>");
         assert_eq!(ctrl.engine.top(), Some(Value::Int(2)));
+    }
+
+    #[test]
+    fn test_programmer_bits_read_digitizing_buffer() {
+        let mut ctrl = Win32Controller::new(
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+
+        // 1. In vista programmatore digita "5": pila vuota, bit_value deve dare Some(5)
+        ctrl.handle_action("5");
+        assert_eq!(
+            ctrl.engine.stack().len(),
+            0,
+            "la pila deve essere vuota finché si digita"
+        );
+        assert_eq!(ctrl.buffer, "5");
+        assert_eq!(
+            bit_value_for_display(&ctrl),
+            Some(5),
+            "I bit devono leggere il numero che si sta digitando (5) anche a pila vuota"
+        );
+
+        // 2. Poi Enter: la pila ha il valore, il buffer è vuoto, il valore dei bit resta 5
+        ctrl.handle_action("enter");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Int(5)),
+            "la pila contiene ora il valore 5"
+        );
+        assert!(
+            ctrl.buffer.is_empty(),
+            "il buffer deve essere vuoto dopo Enter"
+        );
+        assert_eq!(
+            bit_value_for_display(&ctrl),
+            Some(5),
+            "Dopo Enter i bit devono ricadere sulla cima della pila (5)"
+        );
+
+        // 3. In base esadecimale digita "F": bit_value deve dare Some(15)
+        ctrl.set_base(Base::Hex);
+        ctrl.handle_action("F");
+        assert_eq!(ctrl.buffer, "F");
+        assert_eq!(
+            bit_value_for_display(&ctrl),
+            Some(15),
+            "In HEX, digitando F i bit devono mostrare 15 prioritariamente rispetto alla pila"
+        );
+
+        // 4. Enter in HEX: la pila ha il valore e il buffer è vuoto, il bit resta 15
+        ctrl.handle_action("enter");
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(
+            bit_value_for_display(&ctrl),
+            Some(15),
+            "Dopo Enter in HEX il valore resta 15 dalla cima della pila"
+        );
     }
 
     #[test]

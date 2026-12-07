@@ -621,6 +621,129 @@ pub struct AppState {
 #[derive(Clone)]
 pub struct AppController(pub Rc<AppState>);
 
+/// Calcola il valore a 64 bit da visualizzare nella barra dei bit della vista programmatore.
+///
+/// Legge prioritariamente il buffer di digitazione interpretato nella base corrente;
+/// se il buffer è vuoto ricade sul valore intero in cima alla pila.
+#[must_use]
+pub fn bit_value_for_display(engine: &Engine, buffer: &str) -> Option<u64> {
+    rpn_core::int_value_for_bits(buffer, engine.base(), engine.top().as_ref())
+}
+
+/// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
+pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) {
+    if !buffer.is_empty() {
+        let normalized = buffer.replace(',', ".");
+        if let Err(err) = engine.eval_line(&normalized) {
+            eprintln!("rpn: {err}");
+        }
+        buffer.clear();
+    }
+}
+
+/// Gestione logica dell'input su engine, buffer e pending state, senza dipendere dai widget GTK.
+pub fn handle_action_core(
+    engine: &mut Engine,
+    buffer: &mut String,
+    pending: &mut PendingState,
+    is_second: bool,
+    action: &str,
+) {
+    // 1. Se siamo in attesa (STO, STO+op o RCL), gestisci l'esito della macchina a stati
+    if let Some((outcome, next_state)) = pending.handle_key(action) {
+        *pending = next_state;
+        match outcome {
+            PendingOutcome::Execute(cmd) => {
+                if let Err(err) = engine.apply_command(cmd) {
+                    eprintln!("rpn: {err}");
+                }
+            }
+            PendingOutcome::CancelAndClear => {
+                engine.clear();
+                buffer.clear();
+            }
+            PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
+        }
+        return;
+    }
+
+    // 2. Azioni standard a riposo
+    match action {
+        "1" => {
+            if is_second {
+                push_number_buf(engine, buffer);
+                if let Err(err) = engine.apply(Op::Pi) {
+                    eprintln!("rpn: {err}");
+                }
+            } else {
+                buffer.push('1');
+            }
+        }
+        "2" => {
+            if is_second {
+                push_number_buf(engine, buffer);
+                if let Err(err) = engine.apply(Op::E) {
+                    eprintln!("rpn: {err}");
+                }
+            } else {
+                buffer.push('2');
+            }
+        }
+        "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F" | "," | "." => {
+            buffer.push_str(action);
+        }
+        "C_hex" => {
+            buffer.push('C');
+        }
+        "enter" | "Enter" | "ENTER↑" => {
+            push_number_buf(engine, buffer);
+            if let Err(err) = engine.apply(Op::Enter) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "C" => {
+            engine.clear();
+            buffer.clear();
+        }
+        "⌫" | "Backspace" => {
+            if is_second {
+                buffer.clear();
+                if let Err(err) = engine.apply(Op::ClearX) {
+                    eprintln!("rpn: {err}");
+                }
+            } else if !buffer.is_empty() {
+                buffer.pop();
+            } else if let Err(err) = engine.apply(Op::ClearX) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "CLX" | "clx" | "CLx" => {
+            buffer.clear();
+            if let Err(err) = engine.apply(Op::ClearX) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "STO" => {
+            push_number_buf(engine, buffer);
+            *pending = PendingState::Store;
+        }
+        "RCL" => {
+            push_number_buf(engine, buffer);
+            *pending = PendingState::Recall;
+        }
+        _ => {
+            if let Some(op) = action_to_op(action) {
+                push_number_buf(engine, buffer);
+                if let Err(err) = engine.apply(op) {
+                    eprintln!("rpn: {err}");
+                }
+            } else {
+                eprintln!("rpn: tasto non riconosciuto: '{action}'");
+            }
+        }
+    }
+}
+
 impl AppController {
     #[must_use]
     pub fn new(
@@ -845,10 +968,9 @@ impl AppController {
                 }
             }
 
-            let int_val_opt = match engine.top() {
-                Some(Value::Int(i)) => Some(i as u64),
-                _ => None,
-            };
+            let int_val_opt = bit_value_for_display(&engine, &buffer);
+            drop(engine);
+            drop(buffer);
             for (idx, btn) in self.0.widgets.programmer_bit_buttons.iter().enumerate() {
                 let bit_pos = 63 - idx;
                 let is_one = if let Some(val) = int_val_opt {
@@ -1200,101 +1322,12 @@ impl AppController {
 
     /// Gestione centralizzata dell'input (tasti a video e tastiera fisica).
     pub fn handle_action(&self, action: &str) {
+        let is_second = *self.0.second_function.borrow();
         let mut pending = self.0.pending.borrow_mut();
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
 
-        // 1. Se siamo in attesa (STO, STO+op o RCL), gestisci l'esito della macchina a stati
-        if let Some((outcome, next_state)) = pending.handle_key(action) {
-            *pending = next_state;
-            match outcome {
-                PendingOutcome::Execute(cmd) => {
-                    if let Err(err) = engine.apply_command(cmd) {
-                        eprintln!("rpn: {err}");
-                    }
-                }
-                PendingOutcome::CancelAndClear => {
-                    engine.clear();
-                    buffer.clear();
-                }
-                PendingOutcome::CancelAndIgnore => {}
-                PendingOutcome::Continue => {}
-            }
-            drop(pending);
-            drop(engine);
-            drop(buffer);
-            self.update_display();
-            return;
-        }
-
-        // 2. Azioni standard a riposo
         match action {
-            "1" => {
-                let is_second = *self.0.second_function.borrow();
-                if is_second {
-                    Self::push_number(&mut engine, &mut buffer);
-                    if let Err(err) = engine.apply(Op::Pi) {
-                        eprintln!("rpn: {err}");
-                    }
-                } else {
-                    buffer.push('1');
-                }
-            }
-            "2" => {
-                let is_second = *self.0.second_function.borrow();
-                if is_second {
-                    Self::push_number(&mut engine, &mut buffer);
-                    if let Err(err) = engine.apply(Op::E) {
-                        eprintln!("rpn: {err}");
-                    }
-                } else {
-                    buffer.push('2');
-                }
-            }
-            "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F" | ","
-            | "." => {
-                buffer.push_str(action);
-            }
-            "C_hex" => {
-                buffer.push('C');
-            }
-            "enter" | "Enter" | "ENTER↑" => {
-                Self::push_number(&mut engine, &mut buffer);
-                if let Err(err) = engine.apply(Op::Enter) {
-                    eprintln!("rpn: {err}");
-                }
-            }
-            "C" => {
-                engine.clear();
-                buffer.clear();
-            }
-            "⌫" | "Backspace" => {
-                let is_second = *self.0.second_function.borrow();
-                if is_second {
-                    buffer.clear();
-                    if let Err(err) = engine.apply(Op::ClearX) {
-                        eprintln!("rpn: {err}");
-                    }
-                } else if !buffer.is_empty() {
-                    buffer.pop();
-                } else if let Err(err) = engine.apply(Op::ClearX) {
-                    eprintln!("rpn: {err}");
-                }
-            }
-            "CLX" | "clx" | "CLx" => {
-                buffer.clear();
-                if let Err(err) = engine.apply(Op::ClearX) {
-                    eprintln!("rpn: {err}");
-                }
-            }
-            "STO" => {
-                Self::push_number(&mut engine, &mut buffer);
-                *pending = PendingState::Store;
-            }
-            "RCL" => {
-                Self::push_number(&mut engine, &mut buffer);
-                *pending = PendingState::Recall;
-            }
             "2º" => {
                 drop(pending);
                 drop(engine);
@@ -1317,14 +1350,7 @@ impl AppController {
                 return;
             }
             _ => {
-                if let Some(op) = action_to_op(action) {
-                    Self::push_number(&mut engine, &mut buffer);
-                    if let Err(err) = engine.apply(op) {
-                        eprintln!("rpn: {err}");
-                    }
-                } else {
-                    eprintln!("rpn: tasto non riconosciuto: '{action}'");
-                }
+                handle_action_core(&mut engine, &mut buffer, &mut pending, is_second, action);
             }
         }
 
@@ -1374,13 +1400,7 @@ impl AppController {
 
     /// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
     fn push_number(engine: &mut Engine, buffer: &mut String) {
-        if !buffer.is_empty() {
-            let normalized = buffer.replace(',', ".");
-            if let Err(err) = engine.eval_line(&normalized) {
-                eprintln!("rpn: {err}");
-            }
-            buffer.clear();
-        }
+        push_number_buf(engine, buffer);
     }
 
     /// Esegue l'annullamento (Undo) dell'ultima operazione effettuata.

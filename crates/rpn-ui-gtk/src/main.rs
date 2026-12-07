@@ -885,6 +885,71 @@ mod tests {
     }
 
     #[test]
+    fn test_programmer_bits_read_digitizing_buffer() {
+        use crate::ui::{bit_value_for_display, handle_action_core};
+        use rpn_core::{Base, Engine, NumberMode, Value};
+
+        let mut engine = Engine::new();
+        engine.set_number_mode(NumberMode::Integer);
+        engine.set_base(Base::Dec);
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, false, $act);
+            };
+        }
+
+        // 1. In vista programmatore, digita "5": pila vuota, bit_value deve dare Some(5)
+        handle_action!("5");
+        assert_eq!(
+            engine.stack().len(),
+            0,
+            "la pila deve essere vuota finché si digita"
+        );
+        assert_eq!(buffer, "5");
+        assert_eq!(
+            bit_value_for_display(&engine, &buffer),
+            Some(5),
+            "I bit devono leggere il numero che si sta digitando (5) anche a pila vuota"
+        );
+
+        // 2. Poi Enter: la pila ha il valore, il buffer è vuoto, il valore dei bit resta 5
+        handle_action!("enter");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Int(5)),
+            "la pila contiene ora il valore 5"
+        );
+        assert!(buffer.is_empty(), "il buffer deve essere vuoto dopo Enter");
+        assert_eq!(
+            bit_value_for_display(&engine, &buffer),
+            Some(5),
+            "Dopo Enter i bit devono ricadere sulla cima della pila (5)"
+        );
+
+        // 3. In base esadecimale digita "F": bit_value deve dare Some(15)
+        engine.set_base(Base::Hex);
+        handle_action!("F");
+        assert_eq!(buffer, "F");
+        assert_eq!(
+            bit_value_for_display(&engine, &buffer),
+            Some(15),
+            "In HEX, digitando F i bit devono mostrare 15 prioritariamente rispetto alla pila"
+        );
+
+        // 4. Enter in HEX: la pila ha il valore e il buffer è vuoto, il bit resta 15
+        handle_action!("enter");
+        assert!(buffer.is_empty());
+        assert_eq!(
+            bit_value_for_display(&engine, &buffer),
+            Some(15),
+            "Dopo Enter in HEX il valore resta 15 dalla cima della pila"
+        );
+    }
+
+    #[test]
     fn test_appearance_mode_cycle_and_mappings() {
         use crate::prefs::AppearanceMode;
 

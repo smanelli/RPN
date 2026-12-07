@@ -15,7 +15,8 @@ pub mod win {
     use std::ffi::c_void;
     use std::path::Path;
 
-    use rpn_core::{AngleMode, DisplayFormat, Value};
+    use crate::spec::bit_value_for_display;
+    use rpn_core::{AngleMode, DisplayFormat};
     use rpn_layout::design::{
         DARK_WINDOW_BG, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST, KeyRole, KeyVisualState,
         LIGHT_BUTTON_BG_GTK, corner_radius_for_role, display_colors, role_style,
@@ -794,6 +795,7 @@ pub mod win {
         );
         let (_, win_h) = window_dimensions_for_view(state.controller.view_mode);
         let win_h_f64 = win_h as f64;
+        let bit_display_val = bit_value_for_display(&state.controller);
 
         for key in &keys {
             let x_dip = key.spec.x;
@@ -819,9 +821,9 @@ pub mod win {
                 }
                 KeyRole::ProgrammerBit => {
                     if let Action::ToggleBit(bit) = key.primary_action {
-                        match state.controller.engine.top() {
-                            Some(Value::Int(i)) => ((i >> bit) & 1) == 1,
-                            _ => false,
+                        match bit_display_val {
+                            Some(val) => ((val >> bit) & 1) == 1,
+                            None => false,
                         }
                     } else {
                         false

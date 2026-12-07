@@ -46,8 +46,11 @@ mod macos {
         MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
         NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
     };
+    #[allow(unused_imports)]
+    pub use rpn_core::parse_int_buffer;
     pub use rpn_core::{
         AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
+        int_value_for_bits,
     };
     pub use rpn_layout::*;
 
@@ -320,45 +323,6 @@ mod macos {
             "eng" => DisplayFormat::Eng,
             "frac" => DisplayFormat::Frac,
             _ => DisplayFormat::Norm,
-        }
-    }
-
-    /// Effettua il parsing di un numero intero dal buffer nella base attiva per la barra dei 64 bit.
-    #[must_use]
-    pub fn parse_int_buffer(buffer: &str, base: Base) -> Option<u64> {
-        let s = buffer.trim();
-        if s.is_empty() {
-            return None;
-        }
-        match base {
-            Base::Hex => {
-                let s = s
-                    .strip_prefix("0x")
-                    .or_else(|| s.strip_prefix("0X"))
-                    .unwrap_or(s);
-                u64::from_str_radix(s, 16).ok()
-            }
-            Base::Dec => {
-                if let Ok(i) = s.parse::<i64>() {
-                    Some(i as u64)
-                } else {
-                    s.parse::<u64>().ok()
-                }
-            }
-            Base::Oct => {
-                let s = s
-                    .strip_prefix("0o")
-                    .or_else(|| s.strip_prefix("0O"))
-                    .unwrap_or(s);
-                u64::from_str_radix(s, 8).ok()
-            }
-            Base::Bin => {
-                let s = s
-                    .strip_prefix("0b")
-                    .or_else(|| s.strip_prefix("0B"))
-                    .unwrap_or(s);
-                u64::from_str_radix(s, 2).ok()
-            }
         }
     }
 
@@ -2060,14 +2024,7 @@ mod macos {
 
             // Aggiorna i 64 bit della parola (MSB 63 a LSB 0)
             let bit_buttons = self.ivars().programmer_bit_buttons.borrow();
-            let int_val_opt = if !buffer.is_empty() {
-                parse_int_buffer(buffer, base)
-            } else {
-                match engine.top() {
-                    Some(Value::Int(i)) => Some(i as u64),
-                    _ => None,
-                }
-            };
+            let int_val_opt = int_value_for_bits(buffer, base, engine.top().as_ref());
             for btn in bit_buttons.iter() {
                 let bit = btn.tag() as u8;
                 let is_one = if let Some(val) = int_val_opt {

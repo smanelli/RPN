@@ -275,9 +275,105 @@ pub fn char_for(value: &Value) -> Option<char> {
     }
 }
 
+/// Effettua il parsing di un numero intero dal buffer nella base attiva per la barra dei 64 bit.
+///
+/// Tollera i prefissi `0x`/`0X`, `0o`/`0O`, `0b`/`0B` e i segni;
+/// per la base decimale prova `i64` e poi `u64`, così `-1` dà `u64::MAX`.
+#[must_use]
+pub fn parse_int_buffer(buffer: &str, base: Base) -> Option<u64> {
+    let s = buffer.trim();
+    if s.is_empty() {
+        return None;
+    }
+    match base {
+        Base::Hex => {
+            let s = s
+                .strip_prefix("0x")
+                .or_else(|| s.strip_prefix("0X"))
+                .unwrap_or(s);
+            u64::from_str_radix(s, 16).ok()
+        }
+        Base::Dec => {
+            if let Ok(i) = s.parse::<i64>() {
+                Some(i as u64)
+            } else {
+                s.parse::<u64>().ok()
+            }
+        }
+        Base::Oct => {
+            let s = s
+                .strip_prefix("0o")
+                .or_else(|| s.strip_prefix("0O"))
+                .unwrap_or(s);
+            u64::from_str_radix(s, 8).ok()
+        }
+        Base::Bin => {
+            let s = s
+                .strip_prefix("0b")
+                .or_else(|| s.strip_prefix("0B"))
+                .unwrap_or(s);
+            u64::from_str_radix(s, 2).ok()
+        }
+    }
+}
+
+/// Determina il valore a 64 bit da mostrare nella barra dei bit della vista programmatore.
+///
+/// Prima interpreta il buffer se non è vuoto; poi ricade sul valore in cima alla pila (`top`)
+/// se è `Value::Int`.
+#[must_use]
+pub fn int_value_for_bits(buffer: &str, base: Base, top: Option<&Value>) -> Option<u64> {
+    if !buffer.trim().is_empty() {
+        parse_int_buffer(buffer, base)
+    } else {
+        match top {
+            Some(Value::Int(i)) => Some(*i as u64),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_int_buffer_four_bases() {
+        assert_eq!(parse_int_buffer("FF", Base::Hex), Some(255));
+        assert_eq!(parse_int_buffer("0x10", Base::Hex), Some(16));
+        assert_eq!(parse_int_buffer("0X10", Base::Hex), Some(16));
+        assert_eq!(parse_int_buffer("1010", Base::Bin), Some(10));
+        assert_eq!(parse_int_buffer("0b1010", Base::Bin), Some(10));
+        assert_eq!(parse_int_buffer("17", Base::Oct), Some(15));
+        assert_eq!(parse_int_buffer("0o17", Base::Oct), Some(15));
+        assert_eq!(parse_int_buffer("-1", Base::Dec), Some(u64::MAX));
+        assert_eq!(parse_int_buffer("42", Base::Dec), Some(42));
+        assert_eq!(parse_int_buffer("", Base::Dec), None);
+        assert_eq!(parse_int_buffer("   ", Base::Dec), None);
+        assert_eq!(parse_int_buffer("invalid", Base::Dec), None);
+    }
+
+    #[test]
+    fn test_int_value_for_bits() {
+        // Preferisce il buffer alla pila
+        assert_eq!(
+            int_value_for_bits("5", Base::Dec, Some(&Value::Int(7))),
+            Some(5)
+        );
+        // Ricade sulla pila col buffer vuoto
+        assert_eq!(
+            int_value_for_bits("", Base::Dec, Some(&Value::Int(7))),
+            Some(7)
+        );
+        // Dà None senza né buffer né pila
+        assert_eq!(int_value_for_bits("", Base::Dec, None), None);
+        assert_eq!(int_value_for_bits("   ", Base::Dec, None), None);
+        // Pila con valore reale: None
+        assert_eq!(
+            int_value_for_bits("", Base::Dec, Some(&Value::Real(3.5))),
+            None
+        );
+    }
 
     #[test]
     fn test_value_display_real_whole() {
