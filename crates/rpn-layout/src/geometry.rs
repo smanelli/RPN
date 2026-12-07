@@ -40,31 +40,31 @@ pub const CAPSULE_SPACING: f64 = 8.0;
 pub const CAPSULE_Y_STANDARD: f64 = 440.0;
 pub const CAPSULE_Y_SCIENTIFIC: f64 = 524.0;
 pub const CAPSULE_Y_PROGRAMMER: f64 = 524.0;
-pub const CAPSULE_START_X_STANDARD: f64 = 16.0;
+pub const CAPSULE_START_X_STANDARD: f64 = 184.0;
 pub const CAPSULE_START_X_SCIENTIFIC: f64 = 184.0;
 pub const CAPSULE_START_X_PROGRAMMER: f64 = 184.0;
 
 // Commutatore della vista (Std / Sci / Prog)
-pub const TOGGLE_BUTTON_X: f64 = 72.0;
-pub const TOGGLE_BUTTON_HEIGHT: f64 = 24.0;
+pub const TOGGLE_BUTTON_X: f64 = 64.0;
+pub const TOGGLE_BUTTON_HEIGHT: f64 = 28.0;
 pub const TOGGLE_BUTTON_FONT_SIZE: f64 = 11.0;
-pub const TOGGLE_BUTTON_MARGIN: f64 = 20.0;
-pub const TOGGLE_WIDTH: f64 = 45.0;
-pub const TOGGLE_HEIGHT: f64 = 24.0;
+pub const TOGGLE_BUTTON_MARGIN: f64 = 15.0;
+pub const TOGGLE_WIDTH: f64 = 40.0;
+pub const TOGGLE_HEIGHT: f64 = 28.0;
 pub const TOGGLE_SIZE: (f64, f64) = (TOGGLE_WIDTH, TOGGLE_HEIGHT);
 
 // Tasto seconda funzione (2º)
-// Nella vista standard: posizionato sopra il tasto ÷ (colonna 3 a x = 268, y = 484)
-pub const BASE_SECOND_BUTTON_X: f64 = 268.0;
-pub const BASE_SECOND_BUTTON_Y: f64 = 484.0;
-pub const BASE_SECOND_BUTTON_WIDTH: f64 = 76.0;
-pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 24.0;
-
-// Nella vista scientifica e programmatore: posizionato sopra la colonna scientifica a sinistra (x = 16, y = 524)
+// Sempre primo tasto a sinistra (x = 16.0), sulla stessa riga di LSTx e delle capsule
 pub const SECOND_BUTTON_X: f64 = 16.0;
 pub const SECOND_BUTTON_Y: f64 = 524.0;
-pub const SECOND_BUTTON_WIDTH: f64 = 76.0;
+pub const SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
+
+// Valori retrocompatibili per la vista standard
+pub const BASE_SECOND_BUTTON_X: f64 = 16.0;
+pub const BASE_SECOND_BUTTON_Y: f64 = 440.0;
+pub const BASE_SECOND_BUTTON_WIDTH: f64 = 40.0;
+pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
 // Display e separatori
 pub const DISPLAY_WIDTH_STANDARD: f64 = 248.0;
@@ -73,11 +73,11 @@ pub const DISPLAY_BASE_Y_STANDARD: f64 = 480.0;
 pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 564.0;
 pub const DISPLAY_BASE_Y_PROGRAMMER: f64 = 660.0;
 
-// Commutatore unità angolare (Deg / Rad / Grad) nel display
-pub const ANGLE_BUTTON_X: f64 = 20.0;
-pub const ANGLE_BUTTON_Y: f64 = 568.0;
-pub const ANGLE_BUTTON_WIDTH: f64 = 44.0;
-pub const ANGLE_BUTTON_HEIGHT: f64 = 24.0;
+// Commutatore unità angolare (deg / rad / grad) sulla riga delle capsule
+pub const ANGLE_BUTTON_X: f64 = 112.0;
+pub const ANGLE_BUTTON_Y: f64 = 524.0;
+pub const ANGLE_BUTTON_WIDTH: f64 = 64.0;
+pub const ANGLE_BUTTON_HEIGHT: f64 = 28.0;
 
 // Vista programmatore: tasti esadecimali A-F in colonna 1 (x = 100.0)
 pub const HEX_BUTTON_WIDTH: f64 = 76.0;

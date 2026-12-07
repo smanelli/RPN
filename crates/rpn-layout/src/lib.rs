@@ -82,9 +82,9 @@ mod tests {
 
     #[test]
     fn test_catalog_complete_and_genres() {
-        // Vista Standard: 32 tasti
+        // Vista Standard: 33 tasti
         let std_cat = catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 32, "la vista standard deve avere 32 tasti");
+        assert_eq!(std_cat.len(), 33, "la vista standard deve avere 33 tasti");
 
         let std_numbers = std_cat
             .iter()
@@ -114,10 +114,13 @@ mod tests {
         );
         assert_eq!(std_commands, 3, "standard: enter, ⌫, C");
         assert_eq!(std_capsules, 5, "standard: 5 capsule");
-        assert_eq!(std_toggles, 2, "standard: commutatore vista e tasto 2º");
+        assert_eq!(
+            std_toggles, 3,
+            "standard: commutatore vista, tasto 2º e commutatore Deg/Rad/Grad"
+        );
         assert_eq!(
             std_numbers + std_operators + std_commands + std_capsules + std_toggles,
-            32
+            33
         );
 
         // Vista Scientifica: 40 tasti
@@ -165,12 +168,12 @@ mod tests {
             40
         );
 
-        // Vista Programmatore: 109 tasti
+        // Vista Programmatore: 111 tasti
         let prog_cat = catalog_for_view(ViewMode::Programmer);
         assert_eq!(
             prog_cat.len(),
-            109,
-            "la vista programmatore deve avere 109 tasti"
+            111,
+            "la vista programmatore deve avere 111 tasti"
         );
 
         let prog_numbers = prog_cat
@@ -204,10 +207,13 @@ mod tests {
             "programmatore: enter, ⌫, C + 4 basi + 64 bit word"
         );
         assert_eq!(prog_capsules, 5, "programmatore: 5 capsule");
-        assert_eq!(prog_toggles, 1, "programmatore: commutatore vista");
+        assert_eq!(
+            prog_toggles, 3,
+            "programmatore: commutatore vista, tasto 2º e commutatore Deg/Rad/Grad"
+        );
         assert_eq!(
             prog_numbers + prog_operators + prog_commands + prog_capsules + prog_toggles,
-            109
+            111
         );
     }
 
@@ -272,10 +278,10 @@ mod tests {
         assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
 
-        assert_eq!(TOGGLE_WIDTH, 45.0);
-        assert_eq!(TOGGLE_HEIGHT, 24.0);
-        assert_eq!(TOGGLE_SIZE, (45.0, 24.0));
-        assert_eq!(TOGGLE_BUTTON_X, 72.0);
+        assert_eq!(TOGGLE_WIDTH, 40.0);
+        assert_eq!(TOGGLE_HEIGHT, 28.0);
+        assert_eq!(TOGGLE_SIZE, (40.0, 28.0));
+        assert_eq!(TOGGLE_BUTTON_X, 64.0);
 
         // 5 Capsule
         assert_eq!(CAPSULES.len(), 5);
@@ -290,13 +296,117 @@ mod tests {
         assert_eq!(CAPSULE_SPACING, 8.0);
         assert_eq!(CAPSULE_Y_STANDARD, 440.0);
         assert_eq!(CAPSULE_Y_SCIENTIFIC, 524.0);
-        assert_eq!(CAPSULE_START_X_STANDARD, 16.0);
+        assert_eq!(CAPSULE_START_X_STANDARD, 184.0);
         assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
 
-        // 2º sopra il ÷ a x = 268, y = 484
-        assert_eq!(BASE_SECOND_BUTTON_X, 268.0);
-        assert_eq!(BASE_SECOND_BUTTON_Y, 484.0);
-        assert_eq!(BASE_SECOND_BUTTON_WIDTH, 76.0);
-        assert_eq!(BASE_SECOND_BUTTON_HEIGHT, 24.0);
+        // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
+        assert_eq!(SECOND_BUTTON_X, 16.0);
+        assert_eq!(SECOND_BUTTON_Y, 524.0);
+        assert_eq!(SECOND_BUTTON_WIDTH, 40.0);
+        assert_eq!(SECOND_BUTTON_HEIGHT, 28.0);
+        assert_eq!(BASE_SECOND_BUTTON_X, 16.0);
+        assert_eq!(BASE_SECOND_BUTTON_Y, 440.0);
+        assert_eq!(BASE_SECOND_BUTTON_WIDTH, 40.0);
+        assert_eq!(BASE_SECOND_BUTTON_HEIGHT, 28.0);
+
+        // Tasto dell'angolo (x = 112.0, larghezza 64.0, altezza 28.0)
+        assert_eq!(ANGLE_BUTTON_X, 112.0);
+        assert_eq!(ANGLE_BUTTON_Y, 524.0);
+        assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
+        assert_eq!(ANGLE_BUTTON_HEIGHT, 28.0);
+    }
+
+    #[test]
+    fn test_top_row_identical_across_all_views() {
+        use rpn_core::AngleMode;
+
+        let modes = [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ];
+        for mode in modes {
+            let sec = second_button_spec_for_mode(mode);
+            let tog = toggle_button_spec(mode);
+            let ang = angle_button_spec_for_mode(mode, AngleMode::Deg);
+
+            // Verifica posizioni X, larghezze e altezze identiche in tutte le modalità
+            assert_eq!(sec.x, 16.0, "2º x non coerente in {:?}", mode);
+            assert_eq!(sec.width, 40.0, "2º width non coerente in {:?}", mode);
+            assert_eq!(sec.height, 28.0, "2º height non coerente in {:?}", mode);
+
+            assert_eq!(tog.x, 64.0, "commutatore x non coerente in {:?}", mode);
+            assert_eq!(
+                tog.width, 40.0,
+                "commutatore width non coerente in {:?}",
+                mode
+            );
+            assert_eq!(
+                tog.height, 28.0,
+                "commutatore height non coerente in {:?}",
+                mode
+            );
+
+            assert_eq!(ang.x, 112.0, "angolo x non coerente in {:?}", mode);
+            assert_eq!(ang.width, 64.0, "angolo width non coerente in {:?}", mode);
+            assert_eq!(ang.height, 28.0, "angolo height non coerente in {:?}", mode);
+
+            // Verifica che stiano tutti sulla stessa riga delle capsule della rispettiva vista
+            assert_eq!(sec.y, mode.capsule_y(), "2º y != capsule_y in {:?}", mode);
+            assert_eq!(
+                tog.y,
+                mode.capsule_y(),
+                "commutatore y != capsule_y in {:?}",
+                mode
+            );
+            assert_eq!(
+                ang.y,
+                mode.capsule_y(),
+                "angolo y != capsule_y in {:?}",
+                mode
+            );
+
+            // Verifica ordine da sinistra a destra e spaziature esatte di 8.0 pt
+            assert_eq!(sec.x + sec.width + 8.0, tog.x);
+            assert_eq!(tog.x + tog.width + 8.0, ang.x);
+            assert_eq!(ang.x + ang.width + 8.0, CAPSULE_START_X_SCIENTIFIC);
+        }
+
+        // Confronto diretto tra viste
+        let std_sec = second_button_spec_for_mode(ViewMode::Standard);
+        let sci_sec = second_button_spec_for_mode(ViewMode::Scientific);
+        let prog_sec = second_button_spec_for_mode(ViewMode::Programmer);
+        assert_eq!(
+            (std_sec.x, std_sec.width, std_sec.height),
+            (sci_sec.x, sci_sec.width, sci_sec.height)
+        );
+        assert_eq!(
+            (sci_sec.x, sci_sec.width, sci_sec.height),
+            (prog_sec.x, prog_sec.width, prog_sec.height)
+        );
+
+        let std_tog = toggle_button_spec(ViewMode::Standard);
+        let sci_tog = toggle_button_spec(ViewMode::Scientific);
+        let prog_tog = toggle_button_spec(ViewMode::Programmer);
+        assert_eq!(
+            (std_tog.x, std_tog.width, std_tog.height),
+            (sci_tog.x, sci_tog.width, sci_tog.height)
+        );
+        assert_eq!(
+            (sci_tog.x, sci_tog.width, sci_tog.height),
+            (prog_tog.x, prog_tog.width, prog_tog.height)
+        );
+
+        let std_ang = angle_button_spec_for_mode(ViewMode::Standard, AngleMode::Deg);
+        let sci_ang = angle_button_spec_for_mode(ViewMode::Scientific, AngleMode::Deg);
+        let prog_ang = angle_button_spec_for_mode(ViewMode::Programmer, AngleMode::Deg);
+        assert_eq!(
+            (std_ang.x, std_ang.width, std_ang.height),
+            (sci_ang.x, sci_ang.width, sci_ang.height)
+        );
+        assert_eq!(
+            (sci_ang.x, sci_ang.width, sci_ang.height),
+            (prog_ang.x, prog_ang.width, prog_ang.height)
+        );
     }
 }

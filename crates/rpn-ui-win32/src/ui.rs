@@ -712,20 +712,21 @@ pub mod win {
                 );
             }
 
-            if is_primary {
-                // Riga X in evidenza
-                let prefix_offset = if state.controller.view_mode == ViewMode::Scientific {
-                    scale_dip_f32(56.0, state.dpi) // Lascia spazio per il tasto Angle
-                } else {
-                    pad
-                };
+            let prefix_rect = RectF {
+                x: x + pad,
+                y: cur_y,
+                width: scale_dip_f32(28.0, state.dpi),
+                height: row_h,
+            };
 
-                let prefix_rect = RectF {
-                    x: x + prefix_offset,
-                    y: cur_y,
-                    width: scale_dip_f32(28.0, state.dpi),
-                    height: row_h,
-                };
+            let val_rect = RectF {
+                x: x + pad + scale_dip_f32(30.0, state.dpi),
+                y: cur_y,
+                width: w - pad * 2.0 - scale_dip_f32(30.0, state.dpi),
+                height: row_h,
+            };
+
+            if is_primary {
                 let accent_col = if state.palette.is_dark {
                     0xFF2B94F5
                 } else {
@@ -735,7 +736,7 @@ pub mod win {
                     graphics,
                     prefix,
                     "Segoe UI",
-                    scale_dip_f32(16.0, state.dpi),
+                    scale_dip_f32(13.0, state.dpi),
                     1, // Bold
                     accent_col,
                     &prefix_rect,
@@ -743,12 +744,6 @@ pub mod win {
                     1,
                 );
 
-                let val_rect = RectF {
-                    x: x + prefix_offset + scale_dip_f32(30.0, state.dpi),
-                    y: cur_y,
-                    width: w - prefix_offset - scale_dip_f32(30.0, state.dpi) - pad,
-                    height: row_h,
-                };
                 draw_string_aligned(
                     graphics,
                     &value,
@@ -761,13 +756,6 @@ pub mod win {
                     1,
                 );
             } else {
-                // Righe T, Z, Y
-                let prefix_rect = RectF {
-                    x: x + pad,
-                    y: cur_y,
-                    width: scale_dip_f32(28.0, state.dpi),
-                    height: row_h,
-                };
                 draw_string_aligned(
                     graphics,
                     prefix,
@@ -780,17 +768,11 @@ pub mod win {
                     1,
                 );
 
-                let val_rect = RectF {
-                    x: x + pad + scale_dip_f32(30.0, state.dpi),
-                    y: cur_y,
-                    width: w - scale_dip_f32(30.0, state.dpi) - pad * 2.0,
-                    height: row_h,
-                };
                 draw_string_aligned(
                     graphics,
                     &value,
                     "Segoe UI",
-                    scale_dip_f32(14.0, state.dpi),
+                    scale_dip_f32(22.0, state.dpi),
                     0,
                     to_gdiplus_argb(state.palette.display.text_secondary, 255),
                     &val_rect,
@@ -958,13 +940,23 @@ pub mod win {
                 // Tasto standard a singola etichetta
                 let text = key.spec.title;
                 let font_name = font_for_text(text);
-                let font_size = scale_dip_f32(key.spec.font_size, state.dpi);
+                let font_size = if key.role == KeyRole::Angle {
+                    scale_dip_f32(9.5, state.dpi)
+                } else {
+                    scale_dip_f32(key.spec.font_size, state.dpi)
+                };
                 let is_bold = key.role == KeyRole::Operator
                     || key.role == KeyRole::Second
                     || key.spec.title == "enter"
                     || key.role == KeyRole::Angle;
                 let font_style = if is_bold { 1 } else { 0 };
-                let text_color = to_gdiplus_argb(style.text, 255);
+                let text_color = if key.role == KeyRole::Angle
+                    && state.controller.view_mode != ViewMode::Scientific
+                {
+                    to_gdiplus_argb(style.secondary_text.unwrap_or(style.text), 255)
+                } else {
+                    to_gdiplus_argb(style.text, 255)
+                };
                 let rect = RectF {
                     x,
                     y,

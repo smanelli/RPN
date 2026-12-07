@@ -324,7 +324,7 @@ pub const FONT_SIZE_SECOND: f32 = 13.0;
 pub const FONT_SIZE_TOGGLE: f32 = 11.0;
 pub const FONT_SIZE_ANGLE: f32 = 11.0;
 pub const FONT_SIZE_MENU: f32 = 11.0;
-pub const FONT_SIZE_DISPLAY_PREFIX: f32 = 20.0;
+pub const FONT_SIZE_DISPLAY_PREFIX: f32 = 13.0;
 pub const FONT_SIZE_DISPLAY_MAIN: f32 = 22.0;
 pub const FONT_SIZE_STACK_LABEL: f32 = 11.0;
 pub const FONT_SIZE_FORMAT_INDICATOR: f32 = 11.0;
@@ -414,7 +414,7 @@ pub fn role_for_button(title: &str, is_orange: bool) -> KeyRole {
         "C" | "⌫" | "CLX" => KeyRole::Clear,
         "x⇄y" | "LSTx" | "drop" | "STO" | "RCL" => KeyRole::Capsule,
         "HEX" | "DEC" | "OCT" | "BIN" => KeyRole::ProgrammerBase,
-        "Deg" | "Rad" | "Grad" => KeyRole::Angle,
+        "Deg" | "Rad" | "Grad" | "DEG rad grad" | "deg RAD grad" | "deg rad GRAD" => KeyRole::Angle,
         "Std" | "Sci" | "Prog" => KeyRole::Toggle,
         "menu" => KeyRole::Menu,
         "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "+/−" | "A" | "B"

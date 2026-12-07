@@ -297,6 +297,14 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
         secondary_action: None,
         genre: KeyGenre::Toggle,
     },
+    KeyCatalogEntry {
+        id: "angle_toggle",
+        primary_label: "DEG rad grad",
+        primary_action: Action::ToggleAngle,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Toggle,
+    },
 ];
 
 /// Catalogo dei 40 tasti della vista Scientifica
@@ -620,7 +628,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "angle_toggle",
-        primary_label: "Deg",
+        primary_label: "DEG rad grad",
         primary_action: Action::ToggleAngle,
         secondary_label: None,
         secondary_action: None,
@@ -1501,11 +1509,27 @@ pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
         secondary_action: None,
         genre: KeyGenre::Command,
     },
-    // Commutatore
+    // Commutatore e riga superiore
+    KeyCatalogEntry {
+        id: "second",
+        primary_label: "2º",
+        primary_action: Action::ToggleSecond,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Toggle,
+    },
     KeyCatalogEntry {
         id: "toggle_view",
         primary_label: "Prog",
         primary_action: Action::ToggleView,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Toggle,
+    },
+    KeyCatalogEntry {
+        id: "angle_toggle",
+        primary_label: "DEG rad grad",
+        primary_action: Action::ToggleAngle,
         secondary_label: None,
         secondary_action: None,
         genre: KeyGenre::Toggle,

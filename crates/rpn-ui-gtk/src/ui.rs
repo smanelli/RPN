@@ -35,10 +35,10 @@ use crate::spec::{
     SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
     SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
     WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
-    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec, base_button_specs,
+    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
     bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
     key_to_action, keypad_button_specs, next_angle_mode, option_key_to_action,
-    scientific_action_for_slot, second_button_spec, toggle_button_spec,
+    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -149,13 +149,13 @@ button.calc-btn label {{
     color: {white};
 }}
 
-/* Commutatore della vista corrente (45x24, 11px font) */
+/* Commutatore della vista corrente (40x28, 11px font) */
 button.calc-btn.toggle-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_tog:.0}px;
-    min-width: 45px;
-    min-height: 24px;
+    min-width: 40px;
+    min-height: 28px;
 }}
 
 /* Tasto 2º: a riposo giallo (#ffcc00), testo scuro; attivo bezel scuro e testo giallo */
@@ -164,7 +164,7 @@ button.calc-btn.second-btn {{
     color: {dark_win_bg};
     border-radius: {radius_sec:.0}px;
     font-weight: {weight_bold};
-    min-width: 76px;
+    min-width: 40px;
     min-height: 28px;
 }}
 
@@ -209,13 +209,17 @@ button.calc-btn.sci-btn {{
     border-radius: {radius_std:.0}px;
 }}
 
-/* Commutatore angolare Deg/Rad/Grad (44x24, 11px font) */
+/* Commutatore angolare Deg/Rad/Grad (64x28, 11px font) */
 button.calc-btn.angle-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_ang:.0}px;
-    min-width: 44px;
-    min-height: 24px;
+    min-width: 64px;
+    min-height: 28px;
+}}
+
+button.calc-btn.angle-btn.angle-muted label {{
+    color: {dark_disp_pfx};
 }}
 
 /* Tasti basi numeriche (118x28, 13px font) */
@@ -338,6 +342,10 @@ window.theme-light, .theme-light .main-container, .theme-light.background {{
 
 .theme-light button.calc-btn.angle-btn label {{
     color: {black};
+}}
+
+.theme-light button.calc-btn.angle-btn.angle-muted label {{
+    color: {light_disp_pfx};
 }}
 
 .theme-light button.calc-btn.capsule-btn {{
@@ -893,8 +901,8 @@ impl AppController {
         self.0.widgets.scientific_grid.set_visible(is_sci);
         self.0.widgets.programmer_box.set_visible(is_prog);
         self.0.widgets.programmer_mid_box.set_visible(is_prog);
-        self.0.widgets.angle_button.set_visible(!is_prog);
-        self.0.widgets.second_button.set_visible(!is_prog);
+        self.0.widgets.angle_button.set_visible(true);
+        self.0.widgets.second_button.set_visible(true);
 
         // 4. Quinta colonna del tastierino (visibile solo in vista standard)
         for btn in &self.0.widgets.col5_buttons {
@@ -920,62 +928,51 @@ impl AppController {
         let area = &self.0.widgets.capsule_area;
         let cap_box = &self.0.widgets.capsule_box;
         let sec_btn = &self.0.widgets.second_button;
+        let toggle_btn = &self.0.widgets.toggle_button;
+        let angle_btn = &self.0.widgets.angle_button;
 
         // Rimuove tutti i figli attuali
         while let Some(child) = area.first_child() {
             area.remove(&child);
         }
 
-        match mode {
-            ViewMode::Standard => {
-                // In base: [capsule 232px] [spacer 20px] [2º 76px] [end_spacer 84px] = 412px
-                sec_btn.set_visible(true);
-                let sec_spec = second_button_spec(false);
-                sec_btn.set_tooltip_text(Some(sec_spec.tooltip));
+        sec_btn.set_visible(true);
+        let sec_spec = second_button_spec_for_mode(mode);
+        sec_btn.set_tooltip_text(Some(sec_spec.tooltip));
 
-                let mid_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                mid_spacer.set_size_request(20, 28);
+        let toggle_spec = toggle_button_spec(mode);
+        toggle_btn.set_label(toggle_spec.title);
+        toggle_btn.set_tooltip_text(Some(toggle_spec.tooltip));
 
-                let end_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                end_spacer.set_size_request(84, 28);
-
-                area.append(cap_box);
-                area.append(&mid_spacer);
-                area.append(sec_btn);
-                area.append(&end_spacer);
-            }
-            ViewMode::Scientific => {
-                // In scientifica: [2º 76px] [spacer 92px] [capsule 232px] [end_spacer 96px] = 496px
-                sec_btn.set_visible(true);
-                let sec_spec = second_button_spec(true);
-                sec_btn.set_tooltip_text(Some(sec_spec.tooltip));
-
-                let mid_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                mid_spacer.set_size_request(92, 28);
-
-                let end_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                end_spacer.set_size_request(96, 28);
-
-                area.append(sec_btn);
-                area.append(&mid_spacer);
-                area.append(cap_box);
-                area.append(&end_spacer);
-            }
-            ViewMode::Programmer => {
-                // In programmatore: 2º nascosto, [spacer 168px] [capsule 232px] [end_spacer 96px] = 496px
-                sec_btn.set_visible(false);
-
-                let start_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                start_spacer.set_size_request(168, 28);
-
-                let end_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-                end_spacer.set_size_request(96, 28);
-
-                area.append(&start_spacer);
-                area.append(cap_box);
-                area.append(&end_spacer);
-            }
+        let angle_mode = self.0.engine.borrow().angle_mode();
+        let angle_spec = angle_button_spec_for_mode(mode, angle_mode);
+        angle_btn.set_label(angle_spec.title);
+        angle_btn.set_tooltip_text(Some(angle_spec.tooltip));
+        if mode == ViewMode::Scientific {
+            angle_btn.remove_css_class("angle-muted");
+        } else {
+            angle_btn.add_css_class("angle-muted");
         }
+
+        let gap1 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        gap1.set_size_request(8, 28);
+        let gap2 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        gap2.set_size_request(8, 28);
+        let gap3 = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        gap3.set_size_request(8, 28);
+
+        let end_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        let end_w = if mode == ViewMode::Standard { 12 } else { 96 };
+        end_spacer.set_size_request(end_w, 28);
+
+        area.append(sec_btn);
+        area.append(&gap1);
+        area.append(toggle_btn);
+        area.append(&gap2);
+        area.append(angle_btn);
+        area.append(&gap3);
+        area.append(cap_box);
+        area.append(&end_spacer);
     }
 
     /// Commuta ciclicamente tra le tre viste: Std -> Sci -> Prog -> Std.
@@ -996,7 +993,8 @@ impl AppController {
             next
         };
         save_pref_angle_mode(next);
-        let spec = angle_button_spec(next);
+        let view = *self.0.view_mode.borrow();
+        let spec = angle_button_spec_for_mode(view, next);
         self.0.widgets.angle_button.set_label(spec.title);
         self.0
             .widgets
@@ -1007,6 +1005,10 @@ impl AppController {
 
     /// Commuta lo stato del modificatore 2º e scambia l'enfasi visiva delle due etichette.
     pub fn toggle_second_function(&self) {
+        if *self.0.view_mode.borrow() == ViewMode::Programmer {
+            // In modalità programmatore il tasto 2º è inerte (senza effetto)
+            return;
+        }
         let new_state = !*self.0.second_function.borrow();
         *self.0.second_function.borrow_mut() = new_state;
         self.update_second_function_appearance(new_state);
@@ -1509,13 +1511,16 @@ pub fn build_ui(
     let top_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     top_box.set_margin_bottom(8);
 
-    let angle_spec = angle_button_spec(initial_angle);
+    let angle_spec = angle_button_spec_for_mode(initial_view, initial_angle);
     let angle_button = gtk4::Button::with_label(angle_spec.title);
     angle_button.set_tooltip_text(Some(angle_spec.tooltip));
     angle_button.add_css_class("calc-btn");
     angle_button.add_css_class("angle-btn");
     angle_button.add_css_class("font-11");
-    angle_button.set_size_request(44, 24);
+    angle_button.set_size_request(64, 28);
+    if initial_view != ViewMode::Scientific {
+        angle_button.add_css_class("angle-muted");
+    }
 
     let toggle_spec = toggle_button_spec(initial_view);
     let toggle_btn = gtk4::Button::with_label(toggle_spec.title);
@@ -1523,10 +1528,8 @@ pub fn build_ui(
     toggle_btn.add_css_class("calc-btn");
     toggle_btn.add_css_class("toggle-btn");
     toggle_btn.add_css_class("font-11");
-    toggle_btn.set_size_request(45, 24);
+    toggle_btn.set_size_request(40, 28);
 
-    top_box.append(&angle_button);
-    top_box.append(&toggle_btn);
     top_box.append(&menu_btn);
 
     // Spacer espandibile per allineare a destra l'indicatore e il contatore
@@ -1667,14 +1670,14 @@ pub fn build_ui(
     scientific_grid.set_row_spacing(8);
     scientific_grid.set_visible(false);
 
-    // 4. Tasto seconda funzione (2º, 76x28)
-    let sec_spec = second_button_spec(false);
+    // 4. Tasto seconda funzione (2º, 40x28)
+    let sec_spec = second_button_spec_for_mode(initial_view);
     let second_button = gtk4::Button::with_label(sec_spec.title);
     second_button.set_tooltip_text(Some(sec_spec.tooltip));
     second_button.add_css_class("calc-btn");
     second_button.add_css_class("second-btn");
     second_button.add_css_class("font-13");
-    second_button.set_size_request(76, 28);
+    second_button.set_size_request(40, 28);
 
     // 5. Contenitore programmatore inferiore: 9 bit ops (col 0) + 6 hex keys A-F (col 1)
     let programmer_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);

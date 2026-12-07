@@ -281,39 +281,45 @@ pub fn second_button_spec(scientific: bool) -> ButtonSpec {
 /// Specifica del tasto seconda funzione (2º) in base alla modalità di visualizzazione.
 #[must_use]
 pub fn second_button_spec_for_mode(mode: ViewMode) -> ButtonSpec {
-    match mode {
-        ViewMode::Standard => ButtonSpec {
-            title: "2º",
-            tooltip: "seconda funzione: attiva CLX — ⌥2",
-            shortcut: "⌥2",
-            is_orange: false,
-            font_size: 13.0,
-            x: BASE_SECOND_BUTTON_X,
-            y: BASE_SECOND_BUTTON_Y,
-            width: BASE_SECOND_BUTTON_WIDTH,
-            height: BASE_SECOND_BUTTON_HEIGHT,
-        },
-        ViewMode::Scientific | ViewMode::Programmer => ButtonSpec {
-            title: "2º",
-            tooltip: "seconda funzione: inverte i tasti scientifici — ⌥2",
-            shortcut: "⌥2",
-            is_orange: false,
-            font_size: 13.0,
-            x: SECOND_BUTTON_X,
-            y: SECOND_BUTTON_Y,
-            width: SECOND_BUTTON_WIDTH,
-            height: SECOND_BUTTON_HEIGHT,
-        },
+    let y = mode.capsule_y();
+    let tooltip = match mode {
+        ViewMode::Standard => "seconda funzione: attiva CLX — ⌥2",
+        ViewMode::Scientific => "seconda funzione: inverte i tasti scientifici — ⌥2",
+        ViewMode::Programmer => "seconda funzione: nessun effetto in modalità programmatore — ⌥2",
+    };
+    ButtonSpec {
+        title: "2º",
+        tooltip,
+        shortcut: "⌥2",
+        is_orange: false,
+        font_size: 13.0,
+        x: SECOND_BUTTON_X,
+        y,
+        width: SECOND_BUTTON_WIDTH,
+        height: SECOND_BUTTON_HEIGHT,
     }
 }
 
-/// Specifica del tasto commutatore gradi/radianti/gradi centesimali (nel display a sinistra, y = 568).
+/// Titolo sintetico dell'angolo a tre stati («deg», «rad», «grad») con quello attivo evidenziato in maiuscolo.
 #[must_use]
-pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
-    let (title, tooltip) = match mode {
-        AngleMode::Deg => ("Deg", "passa a radianti — ⌥A"),
-        AngleMode::Rad => ("Rad", "passa a gradi centesimali — ⌥A"),
-        AngleMode::Grad => ("Grad", "passa a gradi — ⌥A"),
+pub fn angle_button_title(mode: AngleMode) -> &'static str {
+    match mode {
+        AngleMode::Deg => "DEG rad grad",
+        AngleMode::Rad => "deg RAD grad",
+        AngleMode::Grad => "deg rad GRAD",
+    }
+}
+
+/// Specifica del tasto commutatore gradi/radianti/gradi centesimali sulla riga delle capsule.
+#[must_use]
+pub fn angle_button_spec_for_mode(view: ViewMode, mode: AngleMode) -> ButtonSpec {
+    let title = angle_button_title(mode);
+    let tooltip = match mode {
+        AngleMode::Deg => "unità angolare: gradi (DEG) — clicca o premi ⌥A per radianti",
+        AngleMode::Rad => {
+            "unità angolare: radianti (RAD) — clicca o premi ⌥A per gradi centesimali"
+        }
+        AngleMode::Grad => "unità angolare: gradi centesimali (GRAD) — clicca o premi ⌥A per gradi",
     };
     ButtonSpec {
         title,
@@ -322,10 +328,16 @@ pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
         is_orange: false,
         font_size: 11.0,
         x: ANGLE_BUTTON_X,
-        y: ANGLE_BUTTON_Y,
+        y: view.capsule_y(),
         width: ANGLE_BUTTON_WIDTH,
         height: ANGLE_BUTTON_HEIGHT,
     }
+}
+
+/// Specifica del tasto commutatore gradi/radianti/gradi centesimali (retrocompatibilità).
+#[must_use]
+pub fn angle_button_spec(mode: AngleMode) -> ButtonSpec {
+    angle_button_spec_for_mode(ViewMode::Scientific, mode)
 }
 
 /// Specifiche dei tasti del tastierino standard (25 in base a 5 colonne, 20 in scientifica/programmatore).
@@ -748,7 +760,7 @@ pub fn toggle_button_spec(mode: ViewMode) -> ButtonSpec {
         ),
     };
     let x = TOGGLE_BUTTON_X;
-    let y = mode.display_base_y() + 4.0;
+    let y = mode.capsule_y();
 
     ButtonSpec {
         title,
@@ -933,31 +945,35 @@ pub fn bit_row_specs() -> [ButtonSpec; 64] {
 pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
     match mode {
         ViewMode::Standard => {
-            let mut v = Vec::with_capacity(32);
+            let mut v = Vec::with_capacity(33);
             v.extend(keypad_button_specs(false));
             v.extend(capsule_button_specs(false));
-            v.push(toggle_button_spec(mode));
             v.push(second_button_spec_for_mode(mode));
+            v.push(toggle_button_spec(mode));
+            v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v
         }
         ViewMode::Scientific => {
-            let mut v = Vec::with_capacity(39);
+            let mut v = Vec::with_capacity(40);
             v.extend(keypad_button_specs(true));
             v.extend(capsule_button_specs(true));
             v.extend(scientific_button_specs());
-            v.push(toggle_button_spec(mode));
             v.push(second_button_spec_for_mode(mode));
+            v.push(toggle_button_spec(mode));
+            v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v
         }
         ViewMode::Programmer => {
-            let mut v = Vec::with_capacity(109);
+            let mut v = Vec::with_capacity(111);
             v.extend(keypad_button_specs(true));
             v.extend(hex_button_specs());
             v.extend(bit_op_button_specs());
             v.extend(capsule_button_specs(true));
             v.extend(base_button_specs());
             v.extend(bit_row_specs());
+            v.push(second_button_spec_for_mode(mode));
             v.push(toggle_button_spec(mode));
+            v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v
         }
     }

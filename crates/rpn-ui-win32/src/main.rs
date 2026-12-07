@@ -243,17 +243,17 @@ mod tests {
 
     #[test]
     fn test_all_catalogs_and_button_counts() {
-        // Vista Standard: 32 tasti (25 tastierino 5 cols + 5 capsule + toggle + 2º)
+        // Vista Standard: 33 tasti (25 tastierino 5 cols + 5 capsule + toggle + 2º + angle)
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 32, "Standard: esattamente 32 tasti");
+        assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
 
         // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + toggle + 2º + angle)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
         assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
 
-        // Vista Programmatore: 109 tasti
+        // Vista Programmatore: 111 tasti (26 tastierino + 9 bit op + 5 capsule + 4 basi + 64 bit word + toggle + 2º + angle)
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_cat.len(), 109, "Programmatore: esattamente 109 tasti");
+        assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
 
         // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
         assert_eq!(keypad_button_specs(false).len(), 25);

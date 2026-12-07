@@ -628,7 +628,9 @@ impl Win32Controller {
                 self.pending = PendingState::Recall;
             }
             "2º" => {
-                self.is_second = !self.is_second;
+                if self.view_mode != ViewMode::Programmer {
+                    self.is_second = !self.is_second;
+                }
             }
             "deg_rad_toggle" | "Deg" | "Rad" | "Grad" => {
                 self.toggle_angle_mode();
@@ -652,7 +654,9 @@ impl Win32Controller {
                 self.cycle_view();
             }
             KeyRole::Second => {
-                self.is_second = !self.is_second;
+                if self.view_mode != ViewMode::Programmer {
+                    self.is_second = !self.is_second;
+                }
             }
             KeyRole::Angle => {
                 self.toggle_angle_mode();
@@ -844,6 +848,17 @@ pub fn interactive_keys_for_view(
                 secondary_label: None,
                 secondary_action: None,
             });
+
+            // 5. Commutatore unità angolare (deg / rad / grad)
+            let angle = angle_button_spec_for_mode(view, angle_mode);
+            keys.push(InteractiveKey {
+                id: "angle_toggle",
+                spec: angle,
+                role: KeyRole::Angle,
+                primary_action: Action::ToggleAngle,
+                secondary_label: None,
+                secondary_action: None,
+            });
         }
         ViewMode::Scientific => {
             // 1. Tasti tastierino standard (20 tasti: 4 colonne)
@@ -934,7 +949,7 @@ pub fn interactive_keys_for_view(
             });
 
             // 6. Commutatore unità angolare (Deg / Rad / Grad)
-            let angle = angle_button_spec(angle_mode);
+            let angle = angle_button_spec_for_mode(view, angle_mode);
             keys.push(InteractiveKey {
                 id: "angle_toggle",
                 spec: angle,
@@ -1079,6 +1094,28 @@ pub fn interactive_keys_for_view(
                 spec: toggle,
                 role: KeyRole::Toggle,
                 primary_action: Action::ToggleView,
+                secondary_label: None,
+                secondary_action: None,
+            });
+
+            // 8. Seconda funzione (2º) - presente ma inerte in programmatore
+            let second = second_button_spec_for_mode(view);
+            keys.push(InteractiveKey {
+                id: "second",
+                spec: second,
+                role: KeyRole::Second,
+                primary_action: Action::ToggleSecond,
+                secondary_label: None,
+                secondary_action: None,
+            });
+
+            // 9. Commutatore unità angolare (deg / rad / grad)
+            let angle = angle_button_spec_for_mode(view, angle_mode);
+            keys.push(InteractiveKey {
+                id: "angle_toggle",
+                spec: angle,
+                role: KeyRole::Angle,
+                primary_action: Action::ToggleAngle,
                 secondary_label: None,
                 secondary_action: None,
             });
@@ -1832,9 +1869,9 @@ mod tests {
         // Verifica che ogni tasto di ogni vista (Standard: 32, Scientifica: 40, Programmatore: 109)
         // se colpito al suo centro esatto produca esattamente quell'azione e quel tasto.
         let views = [
-            (ViewMode::Standard, 32usize, "Standard"),
+            (ViewMode::Standard, 33usize, "Standard"),
             (ViewMode::Scientific, 40usize, "Scientifica"),
-            (ViewMode::Programmer, 109usize, "Programmatore"),
+            (ViewMode::Programmer, 111usize, "Programmatore"),
         ];
 
         let mut total_tested = 0;
@@ -1900,8 +1937,8 @@ mod tests {
 
         // Totale tasti verificati: 32 + 40 + 109 = 181 tasti
         assert_eq!(
-            total_tested, 181,
-            "L'hit testing esaustivo deve coprire tutti i 181 tasti totali delle 3 viste"
+            total_tested, 184,
+            "L'hit testing esaustivo deve coprire tutti i 184 tasti totali delle 3 viste"
         );
         println!(
             "Totale hit-testing esaustivo completato: 181/181 tasti coperti con successo a 96, 144 e 192 DPI"
@@ -2572,8 +2609,8 @@ mod tests {
         }
 
         assert_eq!(
-            total_keys_dispatched, 181,
-            "Tutti i 181 tasti della superficie grafica devono essere verificati dal dispatch"
+            total_keys_dispatched, 184,
+            "Tutti i 184 tasti della superficie grafica devono essere verificati dal dispatch"
         );
     }
 }

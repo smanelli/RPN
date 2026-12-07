@@ -75,6 +75,7 @@ mod macos {
 
     /// Larghezza misurata del testo «Grad» con font 11 pt.
     #[cfg(test)]
+    #[allow(dead_code)]
     #[must_use]
     pub fn measured_grad_width() -> f64 {
         measure_text_width("Grad", TOGGLE_BUTTON_FONT_SIZE)
@@ -93,10 +94,12 @@ mod macos {
         appearance.name().to_string().contains("Dark")
     }
 
-    /// Colore giallo di sistema Apple (`NSColor::systemYellowColor`) per il tasto `2º`.
+    /// Colore giallo sRGB fisso (`#ffcc00` da rpn_layout::design::SECOND_BUTTON_REST_BG) per il tasto `2º`.
+    /// Rimane sempre giallo brillante anche quando la finestra perde il focus.
     #[must_use]
     pub fn second_button_color() -> Retained<NSColor> {
-        NSColor::systemYellowColor()
+        let (r, g, b) = SECOND_BUTTON_REST_BG.to_srgb_f64();
+        NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)
     }
 
     /// Colore scuro di sistema personalizzato `#1e1e1e` per il tasto `2º` (variante scura).
@@ -209,6 +212,86 @@ mod macos {
         };
         button.setBezelColor(Some(&bezel));
         button.setAttributedTitle(&attr_title);
+    }
+
+    /// Crea il titolo attribuito per il tasto dell'angolo che mostra tutti e tre gli stati (`deg`, `rad`, `grad`),
+    /// con quello attivo evidenziato in grassetto e contrasto.
+    /// In modalità non scientifica (Standard o Programmatore) l'intero tasto assume tonalità grigia,
+    /// pur mantenendo lo stato attivo distinguibile e il tasto pienamente funzionante.
+    #[must_use]
+    pub fn angle_button_attributed_title(
+        view: ViewMode,
+        mode: AngleMode,
+        is_dark: bool,
+    ) -> Retained<NSAttributedString> {
+        let text = "deg rad grad";
+        let text_ns = NSString::from_str(text);
+        let len = text_ns.length();
+        let attr =
+            NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &text_ns);
+        let normal_font = NSFont::systemFontOfSize(9.5);
+        let bold_font = NSFont::boldSystemFontOfSize(9.5);
+        let para = NSMutableParagraphStyle::new();
+        para.setAlignment(NSTextAlignment::Center);
+
+        let is_sci = view == ViewMode::Scientific;
+        let (active_color, inactive_color) = if is_sci {
+            if is_dark {
+                (
+                    NSColor::whiteColor(),
+                    NSColor::colorWithSRGBRed_green_blue_alpha(0.557, 0.557, 0.576, 1.0),
+                )
+            } else {
+                (
+                    NSColor::blackColor(),
+                    NSColor::colorWithSRGBRed_green_blue_alpha(0.431, 0.431, 0.451, 1.0),
+                )
+            }
+        } else {
+            // Grigio (solo il colore) quando la modalità non è scientifica, ma funzionante
+            (
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.557, 0.557, 0.576, 1.0),
+                NSColor::colorWithSRGBRed_green_blue_alpha(0.388, 0.388, 0.400, 1.0),
+            )
+        };
+
+        unsafe {
+            let full_range = NSRange::new(0, len);
+            attr.addAttribute_value_range(NSFontAttributeName, &normal_font, full_range);
+            attr.addAttribute_value_range(
+                NSForegroundColorAttributeName,
+                &inactive_color,
+                full_range,
+            );
+            attr.addAttribute_value_range(NSParagraphStyleAttributeName, &para, full_range);
+
+            let active_range = match mode {
+                AngleMode::Deg => NSRange::new(0, 3),
+                AngleMode::Rad => NSRange::new(4, 3),
+                AngleMode::Grad => NSRange::new(8, 4),
+            };
+            attr.addAttribute_value_range(NSFontAttributeName, &bold_font, active_range);
+            attr.addAttribute_value_range(
+                NSForegroundColorAttributeName,
+                &active_color,
+                active_range,
+            );
+        }
+
+        Retained::into_super(attr)
+    }
+
+    /// Aggiorna l'aspetto visivo del tasto dell'angolo.
+    pub fn update_angle_button_appearance(
+        button: &NSButton,
+        view: ViewMode,
+        mode: AngleMode,
+        is_dark: bool,
+    ) {
+        let attr = angle_button_attributed_title(view, mode, is_dark);
+        button.setAttributedTitle(&attr);
+        let spec = angle_button_spec_for_mode(view, mode);
+        button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
     }
 
     pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
@@ -1203,7 +1286,7 @@ mod macos {
             }
 
             let display_rows_coords = initial_mode.display_rows();
-            let label_font = NSFont::monospacedDigitSystemFontOfSize_weight(20.0, unsafe {
+            let label_font = NSFont::monospacedDigitSystemFontOfSize_weight(13.0, unsafe {
                 objc2_app_kit::NSFontWeightRegular
             });
             let stack_font = NSFont::systemFontOfSize(11.0);
@@ -1215,7 +1298,7 @@ mod macos {
 
             let display_label_x = create_display_label(
                 NSRect::new(
-                    NSPoint::new(126.0, display_rows_coords[0]),
+                    NSPoint::new(20.0, display_rows_coords[0]),
                     NSSize::new(32.0, 31.0),
                 ),
                 "X:",
@@ -1581,29 +1664,14 @@ mod macos {
                 btn.setHidden(!is_sci);
             }
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
-                match new_mode {
-                    ViewMode::Standard => {
-                        btn.setHidden(false);
-                        let spec = second_button_spec_for_mode(ViewMode::Standard);
-                        btn.setFrame(NSRect::new(
-                            NSPoint::new(spec.x, spec.y),
-                            NSSize::new(spec.width, spec.height),
-                        ));
-                        btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                    }
-                    ViewMode::Scientific => {
-                        btn.setHidden(false);
-                        let spec = second_button_spec_for_mode(ViewMode::Scientific);
-                        btn.setFrame(NSRect::new(
-                            NSPoint::new(spec.x, spec.y),
-                            NSSize::new(spec.width, spec.height),
-                        ));
-                        btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                    }
-                    ViewMode::Programmer => {
-                        btn.setHidden(true);
-                    }
-                }
+                btn.setHidden(false);
+                let spec = second_button_spec_for_mode(new_mode);
+                btn.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, spec.y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                update_second_button_appearance(btn, *self.ivars().second_function.borrow());
             }
             self.update_backspace_title(*self.ivars().second_function.borrow());
             self.update_digit1_title(*self.ivars().second_function.borrow());
@@ -1649,7 +1717,7 @@ mod macos {
             }
 
             // 4. Sposta le 5 capsule
-            let capsule_x_start = if is_std { 16.0 } else { 184.0 };
+            let capsule_x_start = CAPSULE_START_X_SCIENTIFIC;
             let capsule_y = new_mode.capsule_y();
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
@@ -1697,7 +1765,7 @@ mod macos {
             ));
 
             self.ivars().display_label_x.setFrame(NSRect::new(
-                NSPoint::new(126.0, display_rows[0]),
+                NSPoint::new(20.0, display_rows[0]),
                 NSSize::new(32.0, 31.0),
             ));
             self.ivars().display_label_y.setFrame(NSRect::new(
@@ -1729,13 +1797,18 @@ mod macos {
                 ));
             }
 
-            // 7. Mostra/nascondi angle button (nascosto in Programmer)
+            // 7. Mostra angle button (presente in tutte le modalità, grigio se non scientifica)
             if let Some(ref btn) = *self.ivars().angle_button.borrow() {
-                btn.setHidden(is_prog);
+                btn.setHidden(false);
+                let current_angle = self.ivars().engine.borrow().angle_mode();
+                let angle_spec = angle_button_spec_for_mode(new_mode, current_angle);
                 btn.setFrame(NSRect::new(
-                    NSPoint::new(ANGLE_BUTTON_X, display_base_y + 4.0),
-                    NSSize::new(ANGLE_BUTTON_WIDTH, ANGLE_BUTTON_HEIGHT),
+                    NSPoint::new(angle_spec.x, angle_spec.y),
+                    NSSize::new(angle_spec.width, angle_spec.height),
                 ));
+                let eff = btn.effectiveAppearance();
+                let is_dark = is_dark_appearance(&eff);
+                update_angle_button_appearance(btn, new_mode, current_angle, is_dark);
             }
 
             // 8. Mostra/nascondi i widget specifici di Programmer
@@ -1898,6 +1971,12 @@ mod macos {
 
         /// Commuta lo stato del tasto 2º e scambia l'enfasi delle due etichette dei 12 tasti scientifici.
         fn toggle_second_function(&self) {
+            let mode = *self.ivars().view_mode.borrow();
+            if mode == ViewMode::Programmer {
+                // In modalità programmatore il tasto 2º è presente ma non ha effetto
+                return;
+            }
+
             let new_state = !*self.ivars().second_function.borrow();
             *self.ivars().second_function.borrow_mut() = new_state;
 
@@ -1936,12 +2015,13 @@ mod macos {
             self.update_angle_button_display(next_mode);
         }
 
-        /// Aggiorna titolo e tooltip del tasto del commutatore gradi/radianti/gradi centesimali.
+        /// Aggiorna l'aspetto e il tooltip del tasto del commutatore gradi/radianti/gradi centesimali.
         fn update_angle_button_display(&self, mode: AngleMode) {
-            let spec = angle_button_spec(mode);
+            let view = *self.ivars().view_mode.borrow();
             if let Some(ref btn) = *self.ivars().angle_button.borrow() {
-                btn.setTitle(&NSString::from_str(spec.title));
-                btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                let eff = btn.effectiveAppearance();
+                let is_dark = is_dark_appearance(&eff);
+                update_angle_button_appearance(btn, view, mode, is_dark);
             }
         }
 
@@ -3079,8 +3159,8 @@ mod macos {
             separators.push(sep);
         }
 
-        // Commutatore gradi/radianti/gradi centesimali (nel display, angolo in basso a sinistra)
-        let angle_spec = angle_button_spec(saved_angle);
+        // Commutatore gradi/radianti/gradi centesimali sulla riga delle capsule
+        let angle_spec = angle_button_spec_for_mode(saved_mode, saved_angle);
         let angle_btn_title = NSString::from_str(angle_spec.title);
         let angle_button = unsafe {
             NSButton::buttonWithTitle_target_action(
@@ -3091,13 +3171,14 @@ mod macos {
             )
         };
         angle_button.setFrame(NSRect::new(
-            NSPoint::new(angle_spec.x, initial_base_y + 4.0),
+            NSPoint::new(angle_spec.x, angle_spec.y),
             NSSize::new(angle_spec.width, angle_spec.height),
         ));
         angle_button.setBezelStyle(NSBezelStyle::FlexiblePush);
-        let angle_btn_font = NSFont::systemFontOfSize(angle_spec.font_size);
-        angle_button.setFont(Some(&angle_btn_font));
         angle_button.setToolTip(Some(&NSString::from_str(angle_spec.tooltip)));
+        let eff = angle_button.effectiveAppearance();
+        let is_dark_init = is_dark_appearance(&eff);
+        update_angle_button_appearance(&angle_button, saved_mode, saved_angle, is_dark_init);
         content_view.addSubview(&angle_button);
 
         let orange_color = NSColor::systemOrangeColor();
@@ -3443,22 +3524,22 @@ mod tests {
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_buttons.len(),
-            39,
-            "La vista scientifica deve avere esattamente 39 pulsanti (20 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º)"
+            40,
+            "La vista scientifica deve avere esattamente 40 pulsanti (20 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º + 1 tasto angolo)"
         );
 
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
         assert_eq!(
             prog_buttons.len(),
-            109,
-            "La vista programmatore deve avere esattamente 109 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 5 capsule + 4 basi + 64 parola bit + 1 commutatore)"
+            111,
+            "La vista programmatore deve avere esattamente 111 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 5 capsule + 4 basi + 64 parola bit + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
         );
 
         let std_buttons = buttons_for_view(ViewMode::Standard);
         assert_eq!(
             std_buttons.len(),
-            32,
-            "La vista standard deve avere esattamente 32 pulsanti (25 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º)"
+            33,
+            "La vista standard deve avere esattamente 33 pulsanti (25 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
@@ -3603,15 +3684,15 @@ mod tests {
             NSSize::new(spec.width, spec.height),
         ));
 
-        // 1. Verifica che il frame coincida esattamente con il rettangolo 76x28 a y = 524
+        // 1. Verifica che il frame coincida esattamente con il rettangolo 40x28 a y = 524
         let frame = button.frame();
         assert_eq!(frame.origin.x, 16.0);
         assert_eq!(frame.origin.y, 524.0);
-        assert_eq!(frame.size.width, 76.0);
+        assert_eq!(frame.size.width, 40.0);
         assert_eq!(frame.size.height, 28.0);
 
-        // Colore giallo di sistema Apple atteso (in sRGB)
-        let expected_yellow = NSColor::systemYellowColor()
+        // Colore giallo sRGB fisso atteso
+        let expected_yellow = second_button_color()
             .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
             .expect("sRGB system yellow");
 
@@ -3916,49 +3997,44 @@ mod tests {
     #[test]
     fn test_angle_button_exists_and_tooltip() {
         let deg_spec = angle_button_spec(AngleMode::Deg);
-        assert_eq!(deg_spec.title, "Deg");
-        assert!(deg_spec.tooltip.contains("passa a radianti — ⌥A"));
+        assert_eq!(deg_spec.title, "DEG rad grad");
+        assert!(deg_spec.tooltip.contains("radianti"));
         assert_eq!(deg_spec.shortcut, "⌥A");
-        assert_eq!(deg_spec.x, 20.0);
-        assert_eq!(deg_spec.y, 568.0);
-        assert_eq!(deg_spec.width, 44.0);
-        assert_eq!(deg_spec.height, 24.0);
+        assert_eq!(deg_spec.x, 112.0);
+        assert_eq!(deg_spec.y, 524.0);
+        assert_eq!(deg_spec.width, 64.0);
+        assert_eq!(deg_spec.height, 28.0);
 
         let rad_spec = angle_button_spec(AngleMode::Rad);
-        assert_eq!(rad_spec.title, "Rad");
-        assert!(rad_spec.tooltip.contains("passa a gradi centesimali — ⌥A"));
+        assert_eq!(rad_spec.title, "deg RAD grad");
+        assert!(rad_spec.tooltip.contains("gradi centesimali"));
         assert_eq!(rad_spec.shortcut, "⌥A");
-        assert_eq!(rad_spec.x, 20.0);
-        assert_eq!(rad_spec.y, 568.0);
-        assert_eq!(rad_spec.width, 44.0);
-        assert_eq!(rad_spec.height, 24.0);
+        assert_eq!(rad_spec.x, 112.0);
+        assert_eq!(rad_spec.y, 524.0);
+        assert_eq!(rad_spec.width, 64.0);
+        assert_eq!(rad_spec.height, 28.0);
 
         let grad_spec = angle_button_spec(AngleMode::Grad);
-        assert_eq!(grad_spec.title, "Grad");
-        assert!(grad_spec.tooltip.contains("passa a gradi — ⌥A"));
+        assert_eq!(grad_spec.title, "deg rad GRAD");
+        assert!(grad_spec.tooltip.contains("gradi"));
         assert_eq!(grad_spec.shortcut, "⌥A");
-        assert_eq!(grad_spec.x, 20.0);
-        assert_eq!(grad_spec.y, 568.0);
-        assert_eq!(grad_spec.width, 44.0);
-        assert_eq!(grad_spec.height, 24.0);
+        assert_eq!(grad_spec.x, 112.0);
+        assert_eq!(grad_spec.y, 524.0);
+        assert_eq!(grad_spec.width, 64.0);
+        assert_eq!(grad_spec.height, 28.0);
     }
 
     #[test]
     fn test_angle_button_fits_grad_text_width() {
-        let deg_w = measure_text_width("Deg", TOGGLE_BUTTON_FONT_SIZE);
-        let rad_w = measure_text_width("Rad", TOGGLE_BUTTON_FONT_SIZE);
-        let grad_w = measured_grad_width();
-        println!(
-            "Larghezze testo tasto angolo (11pt): Deg={deg_w:.2}, Rad={rad_w:.2}, Grad={grad_w:.2}"
-        );
+        let text_w = measure_text_width("deg rad grad", 9.5);
         assert!(
-            grad_w < ANGLE_BUTTON_WIDTH,
-            "Grad ({grad_w}) deve essere minore della larghezza del pulsante ({ANGLE_BUTTON_WIDTH})"
+            text_w < ANGLE_BUTTON_WIDTH,
+            "Il testo dell'angolo ({text_w}) deve essere minore della larghezza del pulsante ({ANGLE_BUTTON_WIDTH})"
         );
-        let margin = ANGLE_BUTTON_WIDTH - grad_w;
+        let margin = ANGLE_BUTTON_WIDTH - text_w;
         assert!(
-            margin >= 10.0,
-            "Margine bezel per Grad deve essere almeno 10pt (trovato {margin:.2}pt)"
+            margin >= 3.0,
+            "Margine bezel per il testo dell'angolo deve essere almeno 3pt (trovato {margin:.2}pt)"
         );
     }
 
@@ -4152,8 +4228,8 @@ mod tests {
             assert_eq!(cap.y, 440.0);
             assert!(!cap.is_orange);
         }
-        assert_eq!(std_caps[0].x, 16.0);
-        assert_eq!(std_caps[4].x, 208.0);
+        assert_eq!(std_caps[0].x, 184.0);
+        assert_eq!(std_caps[4].x, 376.0);
 
         let sci_caps = capsule_button_specs(true);
         assert_eq!(sci_caps.len(), 5);
@@ -4166,43 +4242,42 @@ mod tests {
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[4].x, 376.0);
 
-        // Commutatore dinamico accanto a Deg/Rad (x = 72)
-        let prog_btn_w = toggle_button_width();
+        // Commutatore sulla riga superiore
         let toggle_std = toggle_button_spec(ViewMode::Standard);
         assert_eq!(toggle_std.title, "Std");
-        assert_eq!(toggle_std.width, prog_btn_w);
-        assert_eq!(toggle_std.height, 24.0);
-        assert_eq!(toggle_std.y, 484.0);
-        assert_eq!(toggle_std.x, 72.0);
+        assert_eq!(toggle_std.width, 40.0);
+        assert_eq!(toggle_std.height, 28.0);
+        assert_eq!(toggle_std.y, 440.0);
+        assert_eq!(toggle_std.x, 64.0);
 
         let toggle_sci = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(toggle_sci.title, "Sci");
-        assert_eq!(toggle_sci.width, prog_btn_w);
-        assert_eq!(toggle_sci.height, 24.0);
-        assert_eq!(toggle_sci.y, 568.0);
-        assert_eq!(toggle_sci.x, 72.0);
+        assert_eq!(toggle_sci.width, 40.0);
+        assert_eq!(toggle_sci.height, 28.0);
+        assert_eq!(toggle_sci.y, 524.0);
+        assert_eq!(toggle_sci.x, 64.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
         assert_eq!(toggle_prog.title, "Prog");
-        assert_eq!(toggle_prog.width, prog_btn_w);
-        assert_eq!(toggle_prog.height, 24.0);
-        assert_eq!(toggle_prog.y, 664.0);
-        assert_eq!(toggle_prog.x, 72.0);
+        assert_eq!(toggle_prog.width, 40.0);
+        assert_eq!(toggle_prog.height, 28.0);
+        assert_eq!(toggle_prog.y, 524.0);
+        assert_eq!(toggle_prog.x, 64.0);
 
-        // Tasto 2º (in scientifica sopra colonna scientifica a y = 524; in standard sopra la divisione a x = 268, y = 484)
+        // Tasto 2º (primo tasto a sinistra, x = 16.0 su tutte le viste)
         let second_sci = second_button_spec(true);
         assert_eq!(second_sci.title, "2º");
         assert_eq!(second_sci.x, 16.0);
         assert_eq!(second_sci.y, 524.0);
-        assert_eq!(second_sci.width, 76.0);
+        assert_eq!(second_sci.width, 40.0);
         assert_eq!(second_sci.height, 28.0);
 
         let second_std = second_button_spec(false);
         assert_eq!(second_std.title, "2º");
-        assert_eq!(second_std.x, 268.0);
-        assert_eq!(second_std.y, 484.0);
-        assert_eq!(second_std.width, 76.0);
-        assert_eq!(second_std.height, 24.0);
+        assert_eq!(second_std.x, 16.0);
+        assert_eq!(second_std.y, 440.0);
+        assert_eq!(second_std.width, 40.0);
+        assert_eq!(second_std.height, 28.0);
 
         // 12 Tasti scientifici (2 colonne x 6 righe)
         let sci_btns = scientific_button_specs();
@@ -4450,9 +4525,9 @@ mod tests {
         assert_eq!(mode.window_height(), 660.0);
         let spec_std = toggle_button_spec(mode);
         assert_eq!(spec_std.title, "Std");
-        assert_eq!(spec_std.x, 72.0);
-        assert_eq!(spec_std.y, 484.0);
-        assert_eq!(spec_std.height, 24.0);
+        assert_eq!(spec_std.x, 64.0);
+        assert_eq!(spec_std.y, 440.0);
+        assert_eq!(spec_std.height, 28.0);
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
@@ -4461,9 +4536,9 @@ mod tests {
         assert_eq!(mode.window_height(), 744.0);
         let spec_sci = toggle_button_spec(mode);
         assert_eq!(spec_sci.title, "Sci");
-        assert_eq!(spec_sci.x, 72.0);
-        assert_eq!(spec_sci.y, 568.0);
-        assert_eq!(spec_sci.height, 24.0);
+        assert_eq!(spec_sci.x, 64.0);
+        assert_eq!(spec_sci.y, 524.0);
+        assert_eq!(spec_sci.height, 28.0);
 
         mode = mode.cycle();
         assert!(!mode.is_scientific());
@@ -4472,9 +4547,9 @@ mod tests {
         assert_eq!(mode.window_height(), 840.0);
         let spec_prog = toggle_button_spec(mode);
         assert_eq!(spec_prog.title, "Prog");
-        assert_eq!(spec_prog.x, 72.0);
-        assert_eq!(spec_prog.y, 664.0);
-        assert_eq!(spec_prog.height, 24.0);
+        assert_eq!(spec_prog.x, 64.0);
+        assert_eq!(spec_prog.y, 524.0);
+        assert_eq!(spec_prog.height, 28.0);
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
@@ -5573,23 +5648,23 @@ mod tests {
         // Verifica le etichette per vista corrente
         let std_spec = toggle_button_spec(ViewMode::Standard);
         assert_eq!(std_spec.title, "Std");
-        assert_eq!(std_spec.x, 72.0);
-        assert_eq!(std_spec.y, 484.0);
-        assert_eq!(std_spec.height, 24.0);
+        assert_eq!(std_spec.x, 64.0);
+        assert_eq!(std_spec.y, 440.0);
+        assert_eq!(std_spec.height, 28.0);
         assert_eq!(std_spec.width, btn_w);
 
         let sci_spec = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(sci_spec.title, "Sci");
-        assert_eq!(sci_spec.x, 72.0);
-        assert_eq!(sci_spec.y, 568.0);
-        assert_eq!(sci_spec.height, 24.0);
+        assert_eq!(sci_spec.x, 64.0);
+        assert_eq!(sci_spec.y, 524.0);
+        assert_eq!(sci_spec.height, 28.0);
         assert_eq!(sci_spec.width, btn_w);
 
         let prog_spec = toggle_button_spec(ViewMode::Programmer);
         assert_eq!(prog_spec.title, "Prog");
-        assert_eq!(prog_spec.x, 72.0);
-        assert_eq!(prog_spec.y, 664.0);
-        assert_eq!(prog_spec.height, 24.0);
+        assert_eq!(prog_spec.x, 64.0);
+        assert_eq!(prog_spec.y, 524.0);
+        assert_eq!(prog_spec.height, 28.0);
         assert_eq!(prog_spec.width, btn_w);
     }
 
@@ -5970,6 +6045,54 @@ mod tests {
             controller.stack_label().stringValue().to_string(),
             "STACK: 5"
         );
+    }
+
+    #[test]
+    fn test_display_labels_geometric_alignment() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [
+                    display_x.clone(),
+                    display_y.clone(),
+                    display_z.clone(),
+                    display_t.clone(),
+                ],
+                mode,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            // [T, Z, Y, X]
+            let labels = controller.display_labels();
+            let x_t = labels[0].frame().origin.x;
+            let x_z = labels[1].frame().origin.x;
+            let x_y = labels[2].frame().origin.x;
+            let x_x = labels[3].frame().origin.x;
+
+            // Prova geometrica che le ascisse di X:, Y:, Z:, T: siano tutte identiche tra loro e pari a 20.0
+            assert_eq!(x_t, 20.0, "Ascissa T: non allineata in {:?}", mode);
+            assert_eq!(x_z, 20.0, "Ascissa Z: non allineata in {:?}", mode);
+            assert_eq!(x_y, 20.0, "Ascissa Y: non allineata in {:?}", mode);
+            assert_eq!(x_x, 20.0, "Ascissa X: non allineata in {:?}", mode);
+            assert_eq!(x_x, x_y, "Ascissa X != Y in {:?}", mode);
+            assert_eq!(x_y, x_z, "Ascissa Y != Z in {:?}", mode);
+            assert_eq!(x_z, x_t, "Ascissa Z != T in {:?}", mode);
+        }
     }
 
     #[test]
@@ -6728,11 +6851,11 @@ mod tests {
         // Verifica che le etichette disegnate su macOS corrispondano a quelle definite nella tavola condivisa rpn-layout.
         // Questo test impedisce che macOS e rpn-layout divergano in futuro.
 
-        // 1. Vista Standard: tutti i 32 tasti disegnati devono corrispondere al catalogo
+        // 1. Vista Standard: tutti i 33 tasti disegnati devono corrispondere al catalogo
         let std_buttons = buttons_for_view(ViewMode::Standard);
         let std_catalog = catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_buttons.len(), 32);
-        assert_eq!(std_catalog.len(), 32);
+        assert_eq!(std_buttons.len(), 33);
+        assert_eq!(std_catalog.len(), 33);
 
         for btn in &std_buttons {
             let found = std_catalog.iter().any(|cat| cat.primary_label == btn.title);
@@ -6760,6 +6883,8 @@ mod tests {
 
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         let sci_catalog = catalog_for_view(ViewMode::Scientific);
+        assert_eq!(sci_buttons.len(), 40);
+        assert_eq!(sci_catalog.len(), 40);
         for btn in &sci_buttons {
             let found = sci_catalog.iter().any(|cat| {
                 cat.primary_label == btn.title || cat.secondary_label == Some(btn.title)
@@ -6771,15 +6896,15 @@ mod tests {
             );
         }
 
-        // Tasto angolare nel display scientifico
+        // Tasto angolare sulla riga delle capsule
         let angle_btn = angle_button_spec(AngleMode::Deg);
-        assert_eq!(angle_btn.title, angle_mode_label(AngleMode::Deg));
+        assert_eq!(angle_btn.title, "DEG rad grad");
 
-        // 3. Vista Programmatore: tutti i 109 tasti disegnati corrispondono al catalogo
+        // 3. Vista Programmatore: tutti i 111 tasti disegnati corrispondono al catalogo
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
         let prog_catalog = catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_buttons.len(), 109);
-        assert_eq!(prog_catalog.len(), 109);
+        assert_eq!(prog_buttons.len(), 111);
+        assert_eq!(prog_catalog.len(), 111);
 
         for btn in &prog_buttons {
             let found = prog_catalog

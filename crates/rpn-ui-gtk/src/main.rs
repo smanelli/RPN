@@ -153,17 +153,17 @@ mod tests {
 
     #[test]
     fn test_all_catalogs_and_button_counts() {
-        // Vista Standard: 32 tasti (25 tastierino 5 cols + 5 capsule + 2 commutatori)
+        // Vista Standard: 33 tasti (25 tastierino 5 cols + 5 capsule + 3 commutatori)
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 32, "Standard: esattamente 32 tasti");
+        assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
 
         // Vista Scientifica: 40 tasti (20 tastierino 4 cols + 12 scientifici + 5 capsule + 3 commutatori)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
         assert_eq!(sci_cat.len(), 40, "Scientifica: esattamente 40 tasti");
 
-        // Vista Programmatore: 109 tasti
+        // Vista Programmatore: 111 tasti
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_cat.len(), 109, "Programmatore: esattamente 109 tasti");
+        assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
 
         // Tastierino: 25 tasti in base (5 colonne), 20 in scientifica
         assert_eq!(keypad_button_specs(false).len(), 25);
@@ -336,24 +336,24 @@ mod tests {
     fn test_angle_mode_three_states_cycle() {
         let mut mode = AngleMode::Deg;
         let deg_spec = angle_button_spec(mode);
-        assert_eq!(deg_spec.title, "Deg");
-        assert!(deg_spec.tooltip.contains("passa a radianti — ⌥A"));
+        assert_eq!(deg_spec.title, "DEG rad grad");
+        assert!(deg_spec.tooltip.contains("radianti"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Rad);
         let rad_spec = angle_button_spec(mode);
-        assert_eq!(rad_spec.title, "Rad");
-        assert!(rad_spec.tooltip.contains("passa a gradi centesimali — ⌥A"));
+        assert_eq!(rad_spec.title, "deg RAD grad");
+        assert!(rad_spec.tooltip.contains("gradi centesimali"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Grad);
         let grad_spec = angle_button_spec(mode);
-        assert_eq!(grad_spec.title, "Grad");
-        assert!(grad_spec.tooltip.contains("passa a gradi — ⌥A"));
+        assert_eq!(grad_spec.title, "deg rad GRAD");
+        assert!(grad_spec.tooltip.contains("gradi"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Deg);
-        assert_eq!(angle_button_spec(mode).title, "Deg");
+        assert_eq!(angle_button_spec(mode).title, "DEG rad grad");
     }
 
     #[test]
@@ -615,7 +615,7 @@ mod tests {
         for mode in [AngleMode::Deg, AngleMode::Rad, AngleMode::Grad] {
             assert_eq!(
                 angle_button_spec(mode).title,
-                rpn_layout::angle_mode_label(mode)
+                rpn_layout::angle_button_title(mode)
             );
         }
 
@@ -940,7 +940,7 @@ window, .background {
 
 .display-label-prefix {
     font-family: monospace;
-    font-size: 20px;
+    font-size: 13px;
     font-weight: 400;
     color: #8e8e93;
     min-width: 28px;
@@ -1025,13 +1025,13 @@ button.calc-btn label {
     color: #ffffff;
 }
 
-/* Commutatore della vista corrente (45x24, 11px font) */
+/* Commutatore della vista corrente (40x28, 11px font) */
 button.calc-btn.toggle-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 8px;
-    min-width: 45px;
-    min-height: 24px;
+    min-width: 40px;
+    min-height: 28px;
 }
 
 /* Tasto 2º: a riposo giallo (#ffcc00), testo scuro; attivo bezel scuro e testo giallo */
@@ -1040,7 +1040,7 @@ button.calc-btn.second-btn {
     color: #1e1e1e;
     border-radius: 8px;
     font-weight: 700;
-    min-width: 76px;
+    min-width: 40px;
     min-height: 28px;
 }
 
@@ -1085,13 +1085,17 @@ button.calc-btn.sci-btn {
     border-radius: 12px;
 }
 
-/* Commutatore angolare Deg/Rad/Grad (44x24, 11px font) */
+/* Commutatore angolare Deg/Rad/Grad (64x28, 11px font) */
 button.calc-btn.angle-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 8px;
-    min-width: 44px;
-    min-height: 24px;
+    min-width: 64px;
+    min-height: 28px;
+}
+
+button.calc-btn.angle-btn.angle-muted label {
+    color: #8e8e93;
 }
 
 /* Tasti basi numeriche (118x28, 13px font) */
@@ -1214,6 +1218,10 @@ window.theme-light, .theme-light .main-container, .theme-light.background {
 
 .theme-light button.calc-btn.angle-btn label {
     color: #000000;
+}
+
+.theme-light button.calc-btn.angle-btn.angle-muted label {
+    color: #6e6e73;
 }
 
 .theme-light button.calc-btn.capsule-btn {
