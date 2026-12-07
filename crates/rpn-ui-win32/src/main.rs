@@ -424,11 +424,20 @@ mod tests {
                 "",
                 "Dopo Enter, il buffer viene riversato nello stack"
             );
+            // Dopo Enter il buffer viene riversato E la cima viene duplicata: e' il comportamento
+            // HP, quello chiesto da Stefano (`enter` duplica la cima: `5 enter +` -> 10, e con il
+            // buffer vuoto `enter` lascia due livelli uguali). Quindi X = 5 e Y = 5.
             assert_eq!(
                 (*state_ptr).engine.stack().len(),
-                1,
-                "Lo stack deve contenere 1 elemento"
+                2,
+                "Dopo Enter: X=5 e Y=5 (enter duplica la cima, comportamento HP)"
             );
+            let top_is_five = match (*state_ptr).engine.top() {
+                Some(rpn_core::Value::Real(v)) => (v - 5.0).abs() < 1e-12,
+                Some(rpn_core::Value::Int(i)) => i == 5,
+                _ => false,
+            };
+            assert!(top_is_five, "Dopo Enter la cima deve valere 5");
 
             // 3. Invia '3' (VK_3 = 0x33)
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x33)), Some(LPARAM(0)));
