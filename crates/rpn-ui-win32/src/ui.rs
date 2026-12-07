@@ -566,11 +566,12 @@ pub mod win {
                     let _ = self.engine.apply(Op::Enter);
                 }
                 "C" => {
-                    if !self.buffer.is_empty() {
-                        self.buffer.clear();
-                    } else {
-                        self.engine.clear();
-                    }
+                    // Un colpo solo, come macOS e come il `clear` della CLI: svuota le cifre
+                    // digitate E la pila. La variante a due passi (prima il buffer, poi la pila)
+                    // e' la convenzione C/AC di altre calcolatrici, ma qui le tre UI devono dire
+                    // la stessa cosa e la regola e' una sola.
+                    self.buffer.clear();
+                    self.engine.clear();
                 }
                 "⌫" => {
                     if self.is_second {
