@@ -1282,9 +1282,9 @@ mod tests {
         // Capsules: y = 440, height = 28 => win_y = 660 - 440 - 28 = 192
         assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
 
-        // Scientific window: height = 744
-        // Capsules: y = 524, height = 28 => win_y = 744 - 524 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 524.0, 28.0), 192);
+        // Scientific window: height = 752, capsules a 532
+        // (salite con la fascia scientifica da 42 punti) => win_y = 752 - 532 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 532.0, 28.0), 192);
     }
 
     #[test]
@@ -1624,8 +1624,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
-            (528, 744),
-            "96 DPI: Scientifica 528x744"
+            (528, 752),
+            "96 DPI: Scientifica 528x752"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 96),

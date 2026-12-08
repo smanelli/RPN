@@ -341,9 +341,9 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_STANDARD_I32, 528);
         assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 660);
 
-        // Finestra Scientifica: 528 x 744
+        // Finestra Scientifica: 528 x 752
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC_I32, 528);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 744);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 752);
 
         // Finestra Programmatore: 528 x 840
         assert_eq!(WINDOW_WIDTH_PROGRAMMER_I32, 528);
