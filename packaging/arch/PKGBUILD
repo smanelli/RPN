@@ -12,9 +12,13 @@ url="https://github.com/smanelli/RPN"
 license=('MIT')
 depends=('gtk4' 'libadwaita')
 makedepends=('rust' 'cargo')
+# In release non serve il pacchetto dei simboli di debug: makepkg lo crea per default su Arch,
+# e in una release e' solo un file in piu' da scaricare e da spiegare.
+options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/smanelli/RPN/archive/refs/tags/v$pkgver.tar.gz")
-# NOTA: da riempire con l'esito di `makepkg -g` dopo aver spinto il tag (vedi README del pacchetto).
-sha256sums=('SKIP')
+# Impronta del tarball del tag, calcolata con sha256sum sull'archivio che GitHub genera per
+# v0.7.0. Va aggiornata a ogni versione: e' il legame fra il pacchetto e la sorgente dichiarata.
+sha256sums=('0a1ff092687ed85be8a407890c12c2e5853e9bc1002734add85b914e02514bd8')
 
 build() {
   cd "RPN-$pkgver"
