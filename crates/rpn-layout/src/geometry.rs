@@ -5,7 +5,7 @@
 //! della UI GTK in Fase 8v e per la futura interfaccia Windows.
 
 // Dimensioni delle finestre per le tre viste
-pub const WINDOW_WIDTH_STANDARD: f64 = 444.0;
+pub const WINDOW_WIDTH_STANDARD: f64 = 528.0;
 pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
 pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
 pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
@@ -14,7 +14,7 @@ pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
 pub const WINDOW_HEIGHT: f64 = 660.0;
 
 // Colonne del tastierino
-pub const KEYPAD_COLS_STANDARD: [f64; 5] = [16.0, 100.0, 184.0, 268.0, 352.0];
+pub const KEYPAD_COLS_STANDARD: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
 pub const KEYPAD_COLS_SCIENTIFIC: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
 
 // Tasti tastierino standard
@@ -74,7 +74,7 @@ pub const BASE_SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
 // Display e separatori
-pub const DISPLAY_WIDTH_STANDARD: f64 = 248.0;
+pub const DISPLAY_WIDTH_STANDARD: f64 = 496.0;
 pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
 pub const DISPLAY_BASE_Y_STANDARD: f64 = 480.0;
 pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 564.0;

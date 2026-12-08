@@ -1619,8 +1619,8 @@ mod tests {
         assert_eq!(dpi_scale_factor(96), 1.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 96),
-            (444, 660),
-            "96 DPI: Standard 444x660"
+            (528, 660),
+            "96 DPI: Standard 528x660"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
@@ -1637,8 +1637,8 @@ mod tests {
         assert_eq!(dpi_scale_factor(144), 1.5);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 144),
-            (666, 990),
-            "144 DPI (150%): Standard 666x990"
+            (792, 990),
+            "144 DPI (150%): Standard 792x990"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
@@ -1655,8 +1655,8 @@ mod tests {
         assert_eq!(dpi_scale_factor(192), 2.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 192),
-            (888, 1320),
-            "192 DPI (200%): Standard 888x1320"
+            (1056, 1320),
+            "192 DPI (200%): Standard 1056x1320"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 192),

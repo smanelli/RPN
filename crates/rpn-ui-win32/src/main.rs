@@ -337,8 +337,8 @@ mod tests {
 
     #[test]
     fn test_coordinate_conversion_adheres_to_table_geometry() {
-        // Finestra Standard: 444 x 660
-        assert_eq!(WINDOW_WIDTH_STANDARD_I32, 444);
+        // Finestra Standard: 528 x 660
+        assert_eq!(WINDOW_WIDTH_STANDARD_I32, 528);
         assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 660);
 
         // Finestra Scientifica: 528 x 744

@@ -264,13 +264,16 @@ mod tests {
 
     #[test]
     fn test_target_geometry_exact_values() {
-        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
+        assert_eq!(
+            KEYPAD_COLS_STANDARD,
+            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
+        );
         assert_eq!(
             KEYPAD_COLS_SCIENTIFIC,
             [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
         );
 
-        assert_eq!(WINDOW_WIDTH_STANDARD, 444.0);
+        assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
 
@@ -503,6 +506,140 @@ mod tests {
                     kp.title,
                     y_win_kp
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn test_standard_and_programmer_realcalc_properties_fase_9r() {
+        // Verifica le due proprietà cardine di RealCalc per vista Standard e Programmatore:
+        // (1) `enter` occupa due celle adiacenti della riga più bassa nella colonna più a destra
+        // (2) `⌫`/CLX sta nella colonna più a destra della riga più alta del tastierino
+        for mode in [ViewMode::Standard, ViewMode::Programmer] {
+            let kp_specs = keypad_button_specs_for_mode(mode);
+            let expected_count = match mode {
+                ViewMode::Standard => 25,
+                ViewMode::Programmer => 20,
+                ViewMode::Scientific => 25,
+            };
+            assert_eq!(
+                kp_specs.len(),
+                expected_count,
+                "conteggio tasti keypad errato per {:?}",
+                mode
+            );
+
+            let min_y = kp_specs.iter().map(|b| b.y).fold(f64::INFINITY, f64::min);
+            let max_y = kp_specs
+                .iter()
+                .map(|b| b.y)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let max_x_end = kp_specs
+                .iter()
+                .map(|b| b.x + b.width)
+                .fold(f64::NEG_INFINITY, f64::max);
+
+            let expected_double_width = KEYPAD_BUTTON_WIDTH * 2.0 + 8.0;
+
+            // Proprietà (1): enter largo due tasti in basso a destra
+            let enter = kp_specs
+                .iter()
+                .find(|b| b.title == "enter")
+                .unwrap_or_else(|| panic!("tasto enter mancante in {:?}", mode));
+            assert_eq!(
+                enter.width, expected_double_width,
+                "(1) enter deve occupare due celle adiacenti in {:?}",
+                mode
+            );
+            assert_eq!(
+                enter.y, min_y,
+                "(1) enter deve trovarsi nella riga più bassa in {:?}",
+                mode
+            );
+            assert_eq!(
+                enter.x + enter.width,
+                max_x_end,
+                "(1) enter deve trovarsi nella colonna più a destra in {:?}",
+                mode
+            );
+
+            // Proprietà (2): ⌫ in ultima colonna, prima riga
+            let backspace = kp_specs
+                .iter()
+                .find(|b| b.title == "⌫")
+                .unwrap_or_else(|| panic!("tasto ⌫ mancante in {:?}", mode));
+            assert_eq!(
+                backspace.x + backspace.width,
+                max_x_end,
+                "(2) ⌫ deve trovarsi nella colonna più a destra in {:?}",
+                mode
+            );
+            assert_eq!(
+                backspace.y, max_y,
+                "(2) ⌫ deve trovarsi nella riga più alta in {:?}",
+                mode
+            );
+        }
+    }
+
+    #[test]
+    fn test_no_overlaps_and_clear_display_all_views_fase_9r() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let win_w = mode.window_width();
+            let disp_y = mode.display_base_y();
+            let buttons = buttons_for_view(mode);
+
+            // 1. Ogni tasto dentro i confini finestra e fuori dal display
+            for btn in &buttons {
+                assert!(
+                    btn.x >= 0.0 && btn.x + btn.width <= win_w,
+                    "Tasto '{}' in {:?} esce dalla finestra in x: x={}, w={}, win_w={}",
+                    btn.title,
+                    mode,
+                    btn.x,
+                    btn.width,
+                    win_w
+                );
+                assert!(
+                    btn.y >= 0.0 && btn.y + btn.height <= disp_y,
+                    "Tasto '{}' in {:?} invade la fascia del display: y={}, h={}, disp_y={}",
+                    btn.title,
+                    mode,
+                    btn.y,
+                    btn.height,
+                    disp_y
+                );
+            }
+
+            // 2. Nessuna sovrapposizione tra coppie di tasti
+            for i in 0..buttons.len() {
+                for j in (i + 1)..buttons.len() {
+                    let b1 = &buttons[i];
+                    let b2 = &buttons[j];
+                    let disjoint = b1.x + b1.width <= b2.x
+                        || b2.x + b2.width <= b1.x
+                        || b1.y + b1.height <= b2.y
+                        || b2.y + b2.height <= b1.y;
+                    assert!(
+                        disjoint,
+                        "Sovrapposizione in {:?} tra '{}' ({}, {}, {}, {}) e '{}' ({}, {}, {}, {})",
+                        mode,
+                        b1.title,
+                        b1.x,
+                        b1.y,
+                        b1.width,
+                        b1.height,
+                        b2.title,
+                        b2.x,
+                        b2.y,
+                        b2.width,
+                        b2.height
+                    );
+                }
             }
         }
     }

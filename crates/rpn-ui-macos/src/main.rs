@@ -4131,7 +4131,7 @@ mod tests {
     #[test]
     fn test_keypad_and_stack_geometry() {
         // Finestra standard, scientifica e programmatore
-        assert_eq!(WINDOW_WIDTH_STANDARD, 444.0);
+        assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
@@ -4140,7 +4140,10 @@ mod tests {
         assert_eq!(WINDOW_HEIGHT, 660.0);
 
         // Colonne tastierino
-        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
+        assert_eq!(
+            KEYPAD_COLS_STANDARD,
+            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
+        );
         assert_eq!(
             KEYPAD_COLS_SCIENTIFIC,
             [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
@@ -4150,7 +4153,11 @@ mod tests {
         let keypad = keypad_button_specs(false);
         assert_eq!(keypad.len(), 25);
         for btn in &keypad {
-            assert_eq!(btn.width, 76.0);
+            if btn.title == "enter" {
+                assert_eq!(btn.width, 160.0);
+            } else {
+                assert_eq!(btn.width, 76.0);
+            }
             assert_eq!(btn.height, 76.0);
             assert!(btn.y >= 16.0 && btn.y <= 352.0);
         }
@@ -4462,7 +4469,7 @@ mod tests {
         let mut mode = ViewMode::Standard;
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width(), 444.0);
+        assert_eq!(mode.window_width(), 528.0);
         assert_eq!(mode.window_height(), 660.0);
         let spec_std = toggle_button_spec(mode);
         assert_eq!(spec_std.title, "Std");
@@ -4494,7 +4501,7 @@ mod tests {
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
-        assert_eq!(mode.window_width(), 444.0);
+        assert_eq!(mode.window_width(), 528.0);
         assert_eq!(mode.window_height(), 660.0);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
@@ -6038,8 +6045,11 @@ mod tests {
 
     #[test]
     fn test_base_keypad_five_columns_and_ee_placement() {
-        // Verifica 5 colonne: x = 16, 100, 184, 268, 352
-        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 100.0, 184.0, 268.0, 352.0]);
+        // Verifica 6 colonne: x = 16, 100, 184, 268, 352, 436
+        assert_eq!(
+            KEYPAD_COLS_STANDARD,
+            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
+        );
 
         let keypad = keypad_button_specs(false);
         assert_eq!(
@@ -6058,20 +6068,26 @@ mod tests {
         assert_eq!(ee.width, 76.0);
         assert_eq!(ee.height, 76.0);
 
-        // Verifica posizione dei quattro nuovi tasti della quinta colonna (Fase 8q)
+        // Verifica posizione dei cinque tasti della quinta colonna (integrati stile RealCalc, Fase 9r)
         let expected_col5_keys = [
-            ("MOD", 16.0, "resto con il segno del divisore — m", "m"),
-            ("nPr", 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
-            ("nCr", 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
-            ("EE", 268.0, "notazione scientifica — ⌥N", "⌥N"),
-            ("Δ%", 352.0, "variazione percentuale — ⌥%", "⌥%"),
+            (
+                "MOD",
+                268.0,
+                16.0,
+                "resto con il segno del divisore — m",
+                "m",
+            ),
+            ("nPr", 352.0, 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
+            ("nCr", 352.0, 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
+            ("EE", 352.0, 268.0, "notazione scientifica — ⌥N", "⌥N"),
+            ("Δ%", 352.0, 352.0, "variazione percentuale — ⌥%", "⌥%"),
         ];
-        for (title, exp_y, exp_tooltip, exp_shortcut) in expected_col5_keys {
+        for (title, exp_x, exp_y, exp_tooltip, exp_shortcut) in expected_col5_keys {
             let btn = keypad
                 .iter()
                 .find(|b| b.title == title)
                 .unwrap_or_else(|| panic!("Tasto {title} non trovato nella quinta colonna"));
-            assert_eq!(btn.x, 352.0, "Coordinata x del tasto {title}");
+            assert_eq!(btn.x, exp_x, "Coordinata x del tasto {title}");
             assert_eq!(btn.y, exp_y, "Coordinata y del tasto {title}");
             assert_eq!(btn.width, 76.0);
             assert_eq!(btn.height, 76.0);

@@ -364,434 +364,265 @@ pub fn keypad_button_specs(scientific: bool) -> Vec<ButtonSpec> {
 }
 
 fn keypad_button_specs_standard() -> Vec<ButtonSpec> {
-    const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
-        // Riga 0 (y = 16)
-        [
-            KeyDef {
-                title: "+/−",
-                tooltip: "cambia segno — n",
-                shortcut: "n",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "0",
-                tooltip: "cifra 0 — 0",
-                shortcut: "0",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: ",",
-                tooltip: "separatore decimale — , oppure .",
-                shortcut: ", oppure .",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "enter",
-                tooltip: "impila il numero — ↩",
-                shortcut: "Return / Enter",
-                is_orange: true,
-                font_size: 18.0,
-            },
-        ],
-        // Riga 1 (y = 100)
-        [
-            KeyDef {
-                title: "1",
-                tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
-                shortcut: "1",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "2",
-                tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
-                shortcut: "2",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "3",
-                tooltip: "cifra 3 — 3",
-                shortcut: "3",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "+",
-                tooltip: "più — +",
-                shortcut: "+",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 2 (y = 184)
-        [
-            KeyDef {
-                title: "4",
-                tooltip: "cifra 4 — 4",
-                shortcut: "4",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "5",
-                tooltip: "cifra 5 — 5",
-                shortcut: "5",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "6",
-                tooltip: "cifra 6 — 6",
-                shortcut: "6",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "−",
-                tooltip: "meno — -",
-                shortcut: "-",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 3 (y = 268)
-        [
-            KeyDef {
-                title: "7",
-                tooltip: "cifra 7 — 7",
-                shortcut: "7",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "8",
-                tooltip: "cifra 8 — 8",
-                shortcut: "8",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "9",
-                tooltip: "cifra 9 — 9",
-                shortcut: "9",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "×",
-                tooltip: "moltiplicato — *",
-                shortcut: "*",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 4 (y = 352)
-        [
-            KeyDef {
-                title: "⌫",
-                tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
-                shortcut: "Backspace / Delete",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "C",
-                tooltip: "azzera tutto — Esc",
-                shortcut: "Esc",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "%",
-                tooltip: "percentuale di un valore — %",
-                shortcut: "%",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "÷",
-                tooltip: "diviso — /",
-                shortcut: "/",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-    ];
-
-    let mut specs = Vec::with_capacity(25);
-    for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
-        let y = KEYPAD_ROW_BASE_Y + row_idx as f64 * KEYPAD_ROW_STEP;
-        for (col_idx, def) in row.iter().enumerate() {
-            let x = KEYPAD_COLS_STANDARD[col_idx];
-            specs.push(ButtonSpec {
-                title: def.title,
-                tooltip: def.tooltip,
-                shortcut: def.shortcut,
-                is_orange: def.is_orange,
-                font_size: def.font_size,
-                x,
-                y,
-                width: KEYPAD_BUTTON_WIDTH,
-                height: KEYPAD_BUTTON_HEIGHT,
-            });
-        }
-    }
-
-    // Quinta colonna (x = 352):
-    // - EE alla riga y = 268 (riga 3, accanto a 7 8 9 ×) [index 20]
-    // - MOD alla riga y = 16 (riga 0, accanto a +/− 0 , enter) [index 21]
-    // - nPr alla riga y = 100 (riga 1, accanto a 1 2 3 +) [index 22]
-    // - nCr alla riga y = 184 (riga 2, accanto a 4 5 6 −) [index 23]
-    // - Δ% alla riga y = 352 (riga 4, accanto a ⌫ C % ÷) [index 24]
-    specs.push(ButtonSpec {
-        title: "EE",
-        tooltip: "notazione scientifica — ⌥N",
-        shortcut: "⌥N",
-        is_orange: false,
-        font_size: 21.0,
-        x: KEYPAD_COLS_STANDARD[4],
-        y: 268.0,
-        width: KEYPAD_BUTTON_WIDTH,
-        height: KEYPAD_BUTTON_HEIGHT,
-    });
-    specs.push(ButtonSpec {
-        title: "MOD",
-        tooltip: "resto con il segno del divisore — m",
-        shortcut: "m",
-        is_orange: false,
-        font_size: 21.0,
-        x: KEYPAD_COLS_STANDARD[4],
-        y: 16.0,
-        width: KEYPAD_BUTTON_WIDTH,
-        height: KEYPAD_BUTTON_HEIGHT,
-    });
-    specs.push(ButtonSpec {
-        title: "nPr",
-        tooltip: "disposizioni di Y su X — ⇧P",
-        shortcut: "⇧P",
-        is_orange: false,
-        font_size: 21.0,
-        x: KEYPAD_COLS_STANDARD[4],
-        y: 100.0,
-        width: KEYPAD_BUTTON_WIDTH,
-        height: KEYPAD_BUTTON_HEIGHT,
-    });
-    specs.push(ButtonSpec {
-        title: "nCr",
-        tooltip: "combinazioni di Y su X — ⇧C",
-        shortcut: "⇧C",
-        is_orange: false,
-        font_size: 21.0,
-        x: KEYPAD_COLS_STANDARD[4],
-        y: 184.0,
-        width: KEYPAD_BUTTON_WIDTH,
-        height: KEYPAD_BUTTON_HEIGHT,
-    });
-    specs.push(ButtonSpec {
-        title: "Δ%",
-        tooltip: "variazione percentuale — ⌥%",
-        shortcut: "⌥%",
-        is_orange: false,
-        font_size: 21.0,
-        x: KEYPAD_COLS_STANDARD[4],
-        y: 352.0,
-        width: KEYPAD_BUTTON_WIDTH,
-        height: KEYPAD_BUTTON_HEIGHT,
-    });
-
-    specs
+    // Nella vista Standard allineata alla scientifica (Fase 9r, stile RealCalc):
+    // il tastierino a 25 tasti condivide la stessa identica disposizione della scientifica.
+    keypad_button_specs_scientific()
 }
 
 fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
-    const KEYPAD_DEFS: [[KeyDef; 4]; 5] = [
-        // Riga 0 (y = 16)
-        [
-            KeyDef {
-                title: "+/−",
-                tooltip: "cambia segno — n",
-                shortcut: "n",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "0",
-                tooltip: "cifra 0 — 0",
-                shortcut: "0",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: ",",
-                tooltip: "separatore decimale — , oppure .",
-                shortcut: ", oppure .",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "enter",
-                tooltip: "impila il numero — ↩",
-                shortcut: "Return / Enter",
-                is_orange: true,
-                font_size: 18.0,
-            },
-        ],
-        // Riga 1 (y = 100)
-        [
-            KeyDef {
-                title: "1",
-                tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
-                shortcut: "1",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "2",
-                tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
-                shortcut: "2",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "3",
-                tooltip: "cifra 3 — 3",
-                shortcut: "3",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "+",
-                tooltip: "più — +",
-                shortcut: "+",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 2 (y = 184)
-        [
-            KeyDef {
-                title: "4",
-                tooltip: "cifra 4 — 4",
-                shortcut: "4",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "5",
-                tooltip: "cifra 5 — 5",
-                shortcut: "5",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "6",
-                tooltip: "cifra 6 — 6",
-                shortcut: "6",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "−",
-                tooltip: "meno — -",
-                shortcut: "-",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 3 (y = 268)
-        [
-            KeyDef {
-                title: "7",
-                tooltip: "cifra 7 — 7",
-                shortcut: "7",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "8",
-                tooltip: "cifra 8 — 8",
-                shortcut: "8",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "9",
-                tooltip: "cifra 9 — 9",
-                shortcut: "9",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "×",
-                tooltip: "moltiplicato — *",
-                shortcut: "*",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-        // Riga 4 (y = 352)
-        [
-            KeyDef {
-                title: "⌫",
-                tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
-                shortcut: "Backspace / Delete",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "C",
-                tooltip: "azzera tutto — Esc",
-                shortcut: "Esc",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "%",
-                tooltip: "percentuale di un valore — %",
-                shortcut: "%",
-                is_orange: false,
-                font_size: 24.0,
-            },
-            KeyDef {
-                title: "÷",
-                tooltip: "diviso — /",
-                shortcut: "/",
-                is_orange: true,
-                font_size: 24.0,
-            },
-        ],
-    ];
-
-    let cols = [
-        KEYPAD_COLS_SCIENTIFIC[2],
-        KEYPAD_COLS_SCIENTIFIC[3],
-        KEYPAD_COLS_SCIENTIFIC[4],
-        KEYPAD_COLS_SCIENTIFIC[5],
-    ];
-
-    let mut specs = Vec::with_capacity(20);
-    for (row_idx, row) in KEYPAD_DEFS.iter().enumerate() {
-        let y = KEYPAD_ROW_BASE_Y + row_idx as f64 * KEYPAD_ROW_STEP;
-        for (col_idx, def) in row.iter().enumerate() {
-            let x = cols[col_idx];
-            specs.push(ButtonSpec {
-                title: def.title,
-                tooltip: def.tooltip,
-                shortcut: def.shortcut,
-                is_orange: def.is_orange,
-                font_size: def.font_size,
-                x,
-                y,
-                width: KEYPAD_BUTTON_WIDTH,
-                height: KEYPAD_BUTTON_HEIGHT,
-            });
-        }
-    }
-
-    specs
+    // 20 tasti del tastierino programmatore (Fase 9r, stile RealCalc):
+    // - enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0, y = 16.0)
+    // - ⌫/CLX in ultima colonna a destra, prima riga (x = 436.0, y = 436.0, allineato ad Hex A)
+    // - 18 tasti rimanenti distribuiti ordinatamente sulle 4 colonne (x = 184, 268, 352, 436)
+    vec![
+        // Riga 4 (y = 352.0)
+        // 0: +/−
+        ButtonSpec {
+            title: "+/−",
+            tooltip: "cambia segno — n",
+            shortcut: "n",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 0 (y = 16.0)
+        // 1: 0
+        ButtonSpec {
+            title: "0",
+            tooltip: "cifra 0 — 0",
+            shortcut: "0",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 16.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 2: ,
+        ButtonSpec {
+            title: ",",
+            tooltip: "separatore decimale — , oppure .",
+            shortcut: ", oppure .",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 16.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 3: enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0)
+        ButtonSpec {
+            title: "enter",
+            tooltip: "impila il numero — ↩",
+            shortcut: "Return / Enter",
+            is_orange: true,
+            font_size: 18.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 16.0,
+            width: SCI_ENTER_BUTTON_WIDTH, // 160.0
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 1 (y = 100.0)
+        // 4: 1
+        ButtonSpec {
+            title: "1",
+            tooltip: "cifra 1 — 1 · con 2º: pi greco (π)",
+            shortcut: "1",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 5: 2
+        ButtonSpec {
+            title: "2",
+            tooltip: "cifra 2 — 2 · con 2º: costante e (e)",
+            shortcut: "2",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 6: 3
+        ButtonSpec {
+            title: "3",
+            tooltip: "cifra 3 — 3",
+            shortcut: "3",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 7: +
+        ButtonSpec {
+            title: "+",
+            tooltip: "più — +",
+            shortcut: "+",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 100.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 2 (y = 184.0)
+        // 8: 4
+        ButtonSpec {
+            title: "4",
+            tooltip: "cifra 4 — 4",
+            shortcut: "4",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 9: 5
+        ButtonSpec {
+            title: "5",
+            tooltip: "cifra 5 — 5",
+            shortcut: "5",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 10: 6
+        ButtonSpec {
+            title: "6",
+            tooltip: "cifra 6 — 6",
+            shortcut: "6",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 11: −
+        ButtonSpec {
+            title: "−",
+            tooltip: "meno — -",
+            shortcut: "-",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 184.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 3 (y = 268.0)
+        // 12: 7
+        ButtonSpec {
+            title: "7",
+            tooltip: "cifra 7 — 7",
+            shortcut: "7",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 13: 8
+        ButtonSpec {
+            title: "8",
+            tooltip: "cifra 8 — 8",
+            shortcut: "8",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 14: 9
+        ButtonSpec {
+            title: "9",
+            tooltip: "cifra 9 — 9",
+            shortcut: "9",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 15: ×
+        ButtonSpec {
+            title: "×",
+            tooltip: "moltiplicato — *",
+            shortcut: "*",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 268.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 5 (y = 436.0)
+        // 16: ⌫ in ultima colonna a destra, prima riga (allineato ad Hex A)
+        ButtonSpec {
+            title: "⌫",
+            tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
+            shortcut: "Backspace / Delete",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 436.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // Riga 4 (y = 352.0)
+        // 17: C
+        ButtonSpec {
+            title: "C",
+            tooltip: "azzera tutto — Esc",
+            shortcut: "Esc",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 18: %
+        ButtonSpec {
+            title: "%",
+            tooltip: "percentuale di un valore — %",
+            shortcut: "%",
+            is_orange: false,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+        // 19: ÷
+        ButtonSpec {
+            title: "÷",
+            tooltip: "diviso — /",
+            shortcut: "/",
+            is_orange: true,
+            font_size: 24.0,
+            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            y: 352.0,
+            width: KEYPAD_BUTTON_WIDTH,
+            height: KEYPAD_BUTTON_HEIGHT,
+        },
+    ]
 }
 
 fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {

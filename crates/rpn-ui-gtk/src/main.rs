@@ -309,7 +309,7 @@ mod tests {
         let mut mode = ViewMode::Standard;
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
-        assert_eq!(mode.window_width() as i32, 444);
+        assert_eq!(mode.window_width() as i32, 528);
         assert_eq!(mode.window_height() as i32, 660);
         assert_eq!(toggle_button_spec(mode).title, "Std");
 
@@ -329,7 +329,7 @@ mod tests {
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
-        assert_eq!(mode.window_width() as i32, 444);
+        assert_eq!(mode.window_width() as i32, 528);
         assert_eq!(mode.window_height() as i32, 660);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }

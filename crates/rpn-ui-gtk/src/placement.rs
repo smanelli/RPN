@@ -256,4 +256,132 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn test_color_by_role_on_dumps_if_available() {
+        use gtk4::prelude::*;
+        use std::path::Path;
+
+        let views = [
+            (
+                ViewMode::Standard,
+                "target/dumps/after_standard.png",
+                "target/dumps/baseline_standard.png",
+            ),
+            (
+                ViewMode::Scientific,
+                "target/dumps/after_scientific.png",
+                "target/dumps/baseline_scientific.png",
+            ),
+            (
+                ViewMode::Programmer,
+                "target/dumps/after_programmer.png",
+                "target/dumps/baseline_programmer.png",
+            ),
+        ];
+
+        for (mode, after_path, baseline_path) in views {
+            let candidates = [after_path, baseline_path];
+            let mut found_path = None;
+            for cand in candidates {
+                if Path::new(cand).exists() {
+                    found_path = Some(cand.to_string());
+                    break;
+                }
+                let rel_cand = format!("../../{cand}");
+                if Path::new(&rel_cand).exists() {
+                    found_path = Some(rel_cand);
+                    break;
+                }
+            }
+            let path_str = match found_path {
+                Some(p) => p,
+                None => continue,
+            };
+            let path_to_test = Path::new(&path_str);
+
+            let file = gtk4::gio::File::for_path(path_to_test);
+            let texture = match gtk4::gdk::Texture::from_file(&file) {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            let width = texture.width() as usize;
+            let height = texture.height() as usize;
+            let stride = width * 4;
+            let mut buffer = vec![0u8; stride * height];
+            texture.download(&mut buffer, stride);
+
+            let specs = button_specs_in_creation_order(mode);
+            let mut passed = 0;
+            let total = specs.len();
+
+            for spec in &specs {
+                let rect = rect_from_spec(spec, mode.window_height());
+                let inset_x = if rect.width > 20.0 { 6.0 } else { 1.0 };
+                let inset_y = if rect.height > 20.0 { 6.0 } else { 1.0 };
+                let x_start = (rect.x + inset_x) as usize;
+                let x_end = (rect.x + rect.width - inset_x) as usize;
+                let y_start = (rect.y + inset_y) as usize;
+                let y_end = (rect.y + rect.height - inset_y) as usize;
+
+                let mut orange_count = 0;
+                let mut yellow_count = 0;
+                let mut neutral_count = 0;
+                let mut pixel_count = 0;
+
+                for y in y_start..y_end.min(height) {
+                    for x in x_start..x_end.min(width) {
+                        let idx = (y * width + x) * 4;
+                        // GDK texture download scarica in formato BGRA (B8G8R8A8)
+                        let b = buffer[idx];
+                        let g = buffer[idx + 1];
+                        let r = buffer[idx + 2];
+
+                        pixel_count += 1;
+                        if r > 180 && (80..=180).contains(&g) && b < 60 {
+                            orange_count += 1;
+                        } else if r > 180 && g > 180 && b < 60 {
+                            yellow_count += 1;
+                        } else if (r as i32 - g as i32).abs() < 40
+                            && (g as i32 - b as i32).abs() < 40
+                        {
+                            neutral_count += 1;
+                        }
+                    }
+                }
+
+                let is_orange_expected =
+                    spec.is_orange || (mode == ViewMode::Programmer && spec.title == "DEC");
+                let matches_role = if is_orange_expected {
+                    orange_count > yellow_count && orange_count > (pixel_count / 10)
+                } else if spec.title == "2º" {
+                    yellow_count > orange_count && yellow_count > (pixel_count / 10)
+                } else {
+                    neutral_count > orange_count && neutral_count > yellow_count
+                };
+
+                if matches_role {
+                    passed += 1;
+                } else {
+                    eprintln!(
+                        "Controllo colore fallito per '{}' in {:?}: orange={}, yellow={}, neutral={}, total={}",
+                        spec.title, mode, orange_count, yellow_count, neutral_count, pixel_count
+                    );
+                }
+            }
+
+            eprintln!(
+                "Controllo colore per ruolo in {:?} ({}): {}/{} passati",
+                mode,
+                path_to_test.display(),
+                passed,
+                total
+            );
+            assert_eq!(
+                passed, total,
+                "Non tutti i tasti corrispondono al ruolo cromatico in {:?}",
+                mode
+            );
+        }
+    }
 }
