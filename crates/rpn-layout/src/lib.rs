@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(KEYPAD_BOTTOM_ENTER_X + SCI_ENTER_BUTTON_WIDTH, 512.0);
         // Il commutatore angolare non si taglia piu': larghezza invariata, carattere a 9.
         assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
-        assert_eq!(ANGLE_BUTTON_FONT_SIZE, 9.0);
+        assert_eq!(ANGLE_BUTTON_FONT_SIZE, 8.0);
 
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);

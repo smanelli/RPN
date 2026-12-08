@@ -127,7 +127,8 @@ pub const ANGLE_BUTTON_X: f64 = 112.0;
 pub const ANGLE_BUTTON_Y: f64 = 524.0;
 pub const ANGLE_BUTTON_WIDTH: f64 = 64.0;
 pub const ANGLE_BUTTON_HEIGHT: f64 = 28.0;
-pub const ANGLE_BUTTON_FONT_SIZE: f64 = 9.0;
+// 8 punti: "deg rad grad" a 8 punti misura circa 48 px e entra nei 64 del tasto.
+pub const ANGLE_BUTTON_FONT_SIZE: f64 = 8.0;
 
 // Vista programmatore: tasti esadecimali A-F in colonna 1 (x = 100.0)
 pub const HEX_BUTTON_WIDTH: f64 = 76.0;

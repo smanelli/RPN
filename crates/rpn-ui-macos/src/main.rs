@@ -232,8 +232,10 @@ mod macos {
         let len = text_ns.length();
         let attr =
             NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &text_ns);
-        let normal_font = NSFont::systemFontOfSize(9.5);
-        let bold_font = NSFont::boldSystemFontOfSize(9.5);
+        // La misura viene dalla tavola: era fissata a 9.5 e il testo, piu' largo del tasto,
+        // veniva tagliato da AppKit con i puntini di sospensione.
+        let normal_font = NSFont::systemFontOfSize(ANGLE_BUTTON_FONT_SIZE);
+        let bold_font = NSFont::boldSystemFontOfSize(ANGLE_BUTTON_FONT_SIZE);
         let para = NSMutableParagraphStyle::new();
         para.setAlignment(NSTextAlignment::Center);
 
@@ -3963,6 +3965,15 @@ mod tests {
         assert_eq!(grad_spec.y, 532.0);
         assert_eq!(grad_spec.width, 64.0);
         assert_eq!(grad_spec.height, 28.0);
+
+        // La scritta del commutatore deve ENTRARE nel tasto. A 9,5 punti era piu' larga dei
+        // 64 punti disponibili e AppKit la tagliava con i puntini di sospensione: la misura
+        // e' quella della tavola e il test la controlla, cosi' non puo' sfuggire di nuovo.
+        let larghezza_angolo = measure_text_width("deg rad grad", ANGLE_BUTTON_FONT_SIZE);
+        assert!(
+            larghezza_angolo + 6.0 <= ANGLE_BUTTON_WIDTH,
+            "la scritta del commutatore misura {larghezza_angolo} px e non entra nei {ANGLE_BUTTON_WIDTH} del tasto"
+        );
     }
 
     #[test]
