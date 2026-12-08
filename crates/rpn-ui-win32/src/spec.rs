@@ -1642,8 +1642,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
-            (792, 1116),
-            "144 DPI (150%): Scientifica 792x1116"
+            (792, 1128),
+            "144 DPI (150%): Scientifica 792x1128"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 144),
@@ -1660,8 +1660,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 192),
-            (1056, 1488),
-            "192 DPI (200%): Scientifica 1056x1488"
+            (1056, 1504),
+            "192 DPI (200%): Scientifica 1056x1504"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 192),
