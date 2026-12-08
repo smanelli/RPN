@@ -905,7 +905,7 @@ pub fn interactive_keys_for_view(
             }
 
             // 2. Capsule stack (5 capsule)
-            let cap_specs = capsule_button_specs(true);
+            let cap_specs = capsule_button_specs_for_mode(view);
             for spec in cap_specs {
                 let cat_entry = CATALOG_SCIENTIFIC
                     .iter()
@@ -998,7 +998,7 @@ pub fn interactive_keys_for_view(
             }
 
             // 2. Capsule stack (5 capsule)
-            let cap_specs = capsule_button_specs(true);
+            let cap_specs = capsule_button_specs_for_mode(view);
             for spec in cap_specs {
                 let cat_entry = CATALOG_PROGRAMMER
                     .iter()
@@ -1873,6 +1873,42 @@ mod tests {
             translate_char_to_action('$', plain, ViewMode::Standard),
             None
         );
+    }
+
+    #[test]
+    fn test_zona_cliccabile_coincide_col_tasto_disegnato() {
+        // La lista che risponde ai clic e quella che viene disegnata devono avere gli STESSI
+        // rettangoli. Se divergono, il tasto si clicca dove non e' disegnato: e' successo l'8/12/2026
+        // con le capsule del programmatore, che nella lista interattiva prendevano la riga della
+        // scientifica (36 punti piu' in alto) e rubavano i clic ai bit.
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let disegnati = buttons_for_view(mode);
+            let interattivi = interactive_keys_for_view(mode, AngleMode::Deg);
+            assert_eq!(
+                interattivi.len(),
+                disegnati.len(),
+                "in {mode:?} la lista interattiva ha {} voci e quella disegnata {}",
+                interattivi.len(),
+                disegnati.len()
+            );
+            for key in &interattivi {
+                let trovato = disegnati.iter().any(|s| {
+                    s.x == key.spec.x
+                        && s.y == key.spec.y
+                        && s.width == key.spec.width
+                        && s.height == key.spec.height
+                });
+                assert!(
+                    trovato,
+                    "in {mode:?} la zona cliccabile di '{}' ({}, {}, {}, {}) non corrisponde a nessun tasto disegnato",
+                    key.spec.title, key.spec.x, key.spec.y, key.spec.width, key.spec.height
+                );
+            }
+        }
     }
 
     #[test]
