@@ -15,7 +15,7 @@ members = ["crates/rpn-catalog", "crates/rpn-core", "crates/rpn-layout", "crates
 resolver = "3"
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 license = "MIT"
 authors = ["Stefano Manelli <smanelli@gmail.com>"]
