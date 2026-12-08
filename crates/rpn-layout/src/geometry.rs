@@ -9,7 +9,7 @@ pub const WINDOW_WIDTH_STANDARD: f64 = 528.0;
 pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
 pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
 pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
-pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 752.0;
+pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 780.0;
 pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
 pub const WINDOW_HEIGHT: f64 = 660.0;
 
@@ -71,9 +71,9 @@ pub const KEYPAD_BUTTON_WIDTH_PROGRAMMER: f64 = 76.0;
 // non si allineano internamente, ma i bordi coincidono: e' quello che conta a occhio.
 pub const SCI_COLS: [f64; 6] = [16.0, 100.0, 184.0, 268.0, 352.0, 436.0];
 pub const SCI_BUTTON_WIDTH: f64 = 76.0;
-pub const SCI_BUTTON_HEIGHT: f64 = 42.0;
+pub const SCI_BUTTON_HEIGHT: f64 = 56.0;
 pub const SCI_ROW_1_Y: f64 = 432.0;
-pub const SCI_ROW_2_Y: f64 = 478.0;
+pub const SCI_ROW_2_Y: f64 = 492.0;
 pub const SCI_ENTER_BUTTON_WIDTH: f64 = 160.0;
 
 // Riga delle capsule
@@ -82,7 +82,7 @@ pub const CAPSULE_HEIGHT: f64 = 28.0;
 pub const CAPSULE_FONT_SIZE: f64 = 12.0;
 pub const CAPSULE_SPACING: f64 = 8.0;
 pub const CAPSULE_Y_STANDARD: f64 = 440.0;
-pub const CAPSULE_Y_SCIENTIFIC: f64 = 532.0;
+pub const CAPSULE_Y_SCIENTIFIC: f64 = 560.0;
 pub const CAPSULE_Y_PROGRAMMER: f64 = 524.0;
 pub const CAPSULE_START_X_STANDARD: f64 = 184.0;
 pub const CAPSULE_START_X_SCIENTIFIC: f64 = 184.0;
@@ -101,7 +101,7 @@ pub const TOGGLE_SIZE: (f64, f64) = (TOGGLE_WIDTH, TOGGLE_HEIGHT);
 // Sempre primo tasto a sinistra (x = 16.0), sulla stessa riga di LSTx e delle capsule
 pub const SECOND_BUTTON_X: f64 = 16.0;
 // Il tasto 2º sta sulla riga delle capsule, che nella scientifica e' salita a 532.
-pub const SECOND_BUTTON_Y: f64 = 532.0;
+pub const SECOND_BUTTON_Y: f64 = 560.0;
 pub const SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
@@ -115,7 +115,7 @@ pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 pub const DISPLAY_WIDTH_STANDARD: f64 = 496.0;
 pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
 pub const DISPLAY_BASE_Y_STANDARD: f64 = 480.0;
-pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 572.0;
+pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 600.0;
 pub const DISPLAY_BASE_Y_PROGRAMMER: f64 = 660.0;
 
 // Commutatore unità angolare (deg / rad / grad) sulla riga delle capsule
@@ -127,8 +127,9 @@ pub const ANGLE_BUTTON_X: f64 = 112.0;
 pub const ANGLE_BUTTON_Y: f64 = 524.0;
 pub const ANGLE_BUTTON_WIDTH: f64 = 64.0;
 pub const ANGLE_BUTTON_HEIGHT: f64 = 28.0;
-// 8 punti: "deg rad grad" a 8 punti misura circa 48 px e entra nei 64 del tasto.
-pub const ANGLE_BUTTON_FONT_SIZE: f64 = 8.0;
+// Misura normale: il tasto mostra solo la modalita' corrente ("DEG", "RAD", "GRAD"),
+// quindi non serve rimpicciolire il carattere per far entrare tre parole.
+pub const ANGLE_BUTTON_FONT_SIZE: f64 = 12.0;
 
 // Vista programmatore: tasti esadecimali A-F in colonna 1 (x = 100.0)
 pub const HEX_BUTTON_WIDTH: f64 = 76.0;

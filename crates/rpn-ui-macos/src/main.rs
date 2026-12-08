@@ -227,60 +227,39 @@ mod macos {
         mode: AngleMode,
         is_dark: bool,
     ) -> Retained<NSAttributedString> {
-        let text = "deg rad grad";
+        // Mostra SOLO la modalita' corrente (DEG, RAD, GRAD), come fa gia' la GTK: le tre
+        // parole insieme non entravano nel tasto a una misura leggibile, e rimpicciolirle
+        // per farle stare era peggio del problema. Indicazione di Stefano, 8/12/2026.
+        let text = angle_button_title(mode);
         let text_ns = NSString::from_str(text);
         let len = text_ns.length();
         let attr =
             NSMutableAttributedString::initWithString(NSMutableAttributedString::alloc(), &text_ns);
         // La misura viene dalla tavola: era fissata a 9.5 e il testo, piu' largo del tasto,
         // veniva tagliato da AppKit con i puntini di sospensione.
+        // Una sola modalita' mostrata: il grassetto non serve piu' a distinguere la voce
+        // attiva fra tre.
         let normal_font = NSFont::systemFontOfSize(ANGLE_BUTTON_FONT_SIZE);
-        let bold_font = NSFont::boldSystemFontOfSize(ANGLE_BUTTON_FONT_SIZE);
         let para = NSMutableParagraphStyle::new();
         para.setAlignment(NSTextAlignment::Center);
 
         let is_sci = view == ViewMode::Scientific;
-        let (active_color, inactive_color) = if is_sci {
+        let text_color = if is_sci {
             if is_dark {
-                (
-                    NSColor::whiteColor(),
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.557, 0.557, 0.576, 1.0),
-                )
+                NSColor::whiteColor()
             } else {
-                (
-                    NSColor::blackColor(),
-                    NSColor::colorWithSRGBRed_green_blue_alpha(0.431, 0.431, 0.451, 1.0),
-                )
+                NSColor::blackColor()
             }
         } else {
             // Grigio (solo il colore) quando la modalità non è scientifica, ma funzionante
-            (
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.557, 0.557, 0.576, 1.0),
-                NSColor::colorWithSRGBRed_green_blue_alpha(0.388, 0.388, 0.400, 1.0),
-            )
+            NSColor::colorWithSRGBRed_green_blue_alpha(0.557, 0.557, 0.576, 1.0)
         };
 
         unsafe {
             let full_range = NSRange::new(0, len);
             attr.addAttribute_value_range(NSFontAttributeName, &normal_font, full_range);
-            attr.addAttribute_value_range(
-                NSForegroundColorAttributeName,
-                &inactive_color,
-                full_range,
-            );
+            attr.addAttribute_value_range(NSForegroundColorAttributeName, &text_color, full_range);
             attr.addAttribute_value_range(NSParagraphStyleAttributeName, &para, full_range);
-
-            let active_range = match mode {
-                AngleMode::Deg => NSRange::new(0, 3),
-                AngleMode::Rad => NSRange::new(4, 3),
-                AngleMode::Grad => NSRange::new(8, 4),
-            };
-            attr.addAttribute_value_range(NSFontAttributeName, &bold_font, active_range);
-            attr.addAttribute_value_range(
-                NSForegroundColorAttributeName,
-                &active_color,
-                active_range,
-            );
         }
 
         Retained::into_super(attr)
@@ -3630,7 +3609,7 @@ mod tests {
         // 1. Verifica che il frame coincida esattamente con il rettangolo 40x28 a y = 524
         let frame = button.frame();
         assert_eq!(frame.origin.x, 16.0);
-        assert_eq!(frame.origin.y, 532.0);
+        assert_eq!(frame.origin.y, 560.0);
         assert_eq!(frame.size.width, 40.0);
         assert_eq!(frame.size.height, 28.0);
 
@@ -3940,36 +3919,37 @@ mod tests {
     #[test]
     fn test_angle_button_exists_and_tooltip() {
         let deg_spec = angle_button_spec(AngleMode::Deg);
-        assert_eq!(deg_spec.title, "DEG rad grad");
+        assert_eq!(deg_spec.title, "DEG");
         assert!(deg_spec.tooltip.contains("radianti"));
         assert_eq!(deg_spec.shortcut, "⌥A");
         assert_eq!(deg_spec.x, 112.0);
-        assert_eq!(deg_spec.y, 532.0);
+        assert_eq!(deg_spec.y, 560.0);
         assert_eq!(deg_spec.width, 64.0);
         assert_eq!(deg_spec.height, 28.0);
 
         let rad_spec = angle_button_spec(AngleMode::Rad);
-        assert_eq!(rad_spec.title, "deg RAD grad");
+        assert_eq!(rad_spec.title, "RAD");
         assert!(rad_spec.tooltip.contains("gradi centesimali"));
         assert_eq!(rad_spec.shortcut, "⌥A");
         assert_eq!(rad_spec.x, 112.0);
-        assert_eq!(rad_spec.y, 532.0);
+        assert_eq!(rad_spec.y, 560.0);
         assert_eq!(rad_spec.width, 64.0);
         assert_eq!(rad_spec.height, 28.0);
 
         let grad_spec = angle_button_spec(AngleMode::Grad);
-        assert_eq!(grad_spec.title, "deg rad GRAD");
+        assert_eq!(grad_spec.title, "GRAD");
         assert!(grad_spec.tooltip.contains("gradi"));
         assert_eq!(grad_spec.shortcut, "⌥A");
         assert_eq!(grad_spec.x, 112.0);
-        assert_eq!(grad_spec.y, 532.0);
+        assert_eq!(grad_spec.y, 560.0);
         assert_eq!(grad_spec.width, 64.0);
         assert_eq!(grad_spec.height, 28.0);
 
         // La scritta del commutatore deve ENTRARE nel tasto. A 9,5 punti era piu' larga dei
         // 64 punti disponibili e AppKit la tagliava con i puntini di sospensione: la misura
         // e' quella della tavola e il test la controlla, cosi' non puo' sfuggire di nuovo.
-        let larghezza_angolo = measure_text_width("deg rad grad", ANGLE_BUTTON_FONT_SIZE);
+        let larghezza_angolo =
+            measure_text_width(angle_button_title(AngleMode::Grad), ANGLE_BUTTON_FONT_SIZE);
         assert!(
             larghezza_angolo + 6.0 <= ANGLE_BUTTON_WIDTH,
             "la scritta del commutatore misura {larghezza_angolo} px e non entra nei {ANGLE_BUTTON_WIDTH} del tasto"
@@ -4146,7 +4126,7 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 752.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
         assert_eq!(WINDOW_HEIGHT, 660.0);
 
@@ -4195,7 +4175,7 @@ mod tests {
             assert_eq!(cap.width, 40.0);
             assert_eq!(cap.height, 28.0);
             assert_eq!(cap.font_size, 12.0);
-            assert_eq!(cap.y, 532.0);
+            assert_eq!(cap.y, 560.0);
         }
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[4].x, 376.0);
@@ -4212,7 +4192,7 @@ mod tests {
         assert_eq!(toggle_sci.title, "Sci");
         assert_eq!(toggle_sci.width, 40.0);
         assert_eq!(toggle_sci.height, 28.0);
-        assert_eq!(toggle_sci.y, 532.0);
+        assert_eq!(toggle_sci.y, 560.0);
         assert_eq!(toggle_sci.x, 64.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
@@ -4226,7 +4206,7 @@ mod tests {
         let second_sci = second_button_spec(true);
         assert_eq!(second_sci.title, "2º");
         assert_eq!(second_sci.x, 16.0);
-        assert_eq!(second_sci.y, 532.0);
+        assert_eq!(second_sci.y, 560.0);
         assert_eq!(second_sci.width, 40.0);
         assert_eq!(second_sci.height, 28.0);
 
@@ -4491,11 +4471,11 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 752.0);
+        assert_eq!(mode.window_height(), 780.0);
         let spec_sci = toggle_button_spec(mode);
         assert_eq!(spec_sci.title, "Sci");
         assert_eq!(spec_sci.x, 64.0);
-        assert_eq!(spec_sci.y, 532.0);
+        assert_eq!(spec_sci.y, 560.0);
         assert_eq!(spec_sci.height, 28.0);
 
         mode = mode.cycle();
@@ -5614,7 +5594,7 @@ mod tests {
         let sci_spec = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(sci_spec.title, "Sci");
         assert_eq!(sci_spec.x, 64.0);
-        assert_eq!(sci_spec.y, 532.0);
+        assert_eq!(sci_spec.y, 560.0);
         assert_eq!(sci_spec.height, 28.0);
         assert_eq!(sci_spec.width, btn_w);
 
@@ -6864,7 +6844,7 @@ mod tests {
 
         // Tasto angolare sulla riga delle capsule
         let angle_btn = angle_button_spec(AngleMode::Deg);
-        assert_eq!(angle_btn.title, "DEG rad grad");
+        assert_eq!(angle_btn.title, "DEG");
 
         // 3. Vista Programmatore: tutti i 111 tasti disegnati corrispondono al catalogo
         let prog_buttons = buttons_for_view(ViewMode::Programmer);

@@ -299,7 +299,7 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "angle_toggle",
-        primary_label: "DEG rad grad",
+        primary_label: "DEG",
         primary_action: Action::ToggleAngle,
         secondary_label: None,
         secondary_action: None,
@@ -669,7 +669,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "angle_toggle",
-        primary_label: "DEG rad grad",
+        primary_label: "DEG",
         primary_action: Action::ToggleAngle,
         secondary_label: None,
         secondary_action: None,
@@ -1569,7 +1569,7 @@ pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "angle_toggle",
-        primary_label: "DEG rad grad",
+        primary_label: "DEG",
         primary_action: Action::ToggleAngle,
         secondary_label: None,
         secondary_action: None,

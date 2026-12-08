@@ -270,21 +270,21 @@ mod tests {
         assert_eq!(KEYPAD_BUTTON_WIDTH, 92.0);
         // La fascia scientifica resta a sei colonne da 76, stessa larghezza totale.
         assert_eq!(SCI_COLS, [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]);
-        assert_eq!(SCI_BUTTON_HEIGHT, 42.0);
+        assert_eq!(SCI_BUTTON_HEIGHT, 56.0);
         // La riga in basso del tastierino: quattro celle da 76 piu' l'enter da due.
         assert_eq!(KEYPAD_BOTTOM_COLS, [16.0, 100.0, 184.0, 268.0]);
         assert_eq!(KEYPAD_BOTTOM_ENTER_X, 352.0);
         assert_eq!(KEYPAD_BOTTOM_ENTER_X + SCI_ENTER_BUTTON_WIDTH, 512.0);
         // Il commutatore angolare non si taglia piu': larghezza invariata, carattere a 9.
         assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
-        assert_eq!(ANGLE_BUTTON_FONT_SIZE, 8.0);
+        assert_eq!(ANGLE_BUTTON_FONT_SIZE, 12.0);
 
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
 
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 752.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
 
         assert_eq!(TOGGLE_WIDTH, 40.0);
@@ -304,13 +304,13 @@ mod tests {
         assert_eq!(CAPSULE_HEIGHT, 28.0);
         assert_eq!(CAPSULE_SPACING, 8.0);
         assert_eq!(CAPSULE_Y_STANDARD, 440.0);
-        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 572.0);
+        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 600.0);
         assert_eq!(CAPSULE_START_X_STANDARD, 184.0);
         assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
 
         // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
         assert_eq!(SECOND_BUTTON_X, 16.0);
-        assert_eq!(SECOND_BUTTON_Y, 532.0);
+        assert_eq!(SECOND_BUTTON_Y, 560.0);
         assert_eq!(SECOND_BUTTON_WIDTH, 40.0);
         assert_eq!(SECOND_BUTTON_HEIGHT, 28.0);
         assert_eq!(BASE_SECOND_BUTTON_X, 16.0);

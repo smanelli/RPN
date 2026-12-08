@@ -414,7 +414,8 @@ pub fn role_for_button(title: &str, is_orange: bool) -> KeyRole {
         "C" | "⌫" | "CLX" => KeyRole::Clear,
         "x⇄y" | "LSTx" | "drop" | "STO" | "RCL" => KeyRole::Capsule,
         "HEX" | "DEC" | "OCT" | "BIN" => KeyRole::ProgrammerBase,
-        "Deg" | "Rad" | "Grad" | "DEG rad grad" | "deg RAD grad" | "deg rad GRAD" => KeyRole::Angle,
+        "Deg" | "Rad" | "Grad" => KeyRole::Angle,
+        "DEG" | "RAD" | "GRAD" | "DEG rad grad" | "deg RAD grad" | "deg rad GRAD" => KeyRole::Angle,
         "Std" | "Sci" | "Prog" => KeyRole::Toggle,
         "menu" => KeyRole::Menu,
         "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "+/−" | "A" | "B"

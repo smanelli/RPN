@@ -1282,9 +1282,9 @@ mod tests {
         // Capsules: y = 440, height = 28 => win_y = 660 - 440 - 28 = 192
         assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
 
-        // Scientific window: height = 752, capsules a 532
-        // (salite con la fascia scientifica da 42 punti) => win_y = 752 - 532 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 532.0, 28.0), 192);
+        // Scientific window: height = 780, capsules a 560
+        // (salite con la fascia scientifica da 42 punti) => win_y = 780 - 560 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 560.0, 28.0), 192);
     }
 
     #[test]
@@ -1624,8 +1624,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
-            (528, 752),
-            "96 DPI: Scientifica 528x752"
+            (528, 780),
+            "96 DPI: Scientifica 528x780"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 96),
@@ -1642,8 +1642,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
-            (792, 1128),
-            "144 DPI (150%): Scientifica 792x1128"
+            (792, 1170),
+            "144 DPI (150%): Scientifica 792x1170"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 144),
@@ -1660,8 +1660,8 @@ mod tests {
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 192),
-            (1056, 1504),
-            "192 DPI (200%): Scientifica 1056x1504"
+            (1056, 1560),
+            "192 DPI (200%): Scientifica 1056x1560"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 192),

@@ -317,7 +317,7 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 752);
+        assert_eq!(mode.window_height() as i32, 780);
         assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();
@@ -338,24 +338,24 @@ mod tests {
     fn test_angle_mode_three_states_cycle() {
         let mut mode = AngleMode::Deg;
         let deg_spec = angle_button_spec(mode);
-        assert_eq!(deg_spec.title, "DEG rad grad");
+        assert_eq!(deg_spec.title, "DEG");
         assert!(deg_spec.tooltip.contains("radianti"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Rad);
         let rad_spec = angle_button_spec(mode);
-        assert_eq!(rad_spec.title, "deg RAD grad");
+        assert_eq!(rad_spec.title, "RAD");
         assert!(rad_spec.tooltip.contains("gradi centesimali"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Grad);
         let grad_spec = angle_button_spec(mode);
-        assert_eq!(grad_spec.title, "deg rad GRAD");
+        assert_eq!(grad_spec.title, "GRAD");
         assert!(grad_spec.tooltip.contains("gradi"));
 
         mode = next_angle_mode(mode);
         assert_eq!(mode, AngleMode::Deg);
-        assert_eq!(angle_button_spec(mode).title, "DEG rad grad");
+        assert_eq!(angle_button_spec(mode).title, "DEG");
     }
 
     #[test]

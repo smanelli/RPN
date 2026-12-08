@@ -306,10 +306,13 @@ pub fn second_button_spec_for_mode(mode: ViewMode) -> ButtonSpec {
 /// Titolo sintetico dell'angolo a tre stati («deg», «rad», «grad») con quello attivo evidenziato in maiuscolo.
 #[must_use]
 pub fn angle_button_title(mode: AngleMode) -> &'static str {
+    // Solo lo stato attuale, come il commutatore di modalita' della calcolatrice:
+    // indicazione di Stefano dell'8/12/2026. Le tre parole insieme, con quella attiva in
+    // maiuscolo, non entravano nel tasto a una misura leggibile.
     match mode {
-        AngleMode::Deg => "DEG rad grad",
-        AngleMode::Rad => "deg RAD grad",
-        AngleMode::Grad => "deg rad GRAD",
+        AngleMode::Deg => "DEG",
+        AngleMode::Rad => "RAD",
+        AngleMode::Grad => "GRAD",
     }
 }
 
