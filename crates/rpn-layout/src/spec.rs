@@ -53,7 +53,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 1 (Row 6, Col 0: x = 16.0, y = 484.0)
     SciKeySlot {
         slot: 0,
-        x: KEYPAD_COLS_SCIENTIFIC[0],
+        x: SCI_COLS[0],
         y: SCI_ROW_2_Y,
         level1_title: "x²",
         level1_desc: "quadrato",
@@ -66,7 +66,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 2 (Row 6, Col 1: x = 100.0, y = 484.0)
     SciKeySlot {
         slot: 1,
-        x: KEYPAD_COLS_SCIENTIFIC[1],
+        x: SCI_COLS[1],
         y: SCI_ROW_2_Y,
         level1_title: "x³",
         level1_desc: "cubo",
@@ -79,7 +79,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 3 (Row 6, Col 2: x = 184.0, y = 484.0)
     SciKeySlot {
         slot: 2,
-        x: KEYPAD_COLS_SCIENTIFIC[2],
+        x: SCI_COLS[2],
         y: SCI_ROW_2_Y,
         level1_title: "xʸ",
         level1_desc: "x elevato a y",
@@ -92,7 +92,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 4 (Row 6, Col 3: x = 268.0, y = 484.0)
     SciKeySlot {
         slot: 3,
-        x: KEYPAD_COLS_SCIENTIFIC[3],
+        x: SCI_COLS[3],
         y: SCI_ROW_2_Y,
         level1_title: "10ˣ",
         level1_desc: "10 elevato a x",
@@ -105,7 +105,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 5 (Row 6, Col 4: x = 352.0, y = 484.0)
     SciKeySlot {
         slot: 4,
-        x: KEYPAD_COLS_SCIENTIFIC[4],
+        x: SCI_COLS[4],
         y: SCI_ROW_2_Y,
         level1_title: "eˣ",
         level1_desc: "e elevato a x",
@@ -118,7 +118,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 6 (Row 6, Col 5: x = 436.0, y = 484.0)
     SciKeySlot {
         slot: 5,
-        x: KEYPAD_COLS_SCIENTIFIC[5],
+        x: SCI_COLS[5],
         y: SCI_ROW_2_Y,
         level1_title: "sin",
         level1_desc: "seno",
@@ -131,7 +131,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 7 (Row 5, Col 0: x = 16.0, y = 436.0)
     SciKeySlot {
         slot: 6,
-        x: KEYPAD_COLS_SCIENTIFIC[0],
+        x: SCI_COLS[0],
         y: SCI_ROW_1_Y,
         level1_title: "cos",
         level1_desc: "coseno",
@@ -144,7 +144,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 8 (Row 5, Col 1: x = 100.0, y = 436.0)
     SciKeySlot {
         slot: 7,
-        x: KEYPAD_COLS_SCIENTIFIC[1],
+        x: SCI_COLS[1],
         y: SCI_ROW_1_Y,
         level1_title: "tan",
         level1_desc: "tangente",
@@ -157,7 +157,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 9 (Row 5, Col 2: x = 184.0, y = 436.0)
     SciKeySlot {
         slot: 8,
-        x: KEYPAD_COLS_SCIENTIFIC[2],
+        x: SCI_COLS[2],
         y: SCI_ROW_1_Y,
         level1_title: "sinh",
         level1_desc: "seno iperbolico",
@@ -170,7 +170,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 10 (Row 5, Col 3: x = 268.0, y = 436.0)
     SciKeySlot {
         slot: 9,
-        x: KEYPAD_COLS_SCIENTIFIC[3],
+        x: SCI_COLS[3],
         y: SCI_ROW_1_Y,
         level1_title: "cosh",
         level1_desc: "coseno iperbolico",
@@ -183,7 +183,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 11 (Row 5, Col 4: x = 352.0, y = 436.0)
     SciKeySlot {
         slot: 10,
-        x: KEYPAD_COLS_SCIENTIFIC[4],
+        x: SCI_COLS[4],
         y: SCI_ROW_1_Y,
         level1_title: "tanh",
         level1_desc: "tangente iperbolica",
@@ -196,7 +196,7 @@ pub const SCI_SLOTS: [SciKeySlot; 12] = [
     // Pos 12 (Row 5, Col 5: x = 436.0, y = 436.0)
     SciKeySlot {
         slot: 11,
-        x: KEYPAD_COLS_SCIENTIFIC[5],
+        x: SCI_COLS[5],
         y: SCI_ROW_1_Y,
         level1_title: "1/x",
         level1_desc: "uno su X",
@@ -329,7 +329,7 @@ pub fn angle_button_spec_for_mode(view: ViewMode, mode: AngleMode) -> ButtonSpec
         tooltip,
         shortcut: "⌥A",
         is_orange: false,
-        font_size: 11.0,
+        font_size: ANGLE_BUTTON_FONT_SIZE,
         x: ANGLE_BUTTON_X,
         y: view.capsule_y(),
         width: ANGLE_BUTTON_WIDTH,
@@ -383,9 +383,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "n",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
             y: 352.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 0 (y = 16.0)
@@ -396,9 +396,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "0",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 2: ,
@@ -408,9 +408,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: ", oppure .",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 3: enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0)
@@ -420,7 +420,7 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "Return / Enter",
             is_orange: true,
             font_size: 18.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
             y: 16.0,
             width: SCI_ENTER_BUTTON_WIDTH, // 160.0
             height: KEYPAD_BUTTON_HEIGHT,
@@ -433,9 +433,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "1",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
             y: 100.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 5: 2
@@ -445,9 +445,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "2",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 100.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 6: 3
@@ -457,9 +457,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "3",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
             y: 100.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 7: +
@@ -469,9 +469,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "+",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_PROGRAMMER[5], // 436.0
             y: 100.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 2 (y = 184.0)
@@ -482,9 +482,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "4",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
             y: 184.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 9: 5
@@ -494,9 +494,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "5",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 184.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 10: 6
@@ -506,9 +506,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "6",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
             y: 184.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 11: −
@@ -518,9 +518,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "-",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_PROGRAMMER[5], // 436.0
             y: 184.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 3 (y = 268.0)
@@ -531,9 +531,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "7",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
             y: 268.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 13: 8
@@ -543,9 +543,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "8",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 268.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 14: 9
@@ -555,9 +555,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "9",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
             y: 268.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 15: ×
@@ -567,9 +567,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "*",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_PROGRAMMER[5], // 436.0
             y: 268.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 5 (y = 436.0)
@@ -580,9 +580,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "Backspace / Delete",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_PROGRAMMER[5], // 436.0
             y: 436.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 4 (y = 352.0)
@@ -593,9 +593,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "Esc",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 352.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 18: %
@@ -605,9 +605,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "%",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
             y: 352.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 19: ÷
@@ -617,9 +617,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             shortcut: "/",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_PROGRAMMER[5], // 436.0
             y: 352.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
     ]
@@ -640,9 +640,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "n",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            x: KEYPAD_BOTTOM_COLS[0],
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 1: 0
@@ -652,9 +652,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "0",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            x: KEYPAD_BOTTOM_COLS[1],
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 2: ,
@@ -664,9 +664,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: ", oppure .",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_BOTTOM_COLS[2],
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 3: enter in basso a destra su due celle adiacenti (x = 352.0, w = 160.0)
@@ -676,7 +676,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "Return / Enter",
             is_orange: true,
             font_size: 18.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_BOTTOM_ENTER_X, // 352.0
             y: 16.0,
             width: SCI_ENTER_BUTTON_WIDTH, // 160.0
             height: KEYPAD_BUTTON_HEIGHT,
@@ -836,7 +836,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "Backspace / Delete",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[5], // 436.0
+            x: KEYPAD_COLS_SCIENTIFIC[4],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -848,7 +848,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "Esc",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            x: KEYPAD_COLS_SCIENTIFIC[3],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -860,7 +860,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "%",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_SCIENTIFIC[0],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -872,7 +872,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "/",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_SCIENTIFIC[1],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -897,9 +897,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "m",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_BOTTOM_COLS[3],
             y: 16.0,
-            width: KEYPAD_BUTTON_WIDTH,
+            width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // 22: nPr alla riga y = 100 (Col 4, x = 352.0)
@@ -933,7 +933,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "⌥%",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_SCIENTIFIC[2],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -944,6 +944,18 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
 /// Specifiche delle 5 capsule di gestione stack e registri (y = 440 in base, y = 524 in scientifica/programmatore).
 #[must_use]
 pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 5] {
+    capsule_button_specs_for_mode(if scientific {
+        ViewMode::Scientific
+    } else {
+        ViewMode::Standard
+    })
+}
+
+/// Specifiche delle capsule in base alla modalita': il programmatore non condivide piu'
+/// la riga della scientifica (la scientifica e' salita a 532 con la fascia da 42 punti,
+/// il programmatore e' rimasto a 524).
+#[must_use]
+pub fn capsule_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 5] {
     const CAPSULE_DEFS: [(&str, &str, &str); 5] = [
         ("x⇄y", "scambia X e Y — x", "x"),
         ("LSTx", "richiama l'ultimo X — L", "L"),
@@ -960,16 +972,12 @@ pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 5] {
         ),
     ];
 
-    let start_x = if scientific {
-        CAPSULE_START_X_SCIENTIFIC
-    } else {
+    let start_x = if mode == ViewMode::Standard {
         CAPSULE_START_X_STANDARD
-    };
-    let y = if scientific {
-        CAPSULE_Y_SCIENTIFIC
     } else {
-        CAPSULE_Y_STANDARD
+        CAPSULE_START_X_SCIENTIFIC
     };
+    let y = mode.capsule_y();
     let mut specs = [ButtonSpec {
         title: "",
         tooltip: "",
@@ -1305,7 +1313,7 @@ pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(hex_button_specs());
             v.extend(bit_op_button_specs());
-            v.extend(capsule_button_specs(true));
+            v.extend(capsule_button_specs_for_mode(mode));
             v.extend(base_button_specs());
             v.extend(bit_row_specs());
             v.push(second_button_spec_for_mode(mode));

@@ -8,8 +8,9 @@
 use rpn_core::AngleMode;
 use rpn_layout::{
     ButtonSpec, ViewMode, angle_button_spec_for_mode, base_button_specs, bit_op_button_specs,
-    bit_row_specs, capsule_button_specs, hex_button_specs, keypad_button_specs_for_mode,
-    scientific_button_specs, second_button_spec_for_mode, toggle_button_spec,
+    bit_row_specs, capsule_button_specs, capsule_button_specs_for_mode, hex_button_specs,
+    keypad_button_specs_for_mode, scientific_button_specs, second_button_spec_for_mode,
+    toggle_button_spec,
 };
 
 /// Rettangolo con coordinate e dimensioni nel sistema GTK (origine in alto a sinistra).
@@ -85,7 +86,7 @@ pub fn button_specs_in_creation_order(mode: ViewMode) -> Vec<ButtonSpec> {
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v.push(second_button_spec_for_mode(mode));
-            v.extend(capsule_button_specs(true));
+            v.extend(capsule_button_specs_for_mode(mode));
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(bit_op_button_specs());
             v.extend(hex_button_specs());

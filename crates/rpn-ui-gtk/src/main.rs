@@ -317,7 +317,7 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 744);
+        assert_eq!(mode.window_height() as i32, 752);
         assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();

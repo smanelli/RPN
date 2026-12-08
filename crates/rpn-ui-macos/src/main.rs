@@ -3628,7 +3628,7 @@ mod tests {
         // 1. Verifica che il frame coincida esattamente con il rettangolo 40x28 a y = 524
         let frame = button.frame();
         assert_eq!(frame.origin.x, 16.0);
-        assert_eq!(frame.origin.y, 524.0);
+        assert_eq!(frame.origin.y, 532.0);
         assert_eq!(frame.size.width, 40.0);
         assert_eq!(frame.size.height, 28.0);
 
@@ -3942,7 +3942,7 @@ mod tests {
         assert!(deg_spec.tooltip.contains("radianti"));
         assert_eq!(deg_spec.shortcut, "⌥A");
         assert_eq!(deg_spec.x, 112.0);
-        assert_eq!(deg_spec.y, 524.0);
+        assert_eq!(deg_spec.y, 532.0);
         assert_eq!(deg_spec.width, 64.0);
         assert_eq!(deg_spec.height, 28.0);
 
@@ -3951,7 +3951,7 @@ mod tests {
         assert!(rad_spec.tooltip.contains("gradi centesimali"));
         assert_eq!(rad_spec.shortcut, "⌥A");
         assert_eq!(rad_spec.x, 112.0);
-        assert_eq!(rad_spec.y, 524.0);
+        assert_eq!(rad_spec.y, 532.0);
         assert_eq!(rad_spec.width, 64.0);
         assert_eq!(rad_spec.height, 28.0);
 
@@ -3960,7 +3960,7 @@ mod tests {
         assert!(grad_spec.tooltip.contains("gradi"));
         assert_eq!(grad_spec.shortcut, "⌥A");
         assert_eq!(grad_spec.x, 112.0);
-        assert_eq!(grad_spec.y, 524.0);
+        assert_eq!(grad_spec.y, 532.0);
         assert_eq!(grad_spec.width, 64.0);
         assert_eq!(grad_spec.height, 28.0);
     }
@@ -4135,19 +4135,14 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 752.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
         assert_eq!(WINDOW_HEIGHT, 660.0);
 
         // Colonne tastierino
-        assert_eq!(
-            KEYPAD_COLS_STANDARD,
-            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
-        );
-        assert_eq!(
-            KEYPAD_COLS_SCIENTIFIC,
-            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
-        );
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 117.0, 218.0, 319.0, 420.0]);
+        assert_eq!(KEYPAD_COLS_SCIENTIFIC, [16.0, 117.0, 218.0, 319.0, 420.0]);
+        assert_eq!(SCI_COLS, [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]);
 
         // Dimensioni tastierino
         let keypad = keypad_button_specs(false);
@@ -4155,8 +4150,12 @@ mod tests {
         for btn in &keypad {
             if btn.title == "enter" {
                 assert_eq!(btn.width, 160.0);
+            } else if btn.y == 16.0 {
+                // Riga in basso: quattro celle da 76 piu' l'enter da due.
+                assert_eq!(btn.width, KEYPAD_BOTTOM_BUTTON_WIDTH);
             } else {
-                assert_eq!(btn.width, 76.0);
+                // Righe sopra: cinque colonne da 92 che arrivano al bordo destro.
+                assert_eq!(btn.width, KEYPAD_BUTTON_WIDTH);
             }
             assert_eq!(btn.height, 76.0);
             assert!(btn.y >= 16.0 && btn.y <= 352.0);
@@ -4185,7 +4184,7 @@ mod tests {
             assert_eq!(cap.width, 40.0);
             assert_eq!(cap.height, 28.0);
             assert_eq!(cap.font_size, 12.0);
-            assert_eq!(cap.y, 524.0);
+            assert_eq!(cap.y, 532.0);
         }
         assert_eq!(sci_caps[0].x, 184.0);
         assert_eq!(sci_caps[4].x, 376.0);
@@ -4202,7 +4201,7 @@ mod tests {
         assert_eq!(toggle_sci.title, "Sci");
         assert_eq!(toggle_sci.width, 40.0);
         assert_eq!(toggle_sci.height, 28.0);
-        assert_eq!(toggle_sci.y, 524.0);
+        assert_eq!(toggle_sci.y, 532.0);
         assert_eq!(toggle_sci.x, 64.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
@@ -4216,7 +4215,7 @@ mod tests {
         let second_sci = second_button_spec(true);
         assert_eq!(second_sci.title, "2º");
         assert_eq!(second_sci.x, 16.0);
-        assert_eq!(second_sci.y, 524.0);
+        assert_eq!(second_sci.y, 532.0);
         assert_eq!(second_sci.width, 40.0);
         assert_eq!(second_sci.height, 28.0);
 
@@ -4481,11 +4480,11 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 744.0);
+        assert_eq!(mode.window_height(), 752.0);
         let spec_sci = toggle_button_spec(mode);
         assert_eq!(spec_sci.title, "Sci");
         assert_eq!(spec_sci.x, 64.0);
-        assert_eq!(spec_sci.y, 524.0);
+        assert_eq!(spec_sci.y, 532.0);
         assert_eq!(spec_sci.height, 28.0);
 
         mode = mode.cycle();
@@ -4536,7 +4535,7 @@ mod tests {
                 mode.capsule_y(),
                 top_keypad
             );
-            let caps = capsule_button_specs(mode != ViewMode::Standard);
+            let caps = capsule_button_specs_for_mode(mode);
             assert_eq!(
                 caps[0].y,
                 mode.capsule_y(),
@@ -5604,7 +5603,7 @@ mod tests {
         let sci_spec = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(sci_spec.title, "Sci");
         assert_eq!(sci_spec.x, 64.0);
-        assert_eq!(sci_spec.y, 524.0);
+        assert_eq!(sci_spec.y, 532.0);
         assert_eq!(sci_spec.height, 28.0);
         assert_eq!(sci_spec.width, btn_w);
 
@@ -6045,11 +6044,8 @@ mod tests {
 
     #[test]
     fn test_base_keypad_five_columns_and_ee_placement() {
-        // Verifica 6 colonne: x = 16, 100, 184, 268, 352, 436
-        assert_eq!(
-            KEYPAD_COLS_STANDARD,
-            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
-        );
+        // Fase 9t: cinque colonne da 92, x = 16, 117, 218, 319, 420
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 117.0, 218.0, 319.0, 420.0]);
 
         let keypad = keypad_button_specs(false);
         assert_eq!(
@@ -6058,14 +6054,14 @@ mod tests {
             "Il tastierino base deve avere 25 tasti (20 standard + 5 nella quinta colonna)"
         );
 
-        // Verifica posizione del tasto EE a (352, 268)
+        // Verifica posizione del tasto EE a (420, 268): ultima delle cinque colonne da 92.
         let ee = keypad
             .iter()
             .find(|b| b.title == "EE")
             .expect("Tasto EE deve essere presente nel tastierino base");
-        assert_eq!(ee.x, 352.0, "Coordinata x di EE");
+        assert_eq!(ee.x, 420.0, "Coordinata x di EE");
         assert_eq!(ee.y, 268.0, "Coordinata y di EE");
-        assert_eq!(ee.width, 76.0);
+        assert_eq!(ee.width, 92.0);
         assert_eq!(ee.height, 76.0);
 
         // Verifica posizione dei cinque tasti della quinta colonna (integrati stile RealCalc, Fase 9r)
@@ -6077,10 +6073,10 @@ mod tests {
                 "resto con il segno del divisore — m",
                 "m",
             ),
-            ("nPr", 352.0, 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
-            ("nCr", 352.0, 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
-            ("EE", 352.0, 268.0, "notazione scientifica — ⌥N", "⌥N"),
-            ("Δ%", 352.0, 352.0, "variazione percentuale — ⌥%", "⌥%"),
+            ("nPr", 420.0, 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
+            ("nCr", 420.0, 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
+            ("EE", 420.0, 268.0, "notazione scientifica — ⌥N", "⌥N"),
+            ("Δ%", 218.0, 352.0, "variazione percentuale — ⌥%", "⌥%"),
         ];
         for (title, exp_x, exp_y, exp_tooltip, exp_shortcut) in expected_col5_keys {
             let btn = keypad
@@ -6089,7 +6085,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("Tasto {title} non trovato nella quinta colonna"));
             assert_eq!(btn.x, exp_x, "Coordinata x del tasto {title}");
             assert_eq!(btn.y, exp_y, "Coordinata y del tasto {title}");
-            assert_eq!(btn.width, 76.0);
+            // MOD sta nella riga in basso (celle da 76), gli altri nella quinta colonna (92).
+            let atteso = if btn.y == 16.0 { 76.0 } else { 92.0 };
+            assert_eq!(btn.width, atteso, "Larghezza del tasto {title}");
             assert_eq!(btn.height, 76.0);
             assert_eq!(btn.tooltip, exp_tooltip, "Tooltip errato per {title}");
             assert_eq!(btn.shortcut, exp_shortcut, "Scorciatoia errata per {title}");
@@ -6118,14 +6116,14 @@ mod tests {
         let expected_digit_coords = [
             ("0", 100.0, 16.0),
             ("1", 16.0, 100.0),
-            ("2", 100.0, 100.0),
-            ("3", 184.0, 100.0),
+            ("2", 117.0, 100.0),
+            ("3", 218.0, 100.0),
             ("4", 16.0, 184.0),
-            ("5", 100.0, 184.0),
-            ("6", 184.0, 184.0),
+            ("5", 117.0, 184.0),
+            ("6", 218.0, 184.0),
             ("7", 16.0, 268.0),
-            ("8", 100.0, 268.0),
-            ("9", 184.0, 268.0),
+            ("8", 117.0, 268.0),
+            ("9", 218.0, 268.0),
         ];
         for (digit, exp_x, exp_y) in expected_digit_coords {
             let btn = keypad
@@ -6724,7 +6722,7 @@ mod tests {
         assert_eq!(pct_btn.tooltip, "percentuale di un valore — %");
         assert_eq!(pct_btn.shortcut, "%");
         assert_eq!(pct_btn.title, "%");
-        assert_eq!(pct_btn.width, 76.0);
+        assert_eq!(pct_btn.width, 92.0);
         assert_eq!(pct_btn.height, 76.0);
 
         // Verifica anche nel tastierino scientifico

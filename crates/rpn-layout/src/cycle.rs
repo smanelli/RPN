@@ -3,10 +3,10 @@
 use rpn_core::{AngleMode, Base};
 
 use crate::geometry::{
-    CAPSULE_Y_SCIENTIFIC, CAPSULE_Y_STANDARD, DISPLAY_BASE_Y_PROGRAMMER, DISPLAY_BASE_Y_SCIENTIFIC,
-    DISPLAY_BASE_Y_STANDARD, WINDOW_HEIGHT_PROGRAMMER, WINDOW_HEIGHT_SCIENTIFIC,
-    WINDOW_HEIGHT_STANDARD, WINDOW_WIDTH_PROGRAMMER, WINDOW_WIDTH_SCIENTIFIC,
-    WINDOW_WIDTH_STANDARD,
+    CAPSULE_Y_PROGRAMMER, CAPSULE_Y_SCIENTIFIC, CAPSULE_Y_STANDARD, DISPLAY_BASE_Y_PROGRAMMER,
+    DISPLAY_BASE_Y_SCIENTIFIC, DISPLAY_BASE_Y_STANDARD, WINDOW_HEIGHT_PROGRAMMER,
+    WINDOW_HEIGHT_SCIENTIFIC, WINDOW_HEIGHT_STANDARD, WINDOW_WIDTH_PROGRAMMER,
+    WINDOW_WIDTH_SCIENTIFIC, WINDOW_WIDTH_STANDARD,
 };
 
 /// Modalità di visualizzazione dell'interfaccia ciclica: Standard → Scientific → Programmer → Standard.
@@ -102,7 +102,10 @@ impl ViewMode {
     pub const fn capsule_y(self) -> f64 {
         match self {
             Self::Standard => CAPSULE_Y_STANDARD,
-            Self::Scientific | Self::Programmer => CAPSULE_Y_SCIENTIFIC,
+            // La scientifica e' salita a 532 con la fascia da 42 punti; il programmatore
+            // no, e i suoi tasti non si sono mossi.
+            Self::Scientific => CAPSULE_Y_SCIENTIFIC,
+            Self::Programmer => CAPSULE_Y_PROGRAMMER,
         }
     }
 

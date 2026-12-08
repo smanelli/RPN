@@ -264,21 +264,27 @@ mod tests {
 
     #[test]
     fn test_target_geometry_exact_values() {
-        assert_eq!(
-            KEYPAD_COLS_STANDARD,
-            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
-        );
-        assert_eq!(
-            KEYPAD_COLS_SCIENTIFIC,
-            [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]
-        );
+        // Fase 9t: cinque colonne da 92 che coprono 16..512 (5*92 + 4*9 = 496).
+        assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 117.0, 218.0, 319.0, 420.0]);
+        assert_eq!(KEYPAD_COLS_SCIENTIFIC, [16.0, 117.0, 218.0, 319.0, 420.0]);
+        assert_eq!(KEYPAD_BUTTON_WIDTH, 92.0);
+        // La fascia scientifica resta a sei colonne da 76, stessa larghezza totale.
+        assert_eq!(SCI_COLS, [16.0, 100.0, 184.0, 268.0, 352.0, 436.0]);
+        assert_eq!(SCI_BUTTON_HEIGHT, 42.0);
+        // La riga in basso del tastierino: quattro celle da 76 piu' l'enter da due.
+        assert_eq!(KEYPAD_BOTTOM_COLS, [16.0, 100.0, 184.0, 268.0]);
+        assert_eq!(KEYPAD_BOTTOM_ENTER_X, 352.0);
+        assert_eq!(KEYPAD_BOTTOM_ENTER_X + SCI_ENTER_BUTTON_WIDTH, 512.0);
+        // Il commutatore angolare non si taglia piu': larghezza invariata, carattere a 9.
+        assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
+        assert_eq!(ANGLE_BUTTON_FONT_SIZE, 9.0);
 
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
 
         assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 744.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 752.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
 
         assert_eq!(TOGGLE_WIDTH, 40.0);
@@ -298,13 +304,13 @@ mod tests {
         assert_eq!(CAPSULE_HEIGHT, 28.0);
         assert_eq!(CAPSULE_SPACING, 8.0);
         assert_eq!(CAPSULE_Y_STANDARD, 440.0);
-        assert_eq!(CAPSULE_Y_SCIENTIFIC, 524.0);
+        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 572.0);
         assert_eq!(CAPSULE_START_X_STANDARD, 184.0);
         assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
 
         // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
         assert_eq!(SECOND_BUTTON_X, 16.0);
-        assert_eq!(SECOND_BUTTON_Y, 524.0);
+        assert_eq!(SECOND_BUTTON_Y, 532.0);
         assert_eq!(SECOND_BUTTON_WIDTH, 40.0);
         assert_eq!(SECOND_BUTTON_HEIGHT, 28.0);
         assert_eq!(BASE_SECOND_BUTTON_X, 16.0);
@@ -440,7 +446,9 @@ mod tests {
             .fold(f64::NEG_INFINITY, f64::max);
 
         // Identifica passo griglia x e larghezza cella standard
-        let cell_width = KEYPAD_BUTTON_WIDTH;
+        // L'enter sta nella riga in basso, dove le celle sono da 76 (non da 92):
+        // quattro tasti piu' l'enter da due celle devono stare in 496 punti esatti.
+        let cell_width = KEYPAD_BOTTOM_BUTTON_WIDTH;
         let expected_double_width = cell_width * 2.0 + 8.0; // 2 celle adiacenti con spaziatura di 8 pt
 
         // Proprietà (a): enter occupa 2 celle adiacenti, riga più bassa, colonna più a destra
@@ -539,7 +547,7 @@ mod tests {
                 .map(|b| b.x + b.width)
                 .fold(f64::NEG_INFINITY, f64::max);
 
-            let expected_double_width = KEYPAD_BUTTON_WIDTH * 2.0 + 8.0;
+            let expected_double_width = KEYPAD_BOTTOM_BUTTON_WIDTH * 2.0 + 8.0;
 
             // Proprietà (1): enter largo due tasti in basso a destra
             let enter = kp_specs
