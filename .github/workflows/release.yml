@@ -163,10 +163,19 @@ jobs:
           set -euo pipefail
           pkg=$(ls ./*.pkg.tar.* | head -1)
           # Non basta che il pacchetto esista: deve contenere i due binari, la voce di menu e l'icona.
-          tar -tf "$pkg" | sort
+          # L'elenco si legge UNA VOLTA in memoria e si confronta in bash. Filtrarlo con
+          # `tar -tf | grep -q` sembra elegante ma è sbagliato: grep esce appena trova, tar prende
+          # SIGPIPE, e con `pipefail` il controllo fallisce a torto. È l'errore che l'8/12/2026 ha
+          # fatto saltare la pubblicazione della v0.7.0 con un pacchetto perfettamente valido.
+          mapfile -t entries < <(tar -tf "$pkg")
+          printf '%s\n' "${entries[@]}" | sort
           for f in usr/bin/rpn usr/bin/rpn-app-gtk usr/share/applications/rpn.desktop \
                    usr/share/icons/hicolor/scalable/apps/rpn.svg; do
-            tar -tf "$pkg" | grep -qx "$f" || { echo "MANCA nel pacchetto: $f"; exit 1; }
+            presente=0
+            for e in "${entries[@]}"; do
+              if [ "$e" = "$f" ]; then presente=1; break; fi
+            done
+            [ "$presente" = 1 ] || { echo "MANCA nel pacchetto: $f"; exit 1; }
           done
       - uses: actions/upload-artifact@v4
         with:
