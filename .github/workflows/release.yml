@@ -131,6 +131,49 @@ jobs:
           path: target/release/rpn.exe
           if-no-files-found: error
 
+  # Pacchetto Arch Linux. Perché qui e non sul Mac di Stefano: l'immagine ufficiale `archlinux` non
+  # esiste per arm64, quindi in locale girerebbe emulata e lentissima. Il runner ubuntu è x86_64
+  # nativo. Il PKGBUILD è lo stesso che sta in `packaging/arch` e che verrà pubblicato sull'AUR: il
+  # pacchetto che esce da qui è la prova che quella ricetta funziona davvero, non una promessa.
+  arch:
+    name: pacchetto Arch Linux
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Costruisci il pacchetto dentro un container Arch
+        # `--skipchecksums`: il checksum del tarball del tag si calcola *dopo* aver spinto il tag, e
+        # in questo stesso run il tag esiste già ma il valore nel PKGBUILD è ancora quello di partenza.
+        # La ricetta (build, package, dipendenze, file installati) viene invece eseguita per davvero.
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/pkg" -w /pkg archlinux:latest bash -eu -c '
+            pacman -Syu --noconfirm
+            pacman -S --noconfirm --needed base-devel rust gtk4 libadwaita
+            useradd -m builder
+            cp -r /pkg/packaging/arch /home/builder/pkg
+            chown -R builder /home/builder/pkg
+            # makepkg si rifiuta di girare come root: si costruisce come utente normale.
+            su builder -c "cd /home/builder/pkg && makepkg -f --nocheck --skipchecksums --noconfirm"
+            cp /home/builder/pkg/*.pkg.tar.* /pkg/
+          '
+          ls -l ./*.pkg.tar.*
+      - name: Che cosa contiene il pacchetto
+        run: |
+          set -euo pipefail
+          pkg=$(ls ./*.pkg.tar.* | head -1)
+          # Non basta che il pacchetto esista: deve contenere i due binari, la voce di menu e l'icona.
+          tar -tf "$pkg" | sort
+          for f in usr/bin/rpn usr/bin/rpn-app-gtk usr/share/applications/rpn.desktop \
+                   usr/share/icons/hicolor/scalable/apps/rpn.svg; do
+            tar -tf "$pkg" | grep -qx "$f" || { echo "MANCA nel pacchetto: $f"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RPN-arch-package
+          path: ./*.pkg.tar.*
+          if-no-files-found: error
+
   # La pubblicazione è un job a sé perché la matrice costruisce su tre sistemi: la release
   # si crea quando TUTTI E TRE hanno finito, con tutti e sei i pacchetti.
   #
@@ -140,7 +183,8 @@ jobs:
   # la 0.4.0 è stata pubblicata a mano con `gh release create` prima di scrivere questo job.
   publish:
     name: pubblica la release
-    needs: release
+    # Aspetta anche il pacchetto Arch: la release si crea quando è pronto *tutto*, non a metà.
+    needs: [release, arch]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -179,6 +223,11 @@ jobs:
             pacchetti/rpn-cli-linux-x86_64
             pacchetti/rpn-cli-windows-x86_64.exe
           )
+          # Il pacchetto Arch: il nome lo decide makepkg (rpn-0.7.0-1-x86_64.pkg.tar.zst), quindi si
+          # prende col glob invece di scriverlo a mano — così non va aggiornato a ogni versione.
+          shopt -s nullglob
+          for p in pacchetti/RPN-arch-package/*.pkg.tar.*; do files+=("$p"); done
+          shopt -u nullglob
           ls -l "${files[@]}"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Release già esistente (es. rilancio): si sostituiscono i pacchetti.

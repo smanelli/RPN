@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RPN
+GenericName=Calcolatrice RPN
+Comment=Calcolatrice a notazione polacca inversa, interfaccia GTK4
+Exec=rpn-app-gtk
+Icon=rpn
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calcolatrice;calculator;rpn;polacca;
+StartupWMClass=rpn-app-gtk

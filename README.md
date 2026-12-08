@@ -44,9 +44,24 @@ Dalla pagina delle [Release](https://github.com/smanelli/RPN/releases), per ogni
 | `rpn-cli-linux-x86_64` | la CLI per Linux |
 | `rpn-cli-windows-x86_64.exe` | la CLI per Windows |
 
-Gli eseguibili **non sono firmati**: Windows mostrerà l'avviso di SmartScreen («Ulteriori informazioni» →
+Gli eseguibili **non sono ancora firmati**: Windows mostrerà l'avviso di SmartScreen («Ulteriori informazioni» →
 «Esegui comunque») e macOS chiederà conferma per un'app non identificata. È la conseguenza normale di
-distribuire senza certificato di firma, non un segno che qualcosa non va.
+distribuire senza certificato di firma, non un segno che qualcosa non va. Il progetto ha una
+[politica di firma](CODE_SIGNING.md) e ha in corso la richiesta di firma gratuita per l'open source alla
+SignPath Foundation: da lì in poi gli eseguibili Windows saranno firmati.
+
+## Installare su Arch Linux
+
+Il pacchetto è in `packaging/arch/` e si costruisce dalle sorgenti del tag:
+
+```bash
+git clone https://github.com/smanelli/RPN.git && cd RPN/packaging/arch
+makepkg -si          # compila, impacchetta e installa
+```
+
+Installa **due binari** — `rpn-app-gtk` (l'interfaccia) e `rpn` (la CLI) — più la voce di menu e l'icona.
+Dipendenze: `gtk4` e `libadwaita`. È il primo pacchetto per un gestore di pacchetti; gli altri verranno dopo,
+e ognuno nascerà **dalla stessa sorgente del tag**, non da binari ripacchettizzati.
 
 ## Costruire dai sorgenti
 
@@ -165,4 +180,5 @@ catalogo** (aggiungere un'unità là la fa comparire nei menu, senza toccare le 
 ## Documenti
 
 - `DESIGN.md` — ambito, decisioni (D1…D22) con la via di ritorno, API e fasi di lavoro.
+- `CODE_SIGNING.md` — la politica di firma: cosa è firmato, da chi, e cosa non lo è.
 - `LICENSE` — MIT. Autore: Stefano Manelli.

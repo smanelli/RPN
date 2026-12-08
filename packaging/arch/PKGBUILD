@@ -1,0 +1,37 @@
+# Maintainer: Stefano Manelli <smanelli@gmail.com>
+#
+# Pacchetto sorgente (AUR): compila dal tag della release.
+# Perché sorgente e non binario: e' il formato atteso su Arch, compila col toolchain dell'utente
+# e non lega il pacchetto a un binario precompilato da terzi.
+pkgname=rpn
+pkgver=0.7.0
+pkgrel=1
+pkgdesc="Calcolatrice RPN con tre interfacce native (GTK4 su Linux, AppKit su macOS, Win32 su Windows) e CLI"
+arch=('x86_64' 'aarch64')
+url="https://github.com/smanelli/RPN"
+license=('MIT')
+depends=('gtk4' 'libadwaita')
+makedepends=('rust' 'cargo')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/smanelli/RPN/archive/refs/tags/v$pkgver.tar.gz")
+# NOTA: da riempire con l'esito di `makepkg -g` dopo aver spinto il tag (vedi README del pacchetto).
+sha256sums=('SKIP')
+
+build() {
+  cd "RPN-$pkgver"
+  cargo build --release --locked --workspace
+}
+
+check() {
+  cd "RPN-$pkgver"
+  # La UI Win32 non si compila su Linux: si escludono i suoi test.
+  cargo test --release --workspace --exclude rpn-ui-win32
+}
+
+package() {
+  cd "RPN-$pkgver"
+  install -Dm755 target/release/rpn          "$pkgdir/usr/bin/rpn"
+  install -Dm755 target/release/rpn-app-gtk  "$pkgdir/usr/bin/rpn-app-gtk"
+  install -Dm644 packaging/arch/rpn.desktop  "$pkgdir/usr/share/applications/rpn.desktop"
+  install -Dm644 packaging/arch/rpn.svg      "$pkgdir/usr/share/icons/hicolor/scalable/apps/rpn.svg"
+  install -Dm644 LICENSE                     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
