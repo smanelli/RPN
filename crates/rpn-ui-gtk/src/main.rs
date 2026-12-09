@@ -1370,6 +1370,21 @@ button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label 
     color: #ffffff;
 }
 
+/* Lampo di pressione: dopo il rilascio il tasto resta sul colore «premuto» del ruolo
+   per KEY_PRESS_FLASH_MS, come sulla macOS dove il bordo nativo non lo disegna piu'. */
+button.calc-btn.key-flash {
+    background-color: #636366;
+}
+
+.theme-light button.calc-btn.key-flash {
+    background-color: #d1d1d6;
+}
+
+button.calc-btn.orange-btn.key-flash,
+.theme-light button.calc-btn.orange-btn.key-flash {
+    background-color: #c77700;
+}
+
 /* Dimensioni del testo dei pulsanti */
 button.calc-btn.font-24 label {
     font-size: 24px;

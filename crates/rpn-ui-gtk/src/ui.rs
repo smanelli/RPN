@@ -27,18 +27,19 @@ use crate::spec::{
     DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST,
     DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN,
     FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD,
-    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, LIGHT_BUTTON_ACTIVE,
-    LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX,
-    LIGHT_DISPLAY_SEPARATOR, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG, ORANGE_OPERATOR_ACTIVE,
-    ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
-    SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
-    SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
-    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
-    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
-    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
-    bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
-    key_to_action, keypad_button_specs, next_angle_mode, option_key_to_action,
-    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
+    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS,
+    LIGHT_BUTTON_ACTIVE, LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER,
+    LIGHT_DISPLAY_PREFIX, LIGHT_DISPLAY_SEPARATOR, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG,
+    ORANGE_OPERATOR_ACTIVE, ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome,
+    PendingState, SCI_SLOTS, SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT,
+    SECOND_BUTTON_DARK_ACTIVE_BG, SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG,
+    SECOND_BUTTON_REST_HOVER, SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32,
+    WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
+    WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, action_to_op,
+    angle_button_spec_for_mode, base_button_specs, bit_op_button_specs, capsule_button_specs,
+    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs, next_angle_mode,
+    option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
+    toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -415,6 +416,21 @@ button.calc-btn.orange-btn:active, .theme-light button.calc-btn.orange-btn:activ
 
 button.calc-btn.orange-btn label, .theme-light button.calc-btn.orange-btn label {{
     color: {white};
+}}
+
+/* Lampo di pressione: dopo il rilascio il tasto resta sul colore «premuto» del ruolo
+   per KEY_PRESS_FLASH_MS, come sulla macOS dove il bordo nativo non lo disegna piu'. */
+button.calc-btn.key-flash {{
+    background-color: {dark_btn_act};
+}}
+
+.theme-light button.calc-btn.key-flash {{
+    background-color: {light_btn_act};
+}}
+
+button.calc-btn.orange-btn.key-flash,
+.theme-light button.calc-btn.orange-btn.key-flash {{
+    background-color: {orange_act};
 }}
 
 /* Dimensioni del testo dei pulsanti */
@@ -1479,11 +1495,29 @@ fn create_button_with_action(
 
     let ctrl = controller.clone();
     let action_name = action_override.unwrap_or(spec.title);
+    let flash_target = button.clone();
     button.connect_clicked(move |_| {
         ctrl.handle_action(action_name);
+        flash_key(&flash_target);
     });
 
     button
+}
+
+/// Lampo di pressione: il tasto resta sul colore «premuto» del ruolo per
+/// `KEY_PRESS_FLASH_MS` dopo il rilascio, poi torna da solo a riposo.
+///
+/// Il colore mentre il dito e' giu' lo dipinge gia' lo stato `:active` del CSS; questa
+/// classe serve a far durare il lampo anche dopo il rilascio, come sulla macOS.
+fn flash_key(button: &gtk4::Button) {
+    button.add_css_class("key-flash");
+    let button = button.clone();
+    glib::timeout_add_local_once(
+        std::time::Duration::from_millis(KEY_PRESS_FLASH_MS),
+        move || {
+            button.remove_css_class("key-flash");
+        },
+    );
 }
 
 /// Costruisce l'interfaccia dell'applicazione all'interno della finestra.
@@ -2324,4 +2358,62 @@ pub fn verify_theme_contrast(
         ));
     }
     Ok((lum_light, lum_dark, diff))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La classe del lampo deve avere la sua regola: senza, il tasto non cambierebbe
+    /// colore e il lampo sarebbe invisibile (una classe senza stile non fa niente).
+    #[test]
+    fn test_la_classe_del_lampo_ha_una_regola_per_tema_e_per_gli_arancioni() {
+        for regola in [
+            "button.calc-btn.key-flash",
+            ".theme-light button.calc-btn.key-flash",
+            "button.calc-btn.orange-btn.key-flash",
+        ] {
+            assert!(
+                CSS_DATA.contains(regola),
+                "manca la regola '{regola}' nel CSS generato"
+            );
+        }
+    }
+
+    /// Il ritardo del lampo e' quello condiviso e il meccanismo che lo spegne e' un timer
+    /// glib che scade davvero: qui lo si misura col main context vero, con la stessa
+    /// costante che usa la UI.
+    ///
+    /// La prova sul widget (la classe che appare e sparisce) non sta qui: su macOS
+    /// `gtk4::init()` rifiuta l'inizializzazione da un thread di test e sul runner Linux
+    /// della CI non c'e' display. Il colore che il lampo mostra lo verifica il confronto
+    /// del CSS; il tempo lo verifica questo.
+    #[test]
+    fn test_il_timer_del_lampo_scade_dopo_il_ritardo_condiviso() {
+        let scattato = Rc::new(RefCell::new(false));
+        let flag = Rc::clone(&scattato);
+        let inizio = std::time::Instant::now();
+        glib::timeout_add_local_once(
+            std::time::Duration::from_millis(KEY_PRESS_FLASH_MS),
+            move || *flag.borrow_mut() = true,
+        );
+
+        let context = glib::MainContext::default();
+        while !*scattato.borrow() && inizio.elapsed() < std::time::Duration::from_secs(5) {
+            while context.pending() {
+                let _ = context.iteration(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        assert!(
+            *scattato.borrow(),
+            "il timer del lampo non e' scattato entro 5 s"
+        );
+        assert!(
+            inizio.elapsed() >= std::time::Duration::from_millis(KEY_PRESS_FLASH_MS),
+            "il lampo si e' spento troppo presto: {} ms contro i {KEY_PRESS_FLASH_MS} ms attesi",
+            inizio.elapsed().as_millis()
+        );
+    }
 }
