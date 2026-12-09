@@ -44,13 +44,13 @@ pub mod win {
         AdjustWindowRectEx, AppendMenuW, BringWindowToTop, CheckMenuRadioItem, CreateMenu,
         CreatePopupMenu, CreateWindowExW, DefWindowProcW, DispatchMessageW, DrawMenuBar,
         GWLP_USERDATA, GetClientRect, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, HMENU,
-        IDC_ARROW, LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
-        PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow,
-        SetMenu, SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, WINDOW_STYLE,
-        WM_CHAR, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT, WM_SYSKEYDOWN, WNDCLASSEXW,
-        WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
-        WS_VISIBLE,
+        IDC_ARROW, KillTimer, LoadCursorW, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE,
+        PeekMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
+        SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        TranslateMessage, WINDOW_STYLE, WM_CHAR, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
+        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT,
+        WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, Result, s, w};
 
@@ -59,6 +59,9 @@ pub mod win {
         save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
     };
     use crate::spec::*;
+
+    /// Identificativo del timer che spegne il lampo di pressione (un solo timer per finestra).
+    pub(crate) const KEY_FLASH_TIMER_ID: usize = 1;
 
     // =========================================================================
     // DICHIARAZIONE FFI DINAMICA (user32, uxtheme, gdiplus)
@@ -1512,6 +1515,9 @@ pub mod win {
                         state.pressed_key_id = Some(key.id.to_string());
                         unsafe {
                             let _ = SetCapture(hwnd);
+                            // Un lampo ancora acceso dalla battuta precedente non deve
+                            // spegnere questo: il timer si annulla alla nuova pressione.
+                            let _ = KillTimer(Some(hwnd), KEY_FLASH_TIMER_ID);
                             let _ = InvalidateRect(Some(hwnd), None, false);
                         }
                     }
@@ -1525,7 +1531,10 @@ pub mod win {
                     unsafe {
                         let _ = ReleaseCapture();
                     }
-                    let pressed_id = state.pressed_key_id.take();
+                    // Non si consuma lo stato premuto: il tasto resta sul colore «premuto»
+                    // per KEY_PRESS_FLASH_MS anche dopo il rilascio (e' il feedback che
+                    // sulla macOS il bordo nativo non disegna piu').
+                    let pressed_id = state.pressed_key_id.clone();
                     let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
                     let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
                     if let Some(key) = hit_test_pixel(
@@ -1540,7 +1549,29 @@ pub mod win {
                         state.execute_key(hwnd, &key);
                     }
                     unsafe {
+                        let _ = SetTimer(
+                            Some(hwnd),
+                            KEY_FLASH_TIMER_ID,
+                            KEY_PRESS_FLASH_MS as u32,
+                            None,
+                        );
                         let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_TIMER => {
+                // Scaduto il lampo: il tasto torna a riposo.
+                if wparam.0 == KEY_FLASH_TIMER_ID {
+                    let state_ptr =
+                        unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                    if !state_ptr.is_null() {
+                        let state = unsafe { &mut *state_ptr };
+                        state.pressed_key_id = None;
+                        unsafe {
+                            let _ = KillTimer(Some(hwnd), KEY_FLASH_TIMER_ID);
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
                     }
                 }
                 LRESULT(0)

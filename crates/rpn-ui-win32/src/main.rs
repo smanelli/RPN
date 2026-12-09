@@ -684,4 +684,80 @@ mod tests {
             desc
         );
     }
+
+    /// Il lampo di pressione: il tasto resta acceso dopo il rilascio e si spegne col timer.
+    ///
+    /// Gira solo sulla gamba Windows della CI: da questo Mac i test della UI Win32 non si
+    /// eseguono (check.sh la verifica solo *per tipo*, con clippy sul target MSVC).
+    #[cfg(windows)]
+    #[test]
+    fn test_lampo_di_pressione_resta_acceso_dopo_il_rilascio() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_LBUTTONDOWN,
+            WM_LBUTTONUP, WM_TIMER,
+        };
+
+        let prefs = crate::prefs::Preferences::default();
+        let hwnd =
+            crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
+
+        unsafe {
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
+            assert!(!state_ptr.is_null());
+            let state = &mut *state_ptr;
+            let dpi = state.dpi;
+            let scala = crate::spec::dpi_scale_factor(dpi);
+            let (_, altezza) = crate::spec::window_dimensions_for_view(state.controller.view_mode);
+
+            // Centro del tasto «7» della vista standard: stesse specifiche della tavola e
+            // stesso ribaltamento verticale che usa il disegno (y dall'alto).
+            let chiave = crate::spec::interactive_keys_for_view(
+                state.controller.view_mode,
+                state.controller.engine.angle_mode(),
+            )
+            .into_iter()
+            .find(|k| k.spec.title == "7")
+            .expect("il tasto «7» deve esistere nella tavola della vista standard");
+            let x_px = (scala * (chiave.spec.x + chiave.spec.width / 2.0)) as i32;
+            let y_px = (scala * (altezza as f64 - chiave.spec.y - chiave.spec.height / 2.0)) as i32;
+            let punto = LPARAM((((y_px as isize) << 16) | (x_px as isize & 0xFFFF)) as isize);
+
+            SendMessageW(hwnd, WM_LBUTTONDOWN, Some(WPARAM(0)), Some(punto));
+            assert_eq!(
+                state.pressed_key_id.as_deref(),
+                Some("7"),
+                "premendo il tasto, il suo id deve risultare premuto (colore «premuto»)"
+            );
+
+            SendMessageW(hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(punto));
+            let cima = match state.controller.engine.top() {
+                Some(rpn_core::Value::Real(v)) => v,
+                Some(rpn_core::Value::Int(i)) => i as f64,
+                _ => f64::NAN,
+            };
+            assert!(
+                (cima - 7.0).abs() < 1e-12,
+                "al rilascio l'azione del tasto (7) deve essere eseguita: X = {cima}"
+            );
+            assert_eq!(
+                state.pressed_key_id.as_deref(),
+                Some("7"),
+                "dopo il rilascio il lampo deve restare acceso: prima si spegneva col dito"
+            );
+
+            SendMessageW(
+                hwnd,
+                WM_TIMER,
+                Some(WPARAM(crate::ui::win::KEY_FLASH_TIMER_ID)),
+                Some(LPARAM(0)),
+            );
+            assert!(
+                state.pressed_key_id.is_none(),
+                "scaduto il timer del lampo il tasto deve tornare a riposo"
+            );
+
+            let _ = DestroyWindow(hwnd);
+        }
+    }
 }
