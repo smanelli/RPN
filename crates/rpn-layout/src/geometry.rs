@@ -151,5 +151,7 @@ pub const BASE_BUTTON_STEP: f64 = 126.0;
 
 // Vista programmatore: riga dei 64 bit (y = 564.0)
 pub const BIT_ROW_Y: f64 = 564.0;
-pub const BIT_BUTTON_WIDTH: f64 = 6.0;
+// Più sottili su richiesta di Stefano (8/12/2026): 5 punti invece di 6. Il passo resta 7,
+// quindi la disposizione a byte non cambia e la finestra del programmatore non si allarga.
+pub const BIT_BUTTON_WIDTH: f64 = 5.0;
 pub const BIT_BUTTON_HEIGHT: f64 = 44.0;

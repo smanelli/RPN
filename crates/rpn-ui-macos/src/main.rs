@@ -3816,7 +3816,7 @@ mod tests {
                 "Tooltip deve contenere em-dash: {}",
                 btn.tooltip
             );
-            assert_eq!(btn.width, 6.0);
+            assert_eq!(btn.width, BIT_BUTTON_WIDTH);
             assert_eq!(btn.height, 44.0);
             assert_eq!(btn.y, 564.0);
         }
