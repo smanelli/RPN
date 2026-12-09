@@ -3103,7 +3103,11 @@ mod macos {
         update_angle_button_appearance(&angle_button, saved_mode, saved_angle, is_dark_init);
         content_view.addSubview(&angle_button);
 
-        let orange_color = NSColor::systemOrangeColor();
+        let keypad_appearance = if is_dark_appearance(&app.effectiveAppearance()) {
+            ThemeAppearance::Dark
+        } else {
+            ThemeAppearance::Light
+        };
         let mut keypad_buttons = Vec::with_capacity(25);
         let mut capsule_buttons = Vec::with_capacity(5);
         let mut scientific_buttons = Vec::with_capacity(12);
@@ -3134,9 +3138,43 @@ mod macos {
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
-                if spec.is_orange {
-                    button.setContentTintColor(Some(&orange_color));
+                // Fase 9w: i tasti si dipingono da soli. Il bordo nativo e' grigio e ignora
+                // setBezelColor: senza questo gli operatori avevano la scritta arancione su
+                // sfondo grigio e l'Enter non si distingueva.
+                let role = role_for_button(spec.title, spec.is_orange);
+                let style = role_style(role, keypad_appearance, KeyVisualState::Rest);
+                button.setBordered(false);
+                button.setWantsLayer(true);
+                if let Some(layer) = button.layer() {
+                    layer.setBackgroundColor(Some(
+                        &NSColor::colorWithSRGBRed_green_blue_alpha(
+                            style.background.r as f64 / 255.0,
+                            style.background.g as f64 / 255.0,
+                            style.background.b as f64 / 255.0,
+                            1.0,
+                        )
+                        .CGColor(),
+                    ));
+                    layer.setCornerRadius(corner_radius_for_role(role) as f64);
+                    if let Some(bordo) = style.border {
+                        layer.setBorderWidth(style.border_width as f64);
+                        layer.setBorderColor(Some(
+                            &NSColor::colorWithSRGBRed_green_blue_alpha(
+                                bordo.r as f64 / 255.0,
+                                bordo.g as f64 / 255.0,
+                                bordo.b as f64 / 255.0,
+                                1.0,
+                            )
+                            .CGColor(),
+                        ));
+                    }
                 }
+                button.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                    style.text.r as f64 / 255.0,
+                    style.text.g as f64 / 255.0,
+                    style.text.b as f64 / 255.0,
+                    1.0,
+                )));
                 if idx == BACKSPACE_BUTTON_INDEX {
                     button.setTag(BACKSPACE_BUTTON_INDEX as isize);
                     let eff = app.effectiveAppearance();

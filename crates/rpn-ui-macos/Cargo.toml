@@ -19,3 +19,4 @@ rpn-layout.workspace = true
 objc2 = "0.6"
 objc2-app-kit = "0.3"      # le feature di default abilitano TUTTE le classi AppKit: non enumerarne
 objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"   # metodi di CALayer: senza dipendenza diretta il compilatore non li vede
