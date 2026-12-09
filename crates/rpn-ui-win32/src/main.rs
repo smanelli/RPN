@@ -731,14 +731,12 @@ mod tests {
             );
 
             SendMessageW(hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(punto));
-            let cima = match state.controller.engine.top() {
-                Some(rpn_core::Value::Real(v)) => v,
-                Some(rpn_core::Value::Int(i)) => i as f64,
-                _ => f64::NAN,
-            };
-            assert!(
-                (cima - 7.0).abs() < 1e-12,
-                "al rilascio l'azione del tasto (7) deve essere eseguita: X = {cima}"
+            // Una cifra premuta resta nel buffer di digitazione fino al primo operatore
+            // (o a Enter): e' l'oracolo della UI, non la pila — chiederlo alla pila e'
+            // l'errore che questo test ha fatto al primo giro.
+            assert_eq!(
+                state.controller.buffer, "7",
+                "al rilascio l'azione del tasto deve essere eseguita (cifra nel buffer)"
             );
             assert_eq!(
                 state.pressed_key_id.as_deref(),
