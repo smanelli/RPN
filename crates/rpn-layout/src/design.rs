@@ -308,6 +308,13 @@ pub const CORNER_RADIUS_DISPLAY_ROW_X: f32 = 4.0;
 // Spessori del bordo e dei separatori
 pub const BORDER_WIDTH_BUTTON: f32 = 1.0;
 pub const BORDER_WIDTH_SECOND_ACTIVE: f32 = 1.0;
+
+/// Durata del lampo di pressione di un tasto, in millisecondi: lo sfondo scende al
+/// colore «premuto» del ruolo e resta così per questo tempo dopo il rilascio.
+///
+/// Una sola definizione per le tre UI (macOS, GTK, Win32): se le tre divergessero,
+/// il feedback sarebbe diverso su ogni sistema e nessun test lo vedrebbe.
+pub const KEY_PRESS_FLASH_MS: u64 = 130;
 pub const SEPARATOR_THICKNESS: f32 = 1.0;
 
 // Corpi dei caratteri (font-size in pt / px)

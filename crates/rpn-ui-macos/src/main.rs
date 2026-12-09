@@ -27,7 +27,7 @@ mod macos {
     use std::cell::RefCell;
 
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, ProtocolObject};
+    use objc2::runtime::{AnyObject, ProtocolObject, Sel};
     use objc2::{AnyThread, DefinedClass, MainThreadOnly, define_class, msg_send, sel};
     #[cfg(test)]
     use objc2_app_kit::NSAttributedStringNSStringDrawing;
@@ -44,7 +44,8 @@ mod macos {
     };
     use objc2_foundation::{
         MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
-        NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString, NSUserDefaults, ns_string,
+        NSObjectNSDelayedPerforming, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
+        NSUserDefaults, ns_string,
     };
     #[allow(unused_imports)]
     pub use rpn_core::parse_int_buffer;
@@ -1206,6 +1207,138 @@ mod macos {
                     };
                     (x, y, z, t)
                 }
+            }
+        }
+    }
+
+    /// Ivars di un tasto del tastierino: il ruolo e lo stile del suo aspetto a riposo.
+    pub(crate) struct KeyButtonIvars {
+        role: KeyRole,
+        style: std::cell::Cell<KeyStyle>,
+    }
+
+    define_class!(
+        // SAFETY:
+        // - `NSButton` non impone requisiti di sottoclasse non rispettati.
+        // - `RpnKeyButton` non implementa `Drop`.
+        #[unsafe(super(NSButton))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "RpnKeyButton"]
+        #[ivars = KeyButtonIvars]
+        pub(crate) struct RpnKeyButton;
+
+        // SAFETY: `NSObjectProtocol` non ha requisiti di sicurezza particolari.
+        unsafe impl NSObjectProtocol for RpnKeyButton {}
+
+        impl RpnKeyButton {
+            /// Alla pressione lo sfondo scende al colore «premuto» del ruolo, poi si lascia
+            /// tracciare a `NSButton` (che al rilascio invia l'azione) e il lampo si spegne
+            /// `KEY_PRESS_FLASH_MS` dopo.
+            ///
+            /// Perche' qui e non in `pressed:`: l'azione di un `NSButton` arriva al
+            /// **rilascio**, quindi dipingere li' darebbe un lampo dopo il dito, non sotto.
+            #[unsafe(method(mouseDown:))]
+            fn mouse_down(&self, event: &NSEvent) {
+                self.press_feedback();
+                let _: () = unsafe { msg_send![super(self), mouseDown: event] };
+                self.schedule_restore();
+            }
+
+            /// Riporta lo sfondo al colore di riposo del ruolo.
+            #[unsafe(method(restoreKeyPress))]
+            fn restore_key_press(&self) {
+                self.release_feedback();
+            }
+        }
+    );
+
+    /// Converte un colore della tavolozza condivisa nel colore AppKit corrispondente.
+    #[must_use]
+    pub fn key_color(rgb: Rgb) -> Retained<NSColor> {
+        let (r, g, b) = rgb.to_srgb_f64();
+        NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0)
+    }
+
+    impl RpnKeyButton {
+        /// Costruisce un tasto che si dipinge da solo col colore del suo ruolo, senza
+        /// collegare titolo, target e azione: cosi' il disegno e il lampo di pressione
+        /// si possono provare senza montare la finestra intera.
+        pub fn bare(
+            role: KeyRole,
+            style: KeyStyle,
+            frame: NSRect,
+            mtm: MainThreadMarker,
+        ) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(KeyButtonIvars {
+                role,
+                style: std::cell::Cell::new(style),
+            });
+            let button: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
+            button.apply_style();
+            button
+        }
+
+        /// Costruisce un tasto del tastierino completo di titolo, target e azione.
+        pub fn new_key(
+            role: KeyRole,
+            style: KeyStyle,
+            frame: NSRect,
+            title: &NSString,
+            target: &RpnController,
+            action: Sel,
+            mtm: MainThreadMarker,
+        ) -> Retained<Self> {
+            let button = Self::bare(role, style, frame, mtm);
+            button.setTitle(title);
+            unsafe {
+                button.setTarget(Some(target));
+                button.setAction(Some(action));
+            }
+            button.setBezelStyle(NSBezelStyle::FlexiblePush);
+            button
+        }
+
+        /// Applica lo stile del ruolo: sfondo dal layer, raggio, bordo e colore del testo.
+        ///
+        /// Il bordo nativo e' grigio e ignora `setBezelColor`: senza questo gli operatori
+        /// avrebbero la scritta arancione su sfondo grigio e l'Enter non si distinguerebbe.
+        fn apply_style(&self) {
+            let style = self.ivars().style.get();
+            self.setBordered(false);
+            self.setWantsLayer(true);
+            if let Some(layer) = self.layer() {
+                layer.setBackgroundColor(Some(&key_color(style.background).CGColor()));
+                layer.setCornerRadius(corner_radius_for_role(self.ivars().role) as f64);
+                if let Some(bordo) = style.border {
+                    layer.setBorderWidth(style.border_width as f64);
+                    layer.setBorderColor(Some(&key_color(bordo).CGColor()));
+                }
+            }
+            self.setContentTintColor(Some(&key_color(style.text)));
+        }
+
+        /// Scende al colore «premuto» del ruolo.
+        pub(crate) fn press_feedback(&self) {
+            self.paint_background(self.ivars().style.get().pressed_background);
+        }
+
+        /// Torna al colore di riposo del ruolo.
+        pub(crate) fn release_feedback(&self) {
+            self.paint_background(self.ivars().style.get().background);
+        }
+
+        /// Dipinge lo sfondo del layer col colore richiesto.
+        fn paint_background(&self, color: Rgb) {
+            if let Some(layer) = self.layer() {
+                layer.setBackgroundColor(Some(&key_color(color).CGColor()));
+            }
+        }
+
+        /// Programma il ritorno al colore di riposo dopo il lampo.
+        pub(crate) fn schedule_restore(&self) {
+            let delay = KEY_PRESS_FLASH_MS as f64 / 1000.0;
+            unsafe {
+                self.performSelector_withObject_afterDelay(sel!(restoreKeyPress), None, delay);
             }
         }
     }
@@ -3122,59 +3255,26 @@ mod macos {
             let btn_title = NSString::from_str(spec.title);
             if idx < 25 {
                 // Keypad (25 tasti: 20 standard + 5 nella quinta colonna)
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressed:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                let btn_font = NSFont::systemFontOfSize(spec.font_size);
-                button.setFont(Some(&btn_font));
-                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 // Fase 9w: i tasti si dipingono da soli. Il bordo nativo e' grigio e ignora
                 // setBezelColor: senza questo gli operatori avevano la scritta arancione su
                 // sfondo grigio e l'Enter non si distingueva.
                 let role = role_for_button(spec.title, spec.is_orange);
                 let style = role_style(role, keypad_appearance, KeyVisualState::Rest);
-                button.setBordered(false);
-                button.setWantsLayer(true);
-                if let Some(layer) = button.layer() {
-                    layer.setBackgroundColor(Some(
-                        &NSColor::colorWithSRGBRed_green_blue_alpha(
-                            style.background.r as f64 / 255.0,
-                            style.background.g as f64 / 255.0,
-                            style.background.b as f64 / 255.0,
-                            1.0,
-                        )
-                        .CGColor(),
-                    ));
-                    layer.setCornerRadius(corner_radius_for_role(role) as f64);
-                    if let Some(bordo) = style.border {
-                        layer.setBorderWidth(style.border_width as f64);
-                        layer.setBorderColor(Some(
-                            &NSColor::colorWithSRGBRed_green_blue_alpha(
-                                bordo.r as f64 / 255.0,
-                                bordo.g as f64 / 255.0,
-                                bordo.b as f64 / 255.0,
-                                1.0,
-                            )
-                            .CGColor(),
-                        ));
-                    }
-                }
-                button.setContentTintColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    style.text.r as f64 / 255.0,
-                    style.text.g as f64 / 255.0,
-                    style.text.b as f64 / 255.0,
-                    1.0,
-                )));
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    NSRect::new(
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
+                    ),
+                    &btn_title,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 if idx == BACKSPACE_BUTTON_INDEX {
                     button.setTag(BACKSPACE_BUTTON_INDEX as isize);
                     let eff = app.effectiveAppearance();
@@ -3207,7 +3307,7 @@ mod macos {
                     button.setHidden(saved_mode != ViewMode::Standard);
                 }
                 content_view.addSubview(&button);
-                keypad_buttons.push(button);
+                keypad_buttons.push(button.into_super());
             } else if idx < 30 {
                 // Capsule (5 tasti)
                 let button = unsafe {
@@ -3442,6 +3542,7 @@ mod macos {
 mod tests {
     use super::macos::*;
     use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
     use objc2::{DefinedClass, MainThreadOnly, msg_send, sel};
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
@@ -3450,7 +3551,8 @@ mod tests {
         NSForegroundColorAttributeName, NSMenuItem,
     };
     use objc2_foundation::{
-        MainThreadMarker, NSAttributedString, NSPoint, NSRect, NSSize, NSString, ns_string,
+        MainThreadMarker, NSAttributedString, NSDate, NSPoint, NSRect, NSRunLoop, NSSize, NSString,
+        ns_string,
     };
     use rpn_core::{AngleMode, Base, Command, Engine, Op, Value};
     use std::collections::HashSet;
@@ -3477,6 +3579,147 @@ mod tests {
         obj.expect("colore presente")
             .downcast::<NSColor>()
             .expect("downcast a NSColor")
+    }
+
+    /// Legge il colore di sfondo che il tasto ha davvero sul layer, in componenti sRGB.
+    ///
+    /// Si rilegge il valore **applicato**, non la costante: un test che confronta la
+    /// tavolozza con sé stessa passa anche quando il colore non arriva al pulsante.
+    fn layer_background(button: &RpnKeyButton) -> (f64, f64, f64) {
+        let layer = button.layer().expect("il tasto deve avere un layer");
+        let cg = layer
+            .backgroundColor()
+            .expect("il layer deve avere un colore di sfondo");
+        let color = NSColor::colorWithCGColor(&cg).expect("NSColor dal CGColor");
+        let srgb = color
+            .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())
+            .expect("conversione sRGB");
+        (
+            srgb.redComponent(),
+            srgb.greenComponent(),
+            srgb.blueComponent(),
+        )
+    }
+
+    fn assert_color(observed: (f64, f64, f64), expected: Rgb, contesto: &str) {
+        let atteso = (
+            expected.r as f64 / 255.0,
+            expected.g as f64 / 255.0,
+            expected.b as f64 / 255.0,
+        );
+        assert!(
+            (observed.0 - atteso.0).abs() < 1e-3
+                && (observed.1 - atteso.1).abs() < 1e-3
+                && (observed.2 - atteso.2).abs() < 1e-3,
+            "{contesto}: atteso {:?}, letto {:?}",
+            atteso,
+            observed
+        );
+    }
+
+    #[test]
+    fn test_pressione_tasto_illumina_il_ruolo_e_torna_a_riposo() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
+        for (role, nome) in [
+            (KeyRole::Operator, "operatore"),
+            (KeyRole::Digit, "cifra"),
+            (KeyRole::Clear, "clear"),
+        ] {
+            let style = role_style(role, ThemeAppearance::Dark, KeyVisualState::Rest);
+            let button = RpnKeyButton::bare(role, style, frame, mtm);
+
+            assert_color(
+                layer_background(&button),
+                style.background,
+                &format!("{nome} a riposo"),
+            );
+
+            button.press_feedback();
+            assert_color(
+                layer_background(&button),
+                style.pressed_background,
+                &format!("{nome} premuto"),
+            );
+            assert_ne!(
+                style.background, style.pressed_background,
+                "{nome}: a riposo e premuto devono essere due colori diversi, o il lampo non si vede"
+            );
+
+            button.release_feedback();
+            assert_color(
+                layer_background(&button),
+                style.background,
+                &format!("{nome} dopo il lampo"),
+            );
+        }
+    }
+
+    #[test]
+    fn test_lampo_di_pressione_si_spegne_dopo_il_ritardo() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
+        let style = role_style(
+            KeyRole::Operator,
+            ThemeAppearance::Dark,
+            KeyVisualState::Rest,
+        );
+        let button = RpnKeyButton::bare(KeyRole::Operator, style, frame, mtm);
+
+        // Il lampo, programmato come alla pressione vera.
+        button.press_feedback();
+        button.schedule_restore();
+
+        // Subito dopo: ancora premuto (il lampo non deve spegnersi all'istante).
+        assert_color(
+            layer_background(&button),
+            style.pressed_background,
+            "subito dopo",
+        );
+
+        // Dopo il ritardo: di nuovo a riposo.
+        let attesa =
+            NSDate::dateWithTimeIntervalSinceNow(KEY_PRESS_FLASH_MS as f64 / 1000.0 + 0.25);
+        NSRunLoop::currentRunLoop().runUntilDate(&attesa);
+        assert_color(
+            layer_background(&button),
+            style.background,
+            "dopo il ritardo del lampo",
+        );
+    }
+
+    #[test]
+    fn test_il_tasto_sovrascrive_mousedown() {
+        // Il lampo parte da `mouseDown:`: se la sottoclasse non registrasse il proprio
+        // metodo, il tasto userebbe quello di NSButton e alla pressione non cambierebbe
+        // niente — un difetto che nessun confronto di colori prenderebbe.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let style = role_style(
+            KeyRole::Operator,
+            ThemeAppearance::Dark,
+            KeyVisualState::Rest,
+        );
+        let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
+        let button = RpnKeyButton::bare(KeyRole::Operator, style, frame, mtm);
+
+        let classe = objc2::runtime::AnyClass::get(c"RpnKeyButton").expect("classe registrata");
+        assert!(
+            std::ptr::eq(AnyObject::class(&button), classe),
+            "il tasto deve essere un'istanza della classe che dichiara mouseDown:"
+        );
+        let propria = classe
+            .instance_method(sel!(mouseDown:))
+            .expect("mouseDown: nella classe del tasto")
+            .implementation() as usize;
+        let ereditata = objc2::runtime::AnyClass::get(c"NSButton")
+            .expect("NSButton registrata")
+            .instance_method(sel!(mouseDown:))
+            .expect("mouseDown: in NSButton")
+            .implementation() as usize;
+        assert_ne!(
+            propria, ereditata,
+            "RpnKeyButton deve avere un mouseDown: proprio, o il lampo di pressione non parte"
+        );
     }
 
     #[test]
