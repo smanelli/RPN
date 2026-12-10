@@ -154,17 +154,17 @@ mod tests {
 
     #[test]
     fn test_all_catalogs_and_button_counts() {
-        // Vista Standard: 33 tasti (25 tastierino 5 cols + 5 capsule + 3 commutatori)
+        // Vista Standard: 37 tasti (25 tastierino 5 cols + 5 capsule + 4 memoria + 3 commutatori)
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
+        assert_eq!(std_cat.len(), 37, "Standard: esattamente 37 tasti");
 
-        // Vista Scientifica: 45 tasti (25 tastierino + 12 scientifici + 5 capsule + 3 commutatori)
+        // Vista Scientifica: 49 tasti (25 tastierino + 12 scientifici + 5 capsule + 4 memoria + 3 commutatori)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_cat.len(), 45, "Scientifica: esattamente 45 tasti");
+        assert_eq!(sci_cat.len(), 49, "Scientifica: esattamente 49 tasti");
 
-        // Vista Programmatore: 111 tasti
+        // Vista Programmatore: 115 tasti
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
+        assert_eq!(prog_cat.len(), 115, "Programmatore: esattamente 115 tasti");
 
         // Tastierino: 25 tasti in base e scientifica, 20 in programmatore
         assert_eq!(keypad_button_specs_for_mode(ViewMode::Standard).len(), 25);
@@ -310,14 +310,14 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 660);
+        assert_eq!(mode.window_height() as i32, 696);
         assert_eq!(toggle_button_spec(mode).title, "Std");
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 780);
+        assert_eq!(mode.window_height() as i32, 816);
         assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();
@@ -330,7 +330,7 @@ mod tests {
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 660);
+        assert_eq!(mode.window_height() as i32, 696);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
@@ -1078,6 +1078,82 @@ mod tests {
         );
         handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "C");
         assert!(!is_second, "Il tasto C consuma l'armamento di 2º");
+    }
+
+    #[test]
+    fn test_memory_keys_headless_semantics_fase_9m2() {
+        use crate::ui::handle_action_core;
+        use rpn_core::{Engine, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        macro_rules! handle {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
+            };
+        }
+
+        // 1. MS con X=42 poi MR dà 42
+        handle!("4");
+        handle!("2");
+        handle!("MS");
+        assert_eq!(engine.registers()[0], Value::Real(42.0));
+        handle!("C");
+        assert_eq!(engine.stack().len(), 0);
+        handle!("MR");
+        assert_eq!(engine.stack(), &[Value::Real(42.0)]);
+
+        // 2. M+ due volte con X=5 lascia 10 nel registro 0
+        engine.clear();
+        handle!("0");
+        handle!("MS"); // M = 0
+        handle!("5");
+        handle!("M+"); // M = 5
+        handle!("5");
+        handle!("M+"); // M = 10
+        assert_eq!(engine.registers()[0], Value::Real(10.0));
+
+        // 3. M− con X=5 su 10 lascia 5
+        handle!("5");
+        handle!("M\u{2212}"); // M = 10 - 5 = 5
+        assert_eq!(engine.registers()[0], Value::Real(5.0));
+
+        // 4. MS sovrascrive senza sommare
+        handle!("9");
+        handle!("9");
+        handle!("MS");
+        assert_eq!(engine.registers()[0], Value::Real(99.0));
+
+        // 5. STO 0 seguito da MR restituisce la stessa cella (registro 0 e M sono la stessa cosa)
+        engine.clear();
+        handle!("7");
+        handle!("STO");
+        handle!("0");
+        assert_eq!(engine.registers()[0], Value::Real(7.0));
+        handle!("C");
+        handle!("MR");
+        assert_eq!(engine.stack(), &[Value::Real(7.0)]);
+
+        // 6. MR fa il lift come RCL: se digiti 10 e poi premi MR (con registro 0 a 7),
+        // il buffer 10 viene consolidato e MR viene impilato sopra -> stack: [10, 7]
+        engine.clear();
+        handle!("7");
+        handle!("MS"); // M = 7
+        handle!("C");
+        handle!("1");
+        handle!("0");
+        handle!("MR"); // buffer "10" consolidato, poi MR richiamato -> [10, 7]
+        assert_eq!(engine.stack(), &[Value::Real(10.0), Value::Real(7.0)]);
+
+        // Premendo nuovamente MR, un altro 7 viene impilato sopra -> [10, 7, 7]
+        handle!("MR");
+        assert_eq!(
+            engine.stack(),
+            &[Value::Real(10.0), Value::Real(7.0), Value::Real(7.0)]
+        );
     }
 
     #[test]

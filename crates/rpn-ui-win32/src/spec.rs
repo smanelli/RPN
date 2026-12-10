@@ -646,6 +646,28 @@ impl Win32Controller {
                 self.push_number();
                 self.pending = PendingState::Recall;
             }
+            "MS" => {
+                self.push_number();
+                let _ = self.engine.apply_command(rpn_core::Command::Store(0));
+            }
+            "MR" => {
+                self.push_number();
+                let _ = self.engine.apply_command(rpn_core::Command::Recall(0));
+            }
+            "M+" => {
+                self.push_number();
+                let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
+                    op: Op::Add,
+                    register: 0,
+                });
+            }
+            "M\u{2212}" | "M-" => {
+                self.push_number();
+                let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
+                    op: Op::Sub,
+                    register: 0,
+                });
+            }
             "2º" => {
                 if self.view_mode != ViewMode::Programmer {
                     self.is_second = !self.is_second;
@@ -866,6 +888,27 @@ pub fn interactive_keys_for_view(
                 });
             }
 
+            // 2b. Tasti memoria (4 tasti: MS, MR, M+, M−)
+            let mem_specs = memory_button_specs_for_mode(view);
+            for spec in mem_specs {
+                let cat_entry = CATALOG_STANDARD
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("mem", Action::MemoryStore)
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
             // 3. Commutatore vista (Std)
             let toggle = toggle_button_spec(view);
             keys.push(InteractiveKey {
@@ -940,6 +983,27 @@ pub fn interactive_keys_for_view(
                     (e.id, e.primary_action)
                 } else {
                     ("capsule", Action::Op(Op::Swap))
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
+            // 2b. Tasti memoria (4 tasti: MS, MR, M+, M−)
+            let mem_specs = memory_button_specs_for_mode(view);
+            for spec in mem_specs {
+                let cat_entry = CATALOG_SCIENTIFIC
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("mem", Action::MemoryStore)
                 };
                 keys.push(InteractiveKey {
                     id,
@@ -1053,6 +1117,27 @@ pub fn interactive_keys_for_view(
                 });
             }
 
+            // 2b. Tasti memoria (4 tasti: MS, MR, M+, M−)
+            let mem_specs = memory_button_specs_for_mode(view);
+            for spec in mem_specs {
+                let cat_entry = CATALOG_PROGRAMMER
+                    .iter()
+                    .find(|e| e.primary_label == spec.title);
+                let (id, action) = if let Some(e) = cat_entry {
+                    (e.id, e.primary_action)
+                } else {
+                    ("mem", Action::MemoryStore)
+                };
+                keys.push(InteractiveKey {
+                    id,
+                    spec,
+                    role: KeyRole::Capsule,
+                    primary_action: action,
+                    secondary_label: None,
+                    secondary_action: None,
+                });
+            }
+
             // 3. Tasti esadecimali A-F (6 tasti)
             let hex_specs = hex_button_specs();
             for (idx, spec) in hex_specs.into_iter().enumerate() {
@@ -1124,7 +1209,11 @@ pub fn interactive_keys_for_view(
             let bit_specs = bit_row_specs();
             for (idx, spec) in bit_specs.into_iter().enumerate() {
                 let bit = (63 - idx) as u8;
-                let id = CATALOG_PROGRAMMER[44 + idx].id;
+                let id = CATALOG_PROGRAMMER
+                    .iter()
+                    .find(|e| e.primary_action == Action::ToggleBit(bit))
+                    .map(|e| e.id)
+                    .unwrap_or("bit");
                 keys.push(InteractiveKey {
                     id,
                     spec,
@@ -1342,19 +1431,24 @@ mod tests {
 
     #[test]
     fn test_coordinate_conversion_to_win_y() {
-        // Standard window: height = 660
-        // Keypad row 0: y = 16, height = 76 => win_y = 660 - 16 - 76 = 568
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
+        // Standard window: height = 696
+        // Keypad row 0: y = 16, height = 76 => win_y = 696 - 16 - 76 = 604
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 604);
 
-        // Keypad row 4: y = 352, height = 76 => win_y = 660 - 352 - 76 = 232
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
+        // Keypad row 4: y = 352, height = 76 => win_y = 696 - 352 - 76 = 268
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 268);
 
-        // Capsules: y = 440, height = 28 => win_y = 660 - 440 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
+        // Capsules: y = 440, height = 28 => win_y = 696 - 440 - 28 = 228
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 228);
 
-        // Scientific window: height = 780, capsules a 560
-        // (salite con la fascia scientifica da 42 punti) => win_y = 780 - 560 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 560.0, 28.0), 192);
+        // Memory keys Standard: y = 476, height = 28 => win_y = 696 - 476 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 476.0, 28.0), 192);
+
+        // Scientific window: height = 816, capsules a 560 => win_y = 816 - 560 - 28 = 228
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 560.0, 28.0), 228);
+
+        // Memory keys Scientific: y = 596, height = 28 => win_y = 816 - 596 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 596.0, 28.0), 192);
     }
 
     #[test]
@@ -1693,13 +1787,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(96), 1.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 96),
-            (528, 660),
-            "96 DPI: Standard 528x660"
+            (528, 696),
+            "96 DPI: Standard 528x696"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
-            (528, 780),
-            "96 DPI: Scientifica 528x780"
+            (528, 816),
+            "96 DPI: Scientifica 528x816"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 96),
@@ -1711,13 +1805,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(144), 1.5);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 144),
-            (792, 990),
-            "144 DPI (150%): Standard 792x990"
+            (792, 1044),
+            "144 DPI (150%): Standard 792x1044"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
-            (792, 1170),
-            "144 DPI (150%): Scientifica 792x1170"
+            (792, 1224),
+            "144 DPI (150%): Scientifica 792x1224"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 144),
@@ -1729,13 +1823,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(192), 2.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 192),
-            (1056, 1320),
-            "192 DPI (200%): Standard 1056x1320"
+            (1056, 1392),
+            "192 DPI (200%): Standard 1056x1392"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 192),
-            (1056, 1560),
-            "192 DPI (200%): Scientifica 1056x1560"
+            (1056, 1632),
+            "192 DPI (200%): Scientifica 1056x1632"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 192),
@@ -1749,12 +1843,12 @@ mod tests {
         assert_eq!(to_win_x_dpi(16.0, 192), 32);
 
         // to_win_y_dpi per riga 0 (y=16, h=76) su altezza standard scalata:
-        // 96 DPI: 660 - 16 - 76 = 568
-        assert_eq!(to_win_y_dpi(660, 16.0, 76.0, 96), 568);
-        // 144 DPI: 990 - 24 - 114 = 852
-        assert_eq!(to_win_y_dpi(990, 16.0, 76.0, 144), 852);
-        // 192 DPI: 1320 - 32 - 152 = 1136
-        assert_eq!(to_win_y_dpi(1320, 16.0, 76.0, 192), 1136);
+        // 96 DPI: 696 - 16 - 76 = 604
+        assert_eq!(to_win_y_dpi(696, 16.0, 76.0, 96), 604);
+        // 144 DPI: 1044 - 24 - 114 = 906
+        assert_eq!(to_win_y_dpi(1044, 16.0, 76.0, 144), 906);
+        // 192 DPI: 1392 - 32 - 152 = 1208
+        assert_eq!(to_win_y_dpi(1392, 16.0, 76.0, 192), 1208);
     }
 
     #[test]
@@ -1982,6 +2076,40 @@ mod tests {
                     key.spec.title, key.spec.x, key.spec.y, key.spec.width, key.spec.height
                 );
             }
+
+            // Verifica esplicita che i quattro tasti di memoria (MS, MR, M+, M−) siano presenti
+            // nella lista interattiva con gli stessi identici quattro numeri del disegno (x, y, w, h)
+            let mem_expected = [
+                ("MS", 184.0, Action::MemoryStore),
+                ("MR", 232.0, Action::MemoryRecall),
+                ("M+", 280.0, Action::MemoryAdd),
+                ("M\u{2212}", 328.0, Action::MemorySub),
+            ];
+            for (label, x, action) in mem_expected {
+                let k = interattivi
+                    .iter()
+                    .find(|k| k.spec.title == label)
+                    .unwrap_or_else(|| panic!("in {mode:?} manca il tasto interattivo '{label}'"));
+                assert_eq!(k.spec.x, x, "in {mode:?} x di '{label}' mismatch");
+                assert_eq!(
+                    k.spec.y,
+                    mode.memory_y(),
+                    "in {mode:?} y di '{label}' mismatch"
+                );
+                assert_eq!(
+                    k.spec.width, 40.0,
+                    "in {mode:?} width di '{label}' mismatch"
+                );
+                assert_eq!(
+                    k.spec.height, 28.0,
+                    "in {mode:?} height di '{label}' mismatch"
+                );
+                assert_eq!(
+                    k.primary_action, action,
+                    "in {mode:?} action di '{label}' mismatch"
+                );
+                assert_eq!(k.role, KeyRole::Capsule);
+            }
         }
     }
 
@@ -1989,12 +2117,12 @@ mod tests {
     fn test_exhaustive_hit_testing_all_views_and_keys() {
         use rpn_core::AngleMode;
 
-        // Verifica che ogni tasto di ogni vista (Standard: 33, Scientifica: 45, Programmatore: 111)
+        // Verifica che ogni tasto di ogni vista (Standard: 37, Scientifica: 49, Programmatore: 115)
         // se colpito al suo centro esatto produca esattamente quell'azione e quel tasto.
         let views = [
-            (ViewMode::Standard, 33usize, "Standard"),
-            (ViewMode::Scientific, 45usize, "Scientifica"),
-            (ViewMode::Programmer, 111usize, "Programmatore"),
+            (ViewMode::Standard, 37usize, "Standard"),
+            (ViewMode::Scientific, 49usize, "Scientifica"),
+            (ViewMode::Programmer, 115usize, "Programmatore"),
         ];
 
         let mut total_tested = 0;
@@ -2058,13 +2186,13 @@ mod tests {
             );
         }
 
-        // Totale tasti verificati: 33 + 45 + 111 = 189 tasti
+        // Totale tasti verificati: 37 + 49 + 115 = 201 tasti
         assert_eq!(
-            total_tested, 189,
-            "L'hit testing esaustivo deve coprire tutti i 189 tasti totali delle 3 viste"
+            total_tested, 201,
+            "L'hit testing esaustivo deve coprire tutti i 201 tasti totali delle 3 viste"
         );
         println!(
-            "Totale hit-testing esaustivo completato: 189/189 tasti coperti con successo a 96, 144 e 192 DPI"
+            "Totale hit-testing esaustivo completato: 201/201 tasti coperti con successo a 96, 144 e 192 DPI"
         );
     }
 
@@ -2902,8 +3030,72 @@ mod tests {
         }
 
         assert_eq!(
-            total_keys_dispatched, 189,
-            "Tutti i 189 tasti della superficie grafica devono essere verificati dal dispatch"
+            total_keys_dispatched, 201,
+            "Tutti i 201 tasti della superficie grafica devono essere verificati dal dispatch"
+        );
+    }
+
+    #[test]
+    fn test_memory_keys_headless_semantics_fase_9m2() {
+        let mut ctrl = Win32Controller::default();
+
+        // 1. MS con X=42 poi MR dà 42
+        ctrl.handle_action("4");
+        ctrl.handle_action("2");
+        ctrl.handle_action("MS");
+        assert_eq!(ctrl.engine.registers()[0], Value::Real(42.0));
+        ctrl.handle_action("C");
+        assert_eq!(ctrl.engine.stack().len(), 0);
+        ctrl.handle_action("MR");
+        assert_eq!(ctrl.engine.stack(), &[Value::Real(42.0)]);
+
+        // 2. M+ due volte con X=5 lascia 10 nel registro 0
+        ctrl.engine.clear();
+        ctrl.handle_action("0");
+        ctrl.handle_action("MS"); // M = 0
+        ctrl.handle_action("5");
+        ctrl.handle_action("M+"); // M = 5
+        ctrl.handle_action("5");
+        ctrl.handle_action("M+"); // M = 10
+        assert_eq!(ctrl.engine.registers()[0], Value::Real(10.0));
+
+        // 3. M− con X=5 su 10 lascia 5
+        ctrl.handle_action("5");
+        ctrl.handle_action("M\u{2212}"); // M = 10 - 5 = 5
+        assert_eq!(ctrl.engine.registers()[0], Value::Real(5.0));
+
+        // 4. MS sovrascrive senza sommare
+        ctrl.handle_action("9");
+        ctrl.handle_action("9");
+        ctrl.handle_action("MS");
+        assert_eq!(ctrl.engine.registers()[0], Value::Real(99.0));
+
+        // 5. STO 0 seguito da MR restituisce la stessa cella (registro 0 e M sono la stessa cosa)
+        ctrl.engine.clear();
+        ctrl.handle_action("7");
+        ctrl.handle_action("STO");
+        ctrl.handle_action("0");
+        assert_eq!(ctrl.engine.registers()[0], Value::Real(7.0));
+        ctrl.handle_action("C");
+        ctrl.handle_action("MR");
+        assert_eq!(ctrl.engine.stack(), &[Value::Real(7.0)]);
+
+        // 6. MR fa il lift come RCL: se digiti 10 e poi premi MR (con registro 0 a 7),
+        // il buffer 10 viene consolidato e MR viene impilato sopra -> stack: [10, 7]
+        ctrl.engine.clear();
+        ctrl.handle_action("7");
+        ctrl.handle_action("MS"); // M = 7
+        ctrl.handle_action("C");
+        ctrl.handle_action("1");
+        ctrl.handle_action("0");
+        ctrl.handle_action("MR"); // buffer "10" consolidato, poi MR richiamato -> [10, 7]
+        assert_eq!(ctrl.engine.stack(), &[Value::Real(10.0), Value::Real(7.0)]);
+
+        // Premendo nuovamente MR, un altro 7 viene impilato sopra -> [10, 7, 7]
+        ctrl.handle_action("MR");
+        assert_eq!(
+            ctrl.engine.stack(),
+            &[Value::Real(10.0), Value::Real(7.0), Value::Real(7.0)]
         );
     }
 }

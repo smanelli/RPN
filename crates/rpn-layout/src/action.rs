@@ -23,6 +23,14 @@ pub enum Action {
     Store,
     /// Richiamo di un registro in X (RCL).
     Recall,
+    /// Memorizzazione immediata di X nel registro 0 (MS).
+    MemoryStore,
+    /// Richiamo immediato del registro 0 in X (MR).
+    MemoryRecall,
+    /// Somma immediata di X al registro 0 (M+).
+    MemoryAdd,
+    /// Sottrazione immediata di X dal registro 0 (M−).
+    MemorySub,
     /// Commutazione della seconda funzione (2º).
     ToggleSecond,
     /// Commutazione ciclica della vista (Std → Sci → Prog).
@@ -136,6 +144,10 @@ impl Action {
             Self::ClearX => "CLX",
             Self::Store => "STO",
             Self::Recall => "RCL",
+            Self::MemoryStore => "MS",
+            Self::MemoryRecall => "MR",
+            Self::MemoryAdd => "M+",
+            Self::MemorySub => "M\u{2212}",
             Self::ToggleSecond => "2º",
             Self::ToggleView => "toggle_view",
             Self::ToggleAngle => "deg_rad_toggle",

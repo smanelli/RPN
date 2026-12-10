@@ -243,17 +243,17 @@ mod tests {
 
     #[test]
     fn test_all_catalogs_and_button_counts() {
-        // Vista Standard: 33 tasti (25 tastierino 5 cols + 5 capsule + toggle + 2º + angle)
+        // Vista Standard: 37 tasti (25 tastierino 5 cols + 5 capsule + 4 memoria + toggle + 2º + angle)
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 33, "Standard: esattamente 33 tasti");
+        assert_eq!(std_cat.len(), 37, "Standard: esattamente 37 tasti");
 
-        // Vista Scientifica: 45 tasti (25 tastierino 6 cols + 12 scientifici + 5 capsule + toggle + 2º + angle)
+        // Vista Scientifica: 49 tasti (25 tastierino 6 cols + 12 scientifici + 5 capsule + 4 memoria + toggle + 2º + angle)
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_cat.len(), 45, "Scientifica: esattamente 45 tasti");
+        assert_eq!(sci_cat.len(), 49, "Scientifica: esattamente 49 tasti");
 
-        // Vista Programmatore: 111 tasti (26 tastierino + 9 bit op + 5 capsule + 4 basi + 64 bit word + toggle + 2º + angle)
+        // Vista Programmatore: 115 tasti (20 tastierino + 9 bit op + 6 hex + 5 capsule + 4 memoria + 4 basi + 64 bit word + toggle + 2º + angle)
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_cat.len(), 111, "Programmatore: esattamente 111 tasti");
+        assert_eq!(prog_cat.len(), 115, "Programmatore: esattamente 115 tasti");
 
         // Tastierino: 25 tasti in base e scientifica, 20 in programmatore
         assert_eq!(keypad_button_specs_for_mode(ViewMode::Standard).len(), 25);
@@ -337,26 +337,26 @@ mod tests {
 
     #[test]
     fn test_coordinate_conversion_adheres_to_table_geometry() {
-        // Finestra Standard: 528 x 660
+        // Finestra Standard: 528 x 696
         assert_eq!(WINDOW_WIDTH_STANDARD_I32, 528);
-        assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 660);
+        assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 696);
 
-        // Finestra Scientifica: 528 x 780
+        // Finestra Scientifica: 528 x 816
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC_I32, 528);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 780);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 816);
 
         // Finestra Programmatore: 528 x 840
         assert_eq!(WINDOW_WIDTH_PROGRAMMER_I32, 528);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER_I32, 840);
 
         // Coordinate Win32 (origine in alto a sinistra):
-        // Per altezza standard 660:
-        // Riga 0 tastierino (y = 16, h = 76) => win_y = 660 - 16 - 76 = 568
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
-        // Riga 4 tastierino (y = 352, h = 76) => win_y = 660 - 352 - 76 = 232
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
-        // Riga capsule (y = 440, h = 28) => win_y = 660 - 440 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
+        // Per altezza standard 696:
+        // Riga 0 tastierino (y = 16, h = 76) => win_y = 696 - 16 - 76 = 604
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 604);
+        // Riga 4 tastierino (y = 352, h = 76) => win_y = 696 - 352 - 76 = 268
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 268);
+        // Riga capsule (y = 440, h = 28) => win_y = 696 - 440 - 28 = 228
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 228);
     }
 
     #[cfg(windows)]

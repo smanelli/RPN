@@ -35,7 +35,7 @@ impl KeyCatalogEntry {
     }
 }
 
-/// Catalogo dei 32 tasti della vista Standard (25 tastierino + 5 capsule + commutatore vista + tasto 2º).
+/// Catalogo dei 37 tasti della vista Standard (25 tastierino + 5 capsule + 4 memoria + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
 pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     // 20 Tasti del tastierino base (4 colonne x 5 righe)
     KeyCatalogEntry {
@@ -280,6 +280,39 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
         secondary_action: None,
         genre: KeyGenre::Capsule,
     },
+    // 4 Tasti memoria
+    KeyCatalogEntry {
+        id: "mem_store",
+        primary_label: "MS",
+        primary_action: Action::MemoryStore,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_recall",
+        primary_label: "MR",
+        primary_action: Action::MemoryRecall,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_add",
+        primary_label: "M+",
+        primary_action: Action::MemoryAdd,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_sub",
+        primary_label: "M\u{2212}",
+        primary_action: Action::MemorySub,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
     // Commutatori
     KeyCatalogEntry {
         id: "toggle_view",
@@ -307,8 +340,8 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
 ];
 
-/// Catalogo dei 45 tasti della vista Scientifica
-/// (25 tastierino + 5 capsule + 12 scientifici a coppie inverse + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
+/// Catalogo dei 49 tasti della vista Scientifica
+/// (25 tastierino + 5 capsule + 4 memoria + 12 scientifici a coppie inverse + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
 pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     // 20 Tasti del tastierino base
     KeyCatalogEntry {
@@ -553,6 +586,39 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
         secondary_action: None,
         genre: KeyGenre::Capsule,
     },
+    // 4 Tasti memoria
+    KeyCatalogEntry {
+        id: "mem_store",
+        primary_label: "MS",
+        primary_action: Action::MemoryStore,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_recall",
+        primary_label: "MR",
+        primary_action: Action::MemoryRecall,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_add",
+        primary_label: "M+",
+        primary_action: Action::MemoryAdd,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_sub",
+        primary_label: "M\u{2212}",
+        primary_action: Action::MemorySub,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
     // 12 Tasti scientifici (coppie inverse)
     KeyCatalogEntry {
         id: "sci_sq_sqrt",
@@ -677,8 +743,8 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
 ];
 
-/// Catalogo dei 109 tasti della vista Programmatore
-/// (20 tastierino + 5 capsule + 6 hex + 9 bit op + 4 basi + 64 bit word + commutatore vista).
+/// Catalogo dei 115 tasti della vista Programmatore
+/// (20 tastierino + 5 capsule + 4 memoria + 6 hex + 9 bit op + 4 basi + 64 bit word + commutatore vista + tasto 2º + commutatore Deg/Rad/Grad).
 pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
     // 20 Tasti del tastierino base
     KeyCatalogEntry {
@@ -878,6 +944,39 @@ pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
         id: "rcl",
         primary_label: "RCL",
         primary_action: Action::Recall,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    // 4 Tasti memoria
+    KeyCatalogEntry {
+        id: "mem_store",
+        primary_label: "MS",
+        primary_action: Action::MemoryStore,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_recall",
+        primary_label: "MR",
+        primary_action: Action::MemoryRecall,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_add",
+        primary_label: "M+",
+        primary_action: Action::MemoryAdd,
+        secondary_label: None,
+        secondary_action: None,
+        genre: KeyGenre::Capsule,
+    },
+    KeyCatalogEntry {
+        id: "mem_sub",
+        primary_label: "M\u{2212}",
+        primary_action: Action::MemorySub,
         secondary_label: None,
         secondary_action: None,
         genre: KeyGenre::Capsule,

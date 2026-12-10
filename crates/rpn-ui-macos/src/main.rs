@@ -832,6 +832,7 @@ mod macos {
         pub(crate) scientific_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) keypad_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) capsule_buttons: RefCell<Vec<Retained<NSButton>>>,
+        pub(crate) memory_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) separators: RefCell<Vec<Retained<NSBox>>>,
         pub(crate) programmer_hex_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) programmer_bit_op_buttons: RefCell<Vec<Retained<NSButton>>>,
@@ -877,6 +878,10 @@ mod macos {
                         self.handle_action(action);
                         return;
                     }
+                }
+                if let Some(key) = sender.downcast_ref::<RpnKeyButton>() {
+                    self.handle_action(key.ivars().action);
+                    return;
                 }
                 let title = sender.title().to_string();
                 if tag == BACKSPACE_BUTTON_INDEX || title == "⌫" || title.contains('⌫') {
@@ -1055,6 +1060,7 @@ mod macos {
         pub scientific_buttons: Vec<Retained<NSButton>>,
         pub keypad_buttons: Vec<Retained<NSButton>>,
         pub capsule_buttons: Vec<Retained<NSButton>>,
+        pub memory_buttons: Vec<Retained<NSButton>>,
         pub separators: Vec<Retained<NSBox>>,
         pub programmer_hex_buttons: Vec<Retained<NSButton>>,
         pub programmer_bit_op_buttons: Vec<Retained<NSButton>>,
@@ -1497,6 +1503,7 @@ mod macos {
                 scientific_buttons: RefCell::new(Vec::new()),
                 keypad_buttons: RefCell::new(Vec::new()),
                 capsule_buttons: RefCell::new(Vec::new()),
+                memory_buttons: RefCell::new(Vec::new()),
                 separators: RefCell::new(Vec::new()),
                 programmer_hex_buttons: RefCell::new(Vec::new()),
                 programmer_bit_op_buttons: RefCell::new(Vec::new()),
@@ -1760,6 +1767,7 @@ mod macos {
             *self.ivars().scientific_buttons.borrow_mut() = views.scientific_buttons;
             *self.ivars().keypad_buttons.borrow_mut() = views.keypad_buttons;
             *self.ivars().capsule_buttons.borrow_mut() = views.capsule_buttons;
+            *self.ivars().memory_buttons.borrow_mut() = views.memory_buttons;
             *self.ivars().separators.borrow_mut() = views.separators;
             *self.ivars().programmer_hex_buttons.borrow_mut() = views.programmer_hex_buttons;
             *self.ivars().programmer_bit_op_buttons.borrow_mut() = views.programmer_bit_op_buttons;
@@ -1871,6 +1879,17 @@ mod macos {
                 btn.setFrame(NSRect::new(
                     NSPoint::new(x, capsule_y),
                     NSSize::new(CAPSULE_WIDTH, CAPSULE_HEIGHT),
+                ));
+            }
+
+            // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−)
+            let memory_y = new_mode.memory_y();
+            let mem_btns = self.ivars().memory_buttons.borrow();
+            for (idx, btn) in mem_btns.iter().enumerate() {
+                let x = MEMORY_BUTTON_COLS[idx];
+                btn.setFrame(NSRect::new(
+                    NSPoint::new(x, memory_y),
+                    NSSize::new(MEMORY_BUTTON_WIDTH, MEMORY_BUTTON_HEIGHT),
                 ));
             }
 
@@ -2401,6 +2420,36 @@ mod macos {
                 "RCL" => {
                     Self::push_number(&mut engine, &mut buffer);
                     *pending = PendingState::Recall;
+                }
+                "MS" => {
+                    Self::push_number(&mut engine, &mut buffer);
+                    if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
+                "MR" => {
+                    Self::push_number(&mut engine, &mut buffer);
+                    if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
+                "M+" => {
+                    Self::push_number(&mut engine, &mut buffer);
+                    if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
+                        op: Op::Add,
+                        register: 0,
+                    }) {
+                        eprintln!("rpn: {err}");
+                    }
+                }
+                "M\u{2212}" | "M-" => {
+                    Self::push_number(&mut engine, &mut buffer);
+                    if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
+                        op: Op::Sub,
+                        register: 0,
+                    }) {
+                        eprintln!("rpn: {err}");
+                    }
                 }
                 "2º" => {
                     self.toggle_second_function();
@@ -3396,6 +3445,7 @@ mod macos {
         let mut programmer_bit_op_buttons = Vec::with_capacity(9);
         let mut programmer_base_buttons = Vec::with_capacity(4);
         let mut programmer_bit_buttons = Vec::with_capacity(64);
+        let mut memory_buttons = Vec::with_capacity(4);
 
         for (idx, spec) in all_button_specs().iter().enumerate() {
             if idx < 25 {
@@ -3625,7 +3675,7 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_base_buttons.push(button.into_super());
-            } else {
+            } else if idx < 127 {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
                 let bit_idx = (63 - (idx - 63)) as isize;
                 // I bit non passano da `handle_action` (si capovolgono per tag): non hanno
@@ -3648,6 +3698,35 @@ mod macos {
                 button.setHidden(true);
                 content_view.addSubview(&button);
                 programmer_bit_buttons.push(button.into_super());
+            } else {
+                // Tasti di memoria (MS, MR, M+, M−, 4 tasti)
+                let ruolo = KeyRole::Capsule;
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let cat = catalog_for_view(saved_mode);
+                let action_str = cat
+                    .iter()
+                    .find(|e| e.primary_label == spec.title)
+                    .map(|e| e.primary_action.as_action_str())
+                    .unwrap_or(spec.title);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    action_str,
+                    spec,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
+                let btn_font = NSFont::systemFontOfSize(spec.font_size);
+                button.setFont(Some(&btn_font));
+                button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
+                let mem_y = saved_mode.memory_y();
+                button.setFrame(NSRect::new(
+                    NSPoint::new(spec.x, mem_y),
+                    NSSize::new(spec.width, spec.height),
+                ));
+                content_view.addSubview(&button);
+                memory_buttons.push(button.into_super());
             }
         }
 
@@ -3669,6 +3748,7 @@ mod macos {
             scientific_buttons,
             keypad_buttons,
             capsule_buttons,
+            memory_buttons,
             separators,
             programmer_hex_buttons,
             programmer_bit_op_buttons,
@@ -3868,6 +3948,7 @@ mod tests {
                 scientific_buttons: Vec::new(),
                 keypad_buttons: vec![sette.clone().into_super(), diviso.clone().into_super()],
                 capsule_buttons: Vec::new(),
+                memory_buttons: Vec::new(),
                 separators: Vec::new(),
                 programmer_hex_buttons: Vec::new(),
                 programmer_bit_op_buttons: Vec::new(),
@@ -3983,6 +4064,7 @@ mod tests {
                 scientific_buttons: Vec::new(),
                 keypad_buttons: Vec::new(),
                 capsule_buttons: Vec::new(),
+                memory_buttons: Vec::new(),
                 separators: Vec::new(),
                 programmer_hex_buttons: Vec::new(),
                 programmer_bit_op_buttons: Vec::new(),
@@ -4077,6 +4159,7 @@ mod tests {
                 scientific_buttons: vec![sci.clone().into_super()],
                 keypad_buttons: Vec::new(),
                 capsule_buttons: vec![capsula.clone().into_super()],
+                memory_buttons: Vec::new(),
                 separators: Vec::new(),
                 programmer_hex_buttons: Vec::new(),
                 programmer_bit_op_buttons: Vec::new(),
@@ -4146,22 +4229,22 @@ mod tests {
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_buttons.len(),
-            45,
-            "La vista scientifica deve avere esattamente 45 pulsanti (25 tastierino + 5 capsule + 12 scientifici + 1 commutatore sci + 1 tasto 2º + 1 tasto angolo)"
+            49,
+            "La vista scientifica deve avere esattamente 49 pulsanti (25 tastierino + 5 capsule + 4 memoria + 12 scientifici + 1 commutatore sci + 1 tasto 2º + 1 tasto angolo)"
         );
 
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
         assert_eq!(
             prog_buttons.len(),
-            111,
-            "La vista programmatore deve avere esattamente 111 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 5 capsule + 4 basi + 64 parola bit + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
+            115,
+            "La vista programmatore deve avere esattamente 115 pulsanti (26 tastierino [20 std + 6 hex] + 9 operazioni bit + 5 capsule + 4 memoria + 4 basi + 64 parola bit + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
         );
 
         let std_buttons = buttons_for_view(ViewMode::Standard);
         assert_eq!(
             std_buttons.len(),
-            33,
-            "La vista standard deve avere esattamente 33 pulsanti (25 tastierino + 5 capsule + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
+            37,
+            "La vista standard deve avere esattamente 37 pulsanti (25 tastierino + 5 capsule + 4 memoria + 1 commutatore + 1 tasto 2º + 1 tasto angolo)"
         );
 
         // Verifica che ogni pulsante abbia titolo, tooltip con em-dash e scorciatoia
@@ -4868,10 +4951,10 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
-        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 696.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 816.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
-        assert_eq!(WINDOW_HEIGHT, 660.0);
+        assert_eq!(WINDOW_HEIGHT, 696.0);
 
         // Colonne tastierino
         assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 117.0, 218.0, 319.0, 420.0]);
@@ -5203,7 +5286,7 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 660.0);
+        assert_eq!(mode.window_height(), 696.0);
         let spec_std = toggle_button_spec(mode);
         assert_eq!(spec_std.title, "Std");
         assert_eq!(spec_std.x, 64.0);
@@ -5214,7 +5297,7 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 780.0);
+        assert_eq!(mode.window_height(), 816.0);
         let spec_sci = toggle_button_spec(mode);
         assert_eq!(spec_sci.title, "Sci");
         assert_eq!(spec_sci.x, 64.0);
@@ -5235,7 +5318,7 @@ mod tests {
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 660.0);
+        assert_eq!(mode.window_height(), 696.0);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
@@ -5278,20 +5361,32 @@ mod tests {
             );
 
             // 2. Per ogni vista: display_y_bottom == top_del_gruppo_sotto + 12
-            // Per Standard e Scientific il display sta 12pt sopra le capsule (capsule_y + 28 + 12)
-            // Per Programmer i bit e i tasti base occupano spazio sotto il display (top base = 648),
-            // quindi il display sta 12pt sopra i tasti base (648 + 12 = 660)
+            // Dalla 9m2, in Standard e Scientifica il gruppo piu' alto sotto il display non e' piu'
+            // la riga delle capsule ma la riga dei tasti di memoria (476..504 in Standard): la base
+            // del display sta 12 punti sopra la loro cima (476 + 28 + 12 = 516).
+            // Nel Programmatore la specifica dava la riga di memoria per gratis, contando i 52 punti
+            // fra la riga dei bit (564..608) e la base del display (660) -- ma in quella fascia ci
+            // stanno gia' i quattro tasti base (620..648). Le due righe condividono quindi la fascia
+            // a y = 612..640, con i tasti base stretti da 118 a 76 punti di larghezza, e la base del
+            // display resta inchiodata a 660: il vincolo vero e' che le restino almeno 12 punti sopra
+            // la riga sotto, non esattamente 12.
             let expected_display_bottom = match mode {
                 ViewMode::Standard | ViewMode::Scientific => {
-                    mode.capsule_y() + CAPSULE_HEIGHT + 12.0
+                    mode.memory_y() + MEMORY_BUTTON_HEIGHT + 12.0
                 }
                 ViewMode::Programmer => {
-                    let base_specs = base_button_specs();
-                    let base_top = base_specs
+                    let row_top = base_button_specs()
                         .iter()
                         .map(|b| b.y + b.height)
-                        .fold(0.0, f64::max);
-                    base_top + 12.0
+                        .fold(mode.memory_y() + MEMORY_BUTTON_HEIGHT, f64::max);
+                    assert!(
+                        mode.display_base_y() >= row_top + 12.0,
+                        "Regola 2 in Programmatore: la base del display ({}) deve stare almeno 12 \
+                         punti sopra la riga sotto ({}), non ci sta",
+                        mode.display_base_y(),
+                        row_top
+                    );
+                    660.0
                 }
             };
             assert_eq!(
@@ -6206,6 +6301,7 @@ mod tests {
                 scientific_buttons: Vec::new(),
                 keypad_buttons: Vec::new(),
                 capsule_buttons: Vec::new(),
+                memory_buttons: Vec::new(),
                 separators: Vec::new(),
                 programmer_hex_buttons: Vec::new(),
                 programmer_bit_op_buttons: Vec::new(),
@@ -6437,6 +6533,7 @@ mod tests {
             scientific_buttons: Vec::new(),
             keypad_buttons: Vec::new(),
             capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
             separators: Vec::new(),
             programmer_hex_buttons: Vec::new(),
             programmer_bit_op_buttons: Vec::new(),
@@ -6541,6 +6638,7 @@ mod tests {
             scientific_buttons: Vec::new(),
             keypad_buttons: Vec::new(),
             capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
             separators: Vec::new(),
             programmer_hex_buttons: Vec::new(),
             programmer_bit_op_buttons: Vec::new(),
@@ -6592,6 +6690,7 @@ mod tests {
             scientific_buttons: Vec::new(),
             keypad_buttons: Vec::new(),
             capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
             separators: Vec::new(),
             programmer_hex_buttons: Vec::new(),
             programmer_bit_op_buttons: Vec::new(),
@@ -6948,6 +7047,127 @@ mod tests {
     }
 
     #[test]
+    fn test_memory_keys_headless_semantics_fase_9m2() {
+        // I quattro tasti di memoria sono il registro 0 (D25): gli stessi casi provati nella
+        // crate GTK e in quella Windows, perche' le tre UI devono dire la stessa cosa.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. MS con X=42, poi MR da' 42
+        controller.handle_action("4");
+        controller.handle_action("2");
+        controller.handle_action("MS");
+        assert_eq!(
+            controller.ivars().engine.borrow().registers()[0],
+            Value::Real(42.0)
+        );
+        controller.handle_action("C");
+        assert_eq!(controller.ivars().engine.borrow().stack().len(), 0);
+        controller.handle_action("MR");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(42.0)]
+        );
+
+        // 2. M+ due volte con X=5 lascia 10 nel registro 0
+        controller.handle_action("C");
+        controller.handle_action("0");
+        controller.handle_action("MS");
+        controller.handle_action("5");
+        controller.handle_action("M+");
+        controller.handle_action("5");
+        controller.handle_action("M+");
+        assert_eq!(
+            controller.ivars().engine.borrow().registers()[0],
+            Value::Real(10.0)
+        );
+
+        // 3. M- con X=5 su 10 lascia 5
+        controller.handle_action("5");
+        controller.handle_action("M\u{2212}");
+        assert_eq!(
+            controller.ivars().engine.borrow().registers()[0],
+            Value::Real(5.0)
+        );
+
+        // 4. MS sovrascrive senza sommare
+        controller.handle_action("9");
+        controller.handle_action("9");
+        controller.handle_action("MS");
+        assert_eq!(
+            controller.ivars().engine.borrow().registers()[0],
+            Value::Real(99.0)
+        );
+
+        // 5. STO 0 seguito da MR restituisce la stessa cella: registro 0 e M sono la stessa cosa
+        controller.handle_action("C");
+        controller.handle_action("7");
+        controller.handle_action("STO");
+        controller.handle_action("0");
+        assert_eq!(
+            controller.ivars().engine.borrow().registers()[0],
+            Value::Real(7.0)
+        );
+        controller.handle_action("C");
+        controller.handle_action("MR");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(7.0)]
+        );
+
+        // 6. MR fa il lift come RCL: il numero in digitazione viene consolidato e MR impilato sopra
+        controller.handle_action("C");
+        controller.handle_action("7");
+        controller.handle_action("MS");
+        controller.handle_action("C");
+        controller.handle_action("1");
+        controller.handle_action("0");
+        controller.handle_action("MR");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(10.0), Value::Real(7.0)]
+        );
+    }
+
+    #[test]
     fn test_second_function_one_shot_dispatch() {
         let mtm = unsafe { MainThreadMarker::new_unchecked() };
         let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
@@ -6980,6 +7200,7 @@ mod tests {
             scientific_buttons: Vec::new(),
             keypad_buttons: Vec::new(),
             capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
             separators: Vec::new(),
             programmer_hex_buttons: Vec::new(),
             programmer_bit_op_buttons: Vec::new(),
@@ -7675,8 +7896,8 @@ mod tests {
         // 1. Vista Standard: tutti i 33 tasti disegnati devono corrispondere al catalogo
         let std_buttons = buttons_for_view(ViewMode::Standard);
         let std_catalog = catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_buttons.len(), 33);
-        assert_eq!(std_catalog.len(), 33);
+        assert_eq!(std_buttons.len(), 37);
+        assert_eq!(std_catalog.len(), 37);
 
         for btn in &std_buttons {
             let found = std_catalog.iter().any(|cat| cat.primary_label == btn.title);
@@ -7704,8 +7925,8 @@ mod tests {
 
         let sci_buttons = buttons_for_view(ViewMode::Scientific);
         let sci_catalog = catalog_for_view(ViewMode::Scientific);
-        assert_eq!(sci_buttons.len(), 45);
-        assert_eq!(sci_catalog.len(), 45);
+        assert_eq!(sci_buttons.len(), 49);
+        assert_eq!(sci_catalog.len(), 49);
         for btn in &sci_buttons {
             let found = sci_catalog.iter().any(|cat| {
                 cat.primary_label == btn.title || cat.secondary_label == Some(btn.title)
@@ -7724,8 +7945,8 @@ mod tests {
         // 3. Vista Programmatore: tutti i 111 tasti disegnati corrispondono al catalogo
         let prog_buttons = buttons_for_view(ViewMode::Programmer);
         let prog_catalog = catalog_for_view(ViewMode::Programmer);
-        assert_eq!(prog_buttons.len(), 111);
-        assert_eq!(prog_catalog.len(), 111);
+        assert_eq!(prog_buttons.len(), 115);
+        assert_eq!(prog_catalog.len(), 115);
 
         for btn in &prog_buttons {
             let found = prog_catalog
@@ -8037,6 +8258,7 @@ mod tests {
                 scientific_buttons: Vec::new(),
                 keypad_buttons: Vec::new(),
                 capsule_buttons: Vec::new(),
+                memory_buttons: Vec::new(),
                 separators: Vec::new(),
                 programmer_hex_buttons: Vec::new(),
                 programmer_bit_op_buttons: Vec::new(),

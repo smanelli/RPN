@@ -4,7 +4,8 @@ use rpn_core::{AngleMode, Base};
 
 use crate::geometry::{
     CAPSULE_Y_PROGRAMMER, CAPSULE_Y_SCIENTIFIC, CAPSULE_Y_STANDARD, DISPLAY_BASE_Y_PROGRAMMER,
-    DISPLAY_BASE_Y_SCIENTIFIC, DISPLAY_BASE_Y_STANDARD, WINDOW_HEIGHT_PROGRAMMER,
+    DISPLAY_BASE_Y_SCIENTIFIC, DISPLAY_BASE_Y_STANDARD, MEMORY_BUTTON_Y_PROGRAMMER,
+    MEMORY_BUTTON_Y_SCIENTIFIC, MEMORY_BUTTON_Y_STANDARD, WINDOW_HEIGHT_PROGRAMMER,
     WINDOW_HEIGHT_SCIENTIFIC, WINDOW_HEIGHT_STANDARD, WINDOW_WIDTH_PROGRAMMER,
     WINDOW_WIDTH_SCIENTIFIC, WINDOW_WIDTH_STANDARD,
 };
@@ -107,6 +108,22 @@ impl ViewMode {
             Self::Scientific => CAPSULE_Y_SCIENTIFIC,
             Self::Programmer => CAPSULE_Y_PROGRAMMER,
         }
+    }
+
+    /// Coordinata verticale Y della riga dei tasti di memoria (MS, MR, M+, M−) per la modalità corrente.
+    #[must_use]
+    pub const fn memory_y(self) -> f64 {
+        match self {
+            Self::Standard => MEMORY_BUTTON_Y_STANDARD,
+            Self::Scientific => MEMORY_BUTTON_Y_SCIENTIFIC,
+            Self::Programmer => MEMORY_BUTTON_Y_PROGRAMMER,
+        }
+    }
+
+    /// Coordinata verticale Y della riga dei tasti di memoria (alias per coerenza con capsule_y).
+    #[must_use]
+    pub const fn memory_button_y(self) -> f64 {
+        self.memory_y()
     }
 
     /// Coordinata verticale Y di base del display per la modalità corrente.

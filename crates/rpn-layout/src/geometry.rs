@@ -8,10 +8,10 @@
 pub const WINDOW_WIDTH_STANDARD: f64 = 528.0;
 pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
 pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
-pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
-pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 780.0;
+pub const WINDOW_HEIGHT_STANDARD: f64 = 696.0;
+pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 816.0;
 pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
-pub const WINDOW_HEIGHT: f64 = 660.0;
+pub const WINDOW_HEIGHT: f64 = 696.0;
 
 // Colonne del tastierino.
 //
@@ -111,11 +111,19 @@ pub const BASE_SECOND_BUTTON_Y: f64 = 440.0;
 pub const BASE_SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
+// Riga dei quattro tasti di memoria (MS, MR, M+, M−)
+pub const MEMORY_BUTTON_WIDTH: f64 = 40.0;
+pub const MEMORY_BUTTON_HEIGHT: f64 = 28.0;
+pub const MEMORY_BUTTON_Y_STANDARD: f64 = 476.0;
+pub const MEMORY_BUTTON_Y_SCIENTIFIC: f64 = 596.0;
+pub const MEMORY_BUTTON_Y_PROGRAMMER: f64 = 612.0;
+pub const MEMORY_BUTTON_COLS: [f64; 4] = [184.0, 232.0, 280.0, 328.0];
+
 // Display e separatori
 pub const DISPLAY_WIDTH_STANDARD: f64 = 496.0;
 pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
-pub const DISPLAY_BASE_Y_STANDARD: f64 = 480.0;
-pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 600.0;
+pub const DISPLAY_BASE_Y_STANDARD: f64 = 516.0;
+pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 636.0;
 pub const DISPLAY_BASE_Y_PROGRAMMER: f64 = 660.0;
 
 // Commutatore unità angolare (deg / rad / grad) sulla riga delle capsule
@@ -143,11 +151,11 @@ pub const BIT_OP_BUTTON_HEIGHT: f64 = 42.0;
 pub const BIT_OP_BUTTON_X: f64 = 16.0;
 pub const BIT_OP_ROWS_Y: [f64; 9] = [466.0, 416.0, 366.0, 316.0, 266.0, 216.0, 166.0, 116.0, 66.0];
 
-// Vista programmatore: tasti selezione base (HEX, DEC, OCT, BIN, y = 620.0)
-pub const BASE_BUTTON_WIDTH: f64 = 118.0;
+// Vista programmatore: tasti selezione base (HEX, DEC, OCT, BIN, y = 612.0, condividono la riga con la memoria)
+pub const BASE_BUTTON_WIDTH: f64 = 76.0;
 pub const BASE_BUTTON_HEIGHT: f64 = 28.0;
-pub const BASE_BUTTON_Y: f64 = 620.0;
-pub const BASE_BUTTON_STEP: f64 = 126.0;
+pub const BASE_BUTTON_Y: f64 = 612.0;
+pub const BASE_BUTTON_STEP: f64 = 84.0;
 
 // Vista programmatore: riga dei 64 bit (y = 564.0)
 pub const BIT_ROW_Y: f64 = 564.0;

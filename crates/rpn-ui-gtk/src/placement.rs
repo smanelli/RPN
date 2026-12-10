@@ -9,8 +9,8 @@ use rpn_core::AngleMode;
 use rpn_layout::{
     ButtonSpec, ViewMode, angle_button_spec_for_mode, base_button_specs, bit_op_button_specs,
     bit_row_specs, capsule_button_specs, capsule_button_specs_for_mode, hex_button_specs,
-    keypad_button_specs_for_mode, scientific_button_specs, second_button_spec_for_mode,
-    toggle_button_spec,
+    keypad_button_specs_for_mode, memory_button_specs_for_mode, scientific_button_specs,
+    second_button_spec_for_mode, toggle_button_spec,
 };
 
 /// Rettangolo con coordinate e dimensioni nel sistema GTK (origine in alto a sinistra).
@@ -63,30 +63,33 @@ pub fn key_rects_for_view(mode: ViewMode) -> Vec<(&'static str, Rect)> {
 pub fn button_specs_in_creation_order(mode: ViewMode) -> Vec<ButtonSpec> {
     match mode {
         ViewMode::Standard => {
-            let mut v = Vec::with_capacity(33);
+            let mut v = Vec::with_capacity(37);
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v.push(second_button_spec_for_mode(mode));
             v.extend(capsule_button_specs(false));
+            v.extend(memory_button_specs_for_mode(mode));
             v.extend(keypad_button_specs_for_mode(mode));
             v
         }
         ViewMode::Scientific => {
-            let mut v = Vec::with_capacity(45);
+            let mut v = Vec::with_capacity(49);
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v.push(second_button_spec_for_mode(mode));
             v.extend(capsule_button_specs(true));
+            v.extend(memory_button_specs_for_mode(mode));
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(scientific_button_specs());
             v
         }
         ViewMode::Programmer => {
-            let mut v = Vec::with_capacity(111);
+            let mut v = Vec::with_capacity(115);
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v.push(second_button_spec_for_mode(mode));
             v.extend(capsule_button_specs_for_mode(mode));
+            v.extend(memory_button_specs_for_mode(mode));
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(bit_op_button_specs());
             v.extend(hex_button_specs());
@@ -103,7 +106,7 @@ mod tests {
 
     #[test]
     fn test_vertical_flip_formula() {
-        // (y=16, h=76, win=660) -> y=568
+        // (y=16, h=76, win=696) -> y=604
         let spec1 = ButtonSpec {
             title: "test1",
             tooltip: "",
@@ -115,10 +118,10 @@ mod tests {
             width: 76.0,
             height: 76.0,
         };
-        let r1 = rect_from_spec(&spec1, 660.0);
-        assert_eq!(r1.y, 568.0, "ribaltamento (16, 76, 660) deve dare y=568");
+        let r1 = rect_from_spec(&spec1, 696.0);
+        assert_eq!(r1.y, 604.0, "ribaltamento (16, 76, 696) deve dare y=604");
 
-        // (y=352, h=76, win=660) -> y=232
+        // (y=352, h=76, win=696) -> y=268
         let spec2 = ButtonSpec {
             title: "test2",
             tooltip: "",
@@ -130,8 +133,26 @@ mod tests {
             width: 76.0,
             height: 76.0,
         };
-        let r2 = rect_from_spec(&spec2, 660.0);
-        assert_eq!(r2.y, 232.0, "ribaltamento (352, 76, 660) deve dare y=232");
+        let r2 = rect_from_spec(&spec2, 696.0);
+        assert_eq!(r2.y, 268.0, "ribaltamento (352, 76, 696) deve dare y=268");
+
+        // (y=476, h=28, win=696) -> y=192 (tasto memoria MS in vista Standard)
+        let spec_mem = ButtonSpec {
+            title: "MS",
+            tooltip: "",
+            shortcut: "",
+            is_orange: false,
+            font_size: 12.0,
+            x: 184.0,
+            y: 476.0,
+            width: 40.0,
+            height: 28.0,
+        };
+        let r_mem = rect_from_spec(&spec_mem, 696.0);
+        assert_eq!(
+            r_mem.y, 192.0,
+            "ribaltamento (476, 28, 696) deve dare y=192"
+        );
 
         // (y=524, h=28, win=744) -> y=192
         let spec3 = ButtonSpec {

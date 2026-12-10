@@ -37,9 +37,9 @@ use crate::spec::{
     WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
     WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, action_to_op,
     angle_button_spec_for_mode, base_button_specs, bit_op_button_specs, capsule_button_specs,
-    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs, next_angle_mode,
-    option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
-    toggle_button_spec,
+    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs,
+    memory_button_specs_for_mode, next_angle_mode, option_key_to_action,
+    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -618,6 +618,7 @@ pub struct UiWidgets {
     pub root_fixed: gtk4::Fixed,
     pub display_box: gtk4::Box,
     pub capsule_buttons: Vec<gtk4::Button>,
+    pub memory_buttons: Vec<gtk4::Button>,
     pub keypad_buttons: Vec<gtk4::Button>,
     pub programmer_bit_op_buttons: Vec<gtk4::Button>,
     pub programmer_hex_buttons: Vec<gtk4::Button>,
@@ -772,6 +773,36 @@ pub fn handle_action_core(
         "RCL" => {
             push_number_buf(engine, buffer);
             *pending = PendingState::Recall;
+        }
+        "MS" => {
+            push_number_buf(engine, buffer);
+            if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "MR" => {
+            push_number_buf(engine, buffer);
+            if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "M+" => {
+            push_number_buf(engine, buffer);
+            if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
+                op: Op::Add,
+                register: 0,
+            }) {
+                eprintln!("rpn: {err}");
+            }
+        }
+        "M\u{2212}" | "M-" => {
+            push_number_buf(engine, buffer);
+            if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
+                op: Op::Sub,
+                register: 0,
+            }) {
+                eprintln!("rpn: {err}");
+            }
         }
         _ => {
             if let Some(op) = action_to_op(action) {
@@ -1163,6 +1194,14 @@ impl AppController {
             cap_btn.set_visible(true);
             cap_btn.set_size_request(r.width as i32, r.height as i32);
             self.0.widgets.root_fixed.move_(cap_btn, r.x, r.y);
+        }
+
+        // 4b. Memoria (4)
+        for mem_btn in &self.0.widgets.memory_buttons {
+            let (_, r) = rect_iter.next().expect("rect memory");
+            mem_btn.set_visible(true);
+            mem_btn.set_size_request(r.width as i32, r.height as i32);
+            self.0.widgets.root_fixed.move_(mem_btn, r.x, r.y);
         }
 
         // 5. Keypad buttons
@@ -1922,6 +1961,7 @@ pub fn build_ui(
         root_fixed: root_fixed.clone(),
         display_box: display_box.clone(),
         capsule_buttons: Vec::new(),
+        memory_buttons: Vec::new(),
         keypad_buttons: Vec::new(),
         programmer_bit_op_buttons: Vec::new(),
         programmer_hex_buttons: Vec::new(),
@@ -2078,6 +2118,21 @@ pub fn build_ui(
         created_capsule_buttons.push(btn);
     }
 
+    // Popola i 4 tasti di memoria (MS, MR, M+, M−)
+    let mem_specs = memory_button_specs_for_mode(initial_view);
+    let mut created_memory_buttons = Vec::with_capacity(4);
+    let cat = rpn_layout::catalog_for_view(initial_view);
+    for spec in &mem_specs {
+        let action_str = cat
+            .iter()
+            .find(|e| e.primary_label == spec.title)
+            .map(|e| e.primary_action.as_action_str())
+            .unwrap_or(spec.title);
+        let btn =
+            create_button_with_action(spec, &controller, Some("capsule-btn"), Some(action_str));
+        created_memory_buttons.push(btn);
+    }
+
     // Popola i 25 tasti del tastierino nell'ordine canonico 0..25 di keypad_button_specs
     let kp_specs = keypad_button_specs(false);
     let mut created_keypad_buttons = Vec::with_capacity(25);
@@ -2144,6 +2199,7 @@ pub fn build_ui(
     unsafe {
         let app_state = Rc::as_ptr(&controller.0) as *mut AppState;
         (*app_state).widgets.capsule_buttons = created_capsule_buttons.clone();
+        (*app_state).widgets.memory_buttons = created_memory_buttons.clone();
         (*app_state).widgets.keypad_buttons = created_keypad_buttons.clone();
         (*app_state).widgets.scientific_buttons = created_sci_buttons.clone();
         (*app_state).widgets.col5_buttons = col5_buttons;
@@ -2158,6 +2214,9 @@ pub fn build_ui(
     root_fixed.put(&angle_button, 0.0, 0.0);
     root_fixed.put(&second_button, 0.0, 0.0);
     for btn in &created_capsule_buttons {
+        root_fixed.put(btn, 0.0, 0.0);
+    }
+    for btn in &created_memory_buttons {
         root_fixed.put(btn, 0.0, 0.0);
     }
     for btn in &created_keypad_buttons {

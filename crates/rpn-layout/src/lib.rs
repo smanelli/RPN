@@ -82,9 +82,9 @@ mod tests {
 
     #[test]
     fn test_catalog_complete_and_genres() {
-        // Vista Standard: 33 tasti
+        // Vista Standard: 37 tasti (25 tastierino + 5 capsule + 4 memoria + 3 commutatori)
         let std_cat = catalog_for_view(ViewMode::Standard);
-        assert_eq!(std_cat.len(), 33, "la vista standard deve avere 33 tasti");
+        assert_eq!(std_cat.len(), 37, "la vista standard deve avere 37 tasti");
 
         let std_numbers = std_cat
             .iter()
@@ -113,22 +113,22 @@ mod tests {
             "standard: +/−, +, −, ×, ÷, %, MOD, nPr, nCr, Δ%"
         );
         assert_eq!(std_commands, 3, "standard: enter, ⌫, C");
-        assert_eq!(std_capsules, 5, "standard: 5 capsule");
+        assert_eq!(std_capsules, 9, "standard: 5 capsule + 4 tasti memoria");
         assert_eq!(
             std_toggles, 3,
             "standard: commutatore vista, tasto 2º e commutatore Deg/Rad/Grad"
         );
         assert_eq!(
             std_numbers + std_operators + std_commands + std_capsules + std_toggles,
-            33
+            37
         );
 
-        // Vista Scientifica: 45 tasti (Fase 9n: integrati EE, MOD, nPr, nCr, Δ%)
+        // Vista Scientifica: 49 tasti (25 tastierino + 5 capsule + 4 memoria + 12 scientifici + 3 commutatori)
         let sci_cat = catalog_for_view(ViewMode::Scientific);
         assert_eq!(
             sci_cat.len(),
-            45,
-            "la vista scientifica deve avere 45 tasti"
+            49,
+            "la vista scientifica deve avere 49 tasti"
         );
 
         let sci_numbers = sci_cat
@@ -158,22 +158,22 @@ mod tests {
             "scientifica: 10 base (+/−, +, −, ×, ÷, %, MOD, nPr, nCr, Δ%) + 12 scientifici"
         );
         assert_eq!(sci_commands, 3, "scientifica: enter, ⌫, C");
-        assert_eq!(sci_capsules, 5, "scientifica: 5 capsule");
+        assert_eq!(sci_capsules, 9, "scientifica: 5 capsule + 4 tasti memoria");
         assert_eq!(
             sci_toggles, 3,
             "scientifica: commutatore vista, tasto 2º, commutatore Deg/Rad/Grad"
         );
         assert_eq!(
             sci_numbers + sci_operators + sci_commands + sci_capsules + sci_toggles,
-            45
+            49
         );
 
-        // Vista Programmatore: 111 tasti
+        // Vista Programmatore: 115 tasti (20 tastierino + 5 capsule + 4 memoria + 6 hex + 9 bit op + 4 basi + 64 bit word + 3 commutatori)
         let prog_cat = catalog_for_view(ViewMode::Programmer);
         assert_eq!(
             prog_cat.len(),
-            111,
-            "la vista programmatore deve avere 111 tasti"
+            115,
+            "la vista programmatore deve avere 115 tasti"
         );
 
         let prog_numbers = prog_cat
@@ -206,14 +206,17 @@ mod tests {
             prog_commands, 71,
             "programmatore: enter, ⌫, C + 4 basi + 64 bit word"
         );
-        assert_eq!(prog_capsules, 5, "programmatore: 5 capsule");
+        assert_eq!(
+            prog_capsules, 9,
+            "programmatore: 5 capsule + 4 tasti memoria"
+        );
         assert_eq!(
             prog_toggles, 3,
             "programmatore: commutatore vista, tasto 2º e commutatore Deg/Rad/Grad"
         );
         assert_eq!(
             prog_numbers + prog_operators + prog_commands + prog_capsules + prog_toggles,
-            111
+            115
         );
     }
 
@@ -283,8 +286,8 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
 
-        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 696.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 816.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
 
         assert_eq!(TOGGLE_WIDTH, 40.0);
@@ -304,9 +307,19 @@ mod tests {
         assert_eq!(CAPSULE_HEIGHT, 28.0);
         assert_eq!(CAPSULE_SPACING, 8.0);
         assert_eq!(CAPSULE_Y_STANDARD, 440.0);
-        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 600.0);
+        assert_eq!(DISPLAY_BASE_Y_STANDARD, 516.0);
+        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 636.0);
+        assert_eq!(DISPLAY_BASE_Y_PROGRAMMER, 660.0);
         assert_eq!(CAPSULE_START_X_STANDARD, 184.0);
         assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
+
+        // 4 Tasti di memoria (MS, MR, M+, M−)
+        assert_eq!(MEMORY_BUTTON_WIDTH, 40.0);
+        assert_eq!(MEMORY_BUTTON_HEIGHT, 28.0);
+        assert_eq!(MEMORY_BUTTON_Y_STANDARD, 476.0);
+        assert_eq!(MEMORY_BUTTON_Y_SCIENTIFIC, 596.0);
+        assert_eq!(MEMORY_BUTTON_Y_PROGRAMMER, 612.0);
+        assert_eq!(MEMORY_BUTTON_COLS, [184.0, 232.0, 280.0, 328.0]);
 
         // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
         assert_eq!(SECOND_BUTTON_X, 16.0);
@@ -754,5 +767,137 @@ mod tests {
             vec![(184, 352), (184, 436), (268, 436)],
             "le tre celle vuote devono stare impacchettate nell'angolo in basso a sinistra"
         );
+    }
+
+    #[test]
+    fn test_memory_keys_catalog_and_table_all_views_fase_9m2() {
+        // Verifica che i quattro tasti di memoria (MS, MR, M+, M−) esistano
+        // nel catalogo e nella tavola di ciascuna vista, con etichette e azioni corrette.
+        let expected_keys = [
+            ("mem_store", "MS", Action::MemoryStore, "MS"),
+            ("mem_recall", "MR", Action::MemoryRecall, "MR"),
+            ("mem_add", "M+", Action::MemoryAdd, "M+"),
+            ("mem_sub", "M\u{2212}", Action::MemorySub, "M\u{2212}"),
+        ];
+
+        for &mode in &[
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let cat = catalog_for_view(mode);
+            let buttons = buttons_for_view(mode);
+
+            // Il conteggio di buttons_for_view coincide con il catalogo della vista
+            assert_eq!(
+                buttons.len(),
+                cat.len(),
+                "In {:?}, conteggio buttons_for_view ({}) diverso da catalog_for_view ({})",
+                mode,
+                buttons.len(),
+                cat.len()
+            );
+
+            // Ciascuna voce di memoria è presente nel catalogo
+            for (id, label, action, act_str) in expected_keys {
+                let entry = cat
+                    .iter()
+                    .find(|e| e.id == id)
+                    .unwrap_or_else(|| panic!("in {:?} manca la voce '{}' nel catalogo", mode, id));
+                assert_eq!(entry.primary_label, label);
+                assert_eq!(entry.primary_action, action);
+                assert_eq!(entry.primary_action.as_action_str(), act_str);
+                assert_eq!(entry.genre, KeyGenre::Capsule);
+                assert_eq!(entry.secondary_label, None);
+                assert_eq!(entry.secondary_action, None);
+
+                // E nella tavola (ButtonSpec)
+                let btn = buttons
+                    .iter()
+                    .find(|b| b.title == label)
+                    .unwrap_or_else(|| {
+                        panic!("in {:?} manca il tasto '{}' nella tavola", mode, label)
+                    });
+                assert_eq!(btn.width, 40.0);
+                assert_eq!(btn.height, 28.0);
+                assert_eq!(btn.font_size, CAPSULE_FONT_SIZE);
+                assert_eq!(
+                    btn.shortcut, "",
+                    "nessuna scorciatoia di tastiera per memoria"
+                );
+                assert!(
+                    btn.tooltip.contains(" — "),
+                    "il tooltip di '{}' deve contenere ' — ': {}",
+                    label,
+                    btn.tooltip
+                );
+            }
+
+            // Ordine e posizioni esatte: x = 184, 232, 280, 328
+            let mem_specs = memory_button_specs_for_mode(mode);
+            let xs: Vec<f64> = mem_specs.iter().map(|s| s.x).collect();
+            assert_eq!(xs, vec![184.0, 232.0, 280.0, 328.0]);
+            let ys: Vec<f64> = mem_specs.iter().map(|s| s.y).collect();
+            assert_eq!(ys, vec![mode.memory_y(); 4]);
+        }
+    }
+
+    #[test]
+    fn test_memory_keys_geometry_invariants_fase_9m2() {
+        // 1. Il display resta alto esattamente 180 punti in ogni vista
+        for &mode in &[
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let display_height = mode.window_height() - mode.display_base_y();
+            assert_eq!(
+                display_height, 180.0,
+                "In {:?}, l'altezza del display deve essere 180 pt esatti",
+                mode
+            );
+        }
+
+        // 2. La riga di memoria sta SOPRA le capsule e SOTTO la base del display
+        // Standard: capsule 440..468, memoria 476..504, base display 516
+        assert_eq!(ViewMode::Standard.capsule_y(), 440.0);
+        assert_eq!(ViewMode::Standard.memory_y(), 476.0);
+        assert_eq!(ViewMode::Standard.display_base_y(), 516.0);
+        assert_eq!(ViewMode::Standard.window_height(), 696.0);
+        assert!(ViewMode::Standard.capsule_y() + 28.0 <= ViewMode::Standard.memory_y());
+        assert!(ViewMode::Standard.memory_y() + 28.0 <= ViewMode::Standard.display_base_y());
+
+        // Scientifica: capsule 560..588, memoria 596..624, base display 636
+        assert_eq!(ViewMode::Scientific.capsule_y(), 560.0);
+        assert_eq!(ViewMode::Scientific.memory_y(), 596.0);
+        assert_eq!(ViewMode::Scientific.display_base_y(), 636.0);
+        assert_eq!(ViewMode::Scientific.window_height(), 816.0);
+        assert!(ViewMode::Scientific.capsule_y() + 28.0 <= ViewMode::Scientific.memory_y());
+        assert!(ViewMode::Scientific.memory_y() + 28.0 <= ViewMode::Scientific.display_base_y());
+
+        // Programmatore: capsule 524..552, memoria 612..640, base display 660 invariata
+        assert_eq!(ViewMode::Programmer.capsule_y(), 524.0);
+        assert_eq!(ViewMode::Programmer.memory_y(), 612.0);
+        assert_eq!(ViewMode::Programmer.display_base_y(), 660.0);
+        assert_eq!(ViewMode::Programmer.window_height(), 840.0);
+        assert!(ViewMode::Programmer.memory_y() + 28.0 <= ViewMode::Programmer.display_base_y());
+
+        // 3. La finestra cresce esattamente di quanto sale la base del display (36 pt in std e sci, 0 in prog)
+        let delta_h_std = ViewMode::Standard.window_height() - 660.0;
+        let delta_disp_std = ViewMode::Standard.display_base_y() - 480.0;
+        assert_eq!(delta_h_std, 36.0);
+        assert_eq!(delta_disp_std, 36.0);
+        assert_eq!(delta_h_std, delta_disp_std);
+
+        let delta_h_sci = ViewMode::Scientific.window_height() - 780.0;
+        let delta_disp_sci = ViewMode::Scientific.display_base_y() - 600.0;
+        assert_eq!(delta_h_sci, 36.0);
+        assert_eq!(delta_disp_sci, 36.0);
+        assert_eq!(delta_h_sci, delta_disp_sci);
+
+        let delta_h_prog = ViewMode::Programmer.window_height() - 840.0;
+        let delta_disp_prog = ViewMode::Programmer.display_base_y() - 660.0;
+        assert_eq!(delta_h_prog, 0.0);
+        assert_eq!(delta_disp_prog, 0.0);
     }
 }

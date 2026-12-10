@@ -1013,6 +1013,47 @@ pub fn capsule_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 5] {
     specs
 }
 
+/// Definizioni dei quattro tasti di memoria (MS, MR, M+, M−).
+pub const MEMORY_DEFS: [(&str, &str); 4] = [
+    ("MS", "memorizza X nel registro 0 (M) — MS"),
+    ("MR", "richiama il registro 0 (M) in X — MR"),
+    ("M+", "somma X al registro 0 (M) — M+"),
+    ("M\u{2212}", "sottrae X dal registro 0 (M) — M\u{2212}"),
+];
+
+/// Restituisce le specifiche dei quattro tasti di memoria (MS, MR, M+, M−) per la modalità specificata.
+#[must_use]
+pub fn memory_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 4] {
+    let y = mode.memory_y();
+    let mut specs = [ButtonSpec {
+        title: "",
+        tooltip: "",
+        shortcut: "",
+        is_orange: false,
+        font_size: CAPSULE_FONT_SIZE,
+        x: 0.0,
+        y,
+        width: MEMORY_BUTTON_WIDTH,
+        height: MEMORY_BUTTON_HEIGHT,
+    }; 4];
+
+    for (idx, &(title, tooltip)) in MEMORY_DEFS.iter().enumerate() {
+        specs[idx] = ButtonSpec {
+            title,
+            tooltip,
+            shortcut: "",
+            is_orange: false,
+            font_size: CAPSULE_FONT_SIZE,
+            x: MEMORY_BUTTON_COLS[idx],
+            y,
+            width: MEMORY_BUTTON_WIDTH,
+            height: MEMORY_BUTTON_HEIGHT,
+        };
+    }
+
+    specs
+}
+
 /// Tooltip per i 64 bit (MSB 63 a LSB 0).
 pub const BIT_TOOLTIPS: [&str; 64] = [
     "bit 63 — clicca per capovolgere",
@@ -1215,14 +1256,19 @@ pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
     specs
 }
 
-/// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, y = 620.0).
+/// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, y = 612.0).
+///
+/// Nella vista programmatore condividono la riga a y = 612 con i 4 tasti memoria (MS, MR, M+, M−):
+/// HEX (x = 16, w = 76) e DEC (x = 100, w = 76) a sinistra,
+/// MS, MR, M+, M− (x = 184, 232, 280, 328, w = 40) al centro,
+/// OCT (x = 376, w = 64) e BIN (x = 448, w = 64) a destra.
 #[must_use]
 pub fn base_button_specs() -> [ButtonSpec; 4] {
-    const BASE_DEFS: [(&str, &str, &str); 4] = [
-        ("HEX", "base esadecimale — hex", "hex"),
-        ("DEC", "base decimale — dec", "dec"),
-        ("OCT", "base ottale — oct", "oct"),
-        ("BIN", "base binaria — bin", "bin"),
+    const BASE_DEFS: [(&str, &str, &str, f64, f64); 4] = [
+        ("HEX", "base esadecimale — hex", "hex", 16.0, 76.0),
+        ("DEC", "base decimale — dec", "dec", 100.0, 76.0),
+        ("OCT", "base ottale — oct", "oct", 376.0, 64.0),
+        ("BIN", "base binaria — bin", "bin", 448.0, 64.0),
     ];
 
     let mut specs = [ButtonSpec {
@@ -1233,21 +1279,20 @@ pub fn base_button_specs() -> [ButtonSpec; 4] {
         font_size: 13.0,
         x: 0.0,
         y: BASE_BUTTON_Y,
-        width: BASE_BUTTON_WIDTH,
+        width: 76.0,
         height: BASE_BUTTON_HEIGHT,
     }; 4];
 
     for (idx, def) in BASE_DEFS.iter().enumerate() {
-        let x = 16.0 + idx as f64 * BASE_BUTTON_STEP;
         specs[idx] = ButtonSpec {
             title: def.0,
             tooltip: def.1,
             shortcut: def.2,
             is_orange: false,
             font_size: 13.0,
-            x,
+            x: def.3,
             y: BASE_BUTTON_Y,
-            width: BASE_BUTTON_WIDTH,
+            width: def.4,
             height: BASE_BUTTON_HEIGHT,
         };
     }
@@ -1295,30 +1340,33 @@ pub fn bit_row_specs() -> [ButtonSpec; 64] {
 pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
     match mode {
         ViewMode::Standard => {
-            let mut v = Vec::with_capacity(33);
+            let mut v = Vec::with_capacity(37);
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(capsule_button_specs(false));
+            v.extend(memory_button_specs_for_mode(mode));
             v.push(second_button_spec_for_mode(mode));
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v
         }
         ViewMode::Scientific => {
-            let mut v = Vec::with_capacity(45);
+            let mut v = Vec::with_capacity(49);
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(capsule_button_specs(true));
             v.extend(scientific_button_specs());
+            v.extend(memory_button_specs_for_mode(mode));
             v.push(second_button_spec_for_mode(mode));
             v.push(toggle_button_spec(mode));
             v.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
             v
         }
         ViewMode::Programmer => {
-            let mut v = Vec::with_capacity(111);
+            let mut v = Vec::with_capacity(115);
             v.extend(keypad_button_specs_for_mode(mode));
             v.extend(hex_button_specs());
             v.extend(bit_op_button_specs());
             v.extend(capsule_button_specs_for_mode(mode));
+            v.extend(memory_button_specs_for_mode(mode));
             v.extend(base_button_specs());
             v.extend(bit_row_specs());
             v.push(second_button_spec_for_mode(mode));
@@ -1329,10 +1377,10 @@ pub fn buttons_for_view(mode: ViewMode) -> Vec<ButtonSpec> {
     }
 }
 
-/// Restituisce le specifiche di tutti i 127 pulsanti creati nell'applicazione.
+/// Restituisce le specifiche di tutti i 131 pulsanti creati nell'applicazione.
 #[must_use]
 pub fn all_button_specs() -> Vec<ButtonSpec> {
-    let mut specs = Vec::with_capacity(127);
+    let mut specs = Vec::with_capacity(131);
     specs.extend(keypad_button_specs(false));
     specs.extend(capsule_button_specs(false));
     specs.extend(scientific_button_specs());
@@ -1342,5 +1390,6 @@ pub fn all_button_specs() -> Vec<ButtonSpec> {
     specs.extend(bit_op_button_specs());
     specs.extend(base_button_specs());
     specs.extend(bit_row_specs());
+    specs.extend(memory_button_specs_for_mode(ViewMode::Standard));
     specs
 }
