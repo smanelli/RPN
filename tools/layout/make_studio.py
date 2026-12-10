@@ -8,6 +8,7 @@ pagina funziona anche aperta da file:// (senza server) e nella finestra di antep
     python3 tools/layout/make_studio.py
 """
 
+import argparse
 import json
 import pathlib
 import sys
@@ -20,6 +21,10 @@ MARK = "/*__INJECT__*/ null"
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true", help="non scrive: verifica che studio.html sia in sincrono")
+    args = ap.parse_args()
+
     if not DUMP.exists():
         print(f"manca {DUMP}: lancia prima l'esempio dump_layout", file=sys.stderr)
         return 1
@@ -31,9 +36,18 @@ def main() -> int:
 
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     page = tpl.replace(MARK, payload)
-    OUT.write_text(page, encoding="utf-8")
 
     total = sum(len(g["buttons"]) for v in data["views"] for g in v["groups"])
+    if args.check:
+        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
+        if current == page:
+            print(f"ok: {OUT.name} e' in sincrono con dump.json e col template ({total} tasti)")
+            return 0
+        print(f"DIVERGE: {OUT.name} non corrisponde a dump.json + template — rigenera: "
+              f"python3 tools/layout/make_studio.py", file=sys.stderr)
+        return 1
+
+    OUT.write_text(page, encoding="utf-8")
     print(f"scritto {OUT} — {len(data['views'])} viste, {total} tasti, {len(page)//1024} KiB")
     return 0
 

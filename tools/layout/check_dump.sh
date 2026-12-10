@@ -12,6 +12,7 @@ cargo run -q -p rpn-layout --example dump_layout -- "$tmp" >/dev/null
 
 if diff -q "$tmp" tools/layout/dump.json >/dev/null; then
   echo "ok: il dump committato corrisponde al codice"
+  python3 tools/layout/make_studio.py --check
 else
   echo "DIVERGE: il dump committato non corrisponde piu' al codice" >&2
   diff "$tmp" tools/layout/dump.json | head -20 >&2
