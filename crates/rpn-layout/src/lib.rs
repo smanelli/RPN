@@ -320,6 +320,8 @@ mod tests {
         assert_eq!(MEMORY_BUTTON_Y_SCIENTIFIC, 596.0);
         assert_eq!(MEMORY_BUTTON_Y_PROGRAMMER, 612.0);
         assert_eq!(MEMORY_BUTTON_COLS, [184.0, 232.0, 280.0, 328.0]);
+        // Nel Programmatore la riga condivide la fascia con i tasti base (16..320) e sta a destra.
+        assert_eq!(MEMORY_BUTTON_COLS_PROGRAMMER, [328.0, 376.0, 424.0, 472.0]);
 
         // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
         assert_eq!(SECOND_BUTTON_X, 16.0);
@@ -833,10 +835,16 @@ mod tests {
                 );
             }
 
-            // Ordine e posizioni esatte: x = 184, 232, 280, 328
+            // Ordine e posizioni esatte: in Standard e Scientifica a sinistra (184..328),
+            // nel Programmatore raggruppate a destra (328..472), dopo i tasti base.
             let mem_specs = memory_button_specs_for_mode(mode);
             let xs: Vec<f64> = mem_specs.iter().map(|s| s.x).collect();
-            assert_eq!(xs, vec![184.0, 232.0, 280.0, 328.0]);
+            let attesi: Vec<f64> = if mode == ViewMode::Programmer {
+                MEMORY_BUTTON_COLS_PROGRAMMER.to_vec()
+            } else {
+                MEMORY_BUTTON_COLS.to_vec()
+            };
+            assert_eq!(xs, attesi);
             let ys: Vec<f64> = mem_specs.iter().map(|s| s.y).collect();
             assert_eq!(ys, vec![mode.memory_y(); 4]);
         }

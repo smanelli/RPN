@@ -1882,11 +1882,13 @@ mod macos {
                 ));
             }
 
-            // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−)
+            // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−) nella posizione della vista:
+            // nel Programmatore sono raggruppati a destra, dopo i tasti base.
             let memory_y = new_mode.memory_y();
+            let mem_cols = memory_button_specs_for_mode(new_mode);
             let mem_btns = self.ivars().memory_buttons.borrow();
             for (idx, btn) in mem_btns.iter().enumerate() {
-                let x = MEMORY_BUTTON_COLS[idx];
+                let x = mem_cols[idx].x;
                 btn.setFrame(NSRect::new(
                     NSPoint::new(x, memory_y),
                     NSSize::new(MEMORY_BUTTON_WIDTH, MEMORY_BUTTON_HEIGHT),

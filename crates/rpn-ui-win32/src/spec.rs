@@ -2078,19 +2078,29 @@ mod tests {
             }
 
             // Verifica esplicita che i quattro tasti di memoria (MS, MR, M+, M−) siano presenti
-            // nella lista interattiva con gli stessi identici quattro numeri del disegno (x, y, w, h)
+            // nella lista interattiva con gli stessi identici quattro numeri del disegno (x, y, w, h).
+            // La x attesa viene DALLA TAVOLA, non scritta qui: in Standard e Scientifica la riga sta
+            // a sinistra (184..328), nel Programmatore e' raggruppata a destra (328..472).
             let mem_expected = [
-                ("MS", 184.0, Action::MemoryStore),
-                ("MR", 232.0, Action::MemoryRecall),
-                ("M+", 280.0, Action::MemoryAdd),
-                ("M\u{2212}", 328.0, Action::MemorySub),
+                ("MS", Action::MemoryStore),
+                ("MR", Action::MemoryRecall),
+                ("M+", Action::MemoryAdd),
+                ("M\u{2212}", Action::MemorySub),
             ];
-            for (label, x, action) in mem_expected {
+            let mem_specs = memory_button_specs_for_mode(mode);
+            for (label, action) in mem_expected {
                 let k = interattivi
                     .iter()
                     .find(|k| k.spec.title == label)
                     .unwrap_or_else(|| panic!("in {mode:?} manca il tasto interattivo '{label}'"));
-                assert_eq!(k.spec.x, x, "in {mode:?} x di '{label}' mismatch");
+                let dalla_tavola = mem_specs
+                    .iter()
+                    .find(|s| s.title == label)
+                    .unwrap_or_else(|| panic!("in {mode:?} '{label}' non e' nella tavola"));
+                assert_eq!(
+                    k.spec.x, dalla_tavola.x,
+                    "in {mode:?} x di '{label}' mismatch"
+                );
                 assert_eq!(
                     k.spec.y,
                     mode.memory_y(),

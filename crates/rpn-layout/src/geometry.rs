@@ -111,13 +111,19 @@ pub const BASE_SECOND_BUTTON_Y: f64 = 440.0;
 pub const BASE_SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
-// Riga dei quattro tasti di memoria (MS, MR, M+, M−)
+/// Riga dei quattro tasti di memoria (MS, MR, M+, M−)
 pub const MEMORY_BUTTON_WIDTH: f64 = 40.0;
 pub const MEMORY_BUTTON_HEIGHT: f64 = 28.0;
 pub const MEMORY_BUTTON_Y_STANDARD: f64 = 476.0;
 pub const MEMORY_BUTTON_Y_SCIENTIFIC: f64 = 596.0;
 pub const MEMORY_BUTTON_Y_PROGRAMMER: f64 = 612.0;
+/// In Standard e Scientifica la riga di memoria ha una fascia propria e sta a sinistra, sotto il
+/// display. Nel Programmatore condivide la fascia con i tasti base, che restano a sinistra: i quattro
+/// di memoria stanno **raggruppati a destra** (richiesta di Stefano, 10/12/2026), dopo il gruppo
+/// delle basi che finisce a 320.
 pub const MEMORY_BUTTON_COLS: [f64; 4] = [184.0, 232.0, 280.0, 328.0];
+/// Posizioni della riga di memoria nel Programmatore: raggruppata a destra, dopo i tasti base.
+pub const MEMORY_BUTTON_COLS_PROGRAMMER: [f64; 4] = [328.0, 376.0, 424.0, 472.0];
 
 // Display e separatori
 pub const DISPLAY_WIDTH_STANDARD: f64 = 496.0;
@@ -152,7 +158,7 @@ pub const BIT_OP_BUTTON_X: f64 = 16.0;
 pub const BIT_OP_ROWS_Y: [f64; 9] = [466.0, 416.0, 366.0, 316.0, 266.0, 216.0, 166.0, 116.0, 66.0];
 
 // Vista programmatore: tasti selezione base (HEX, DEC, OCT, BIN, y = 612.0, condividono la riga con la memoria)
-pub const BASE_BUTTON_WIDTH: f64 = 76.0;
+pub const BASE_BUTTON_WIDTH: f64 = 70.0;
 pub const BASE_BUTTON_HEIGHT: f64 = 28.0;
 pub const BASE_BUTTON_Y: f64 = 612.0;
 pub const BASE_BUTTON_STEP: f64 = 84.0;

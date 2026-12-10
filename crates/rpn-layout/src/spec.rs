@@ -1025,6 +1025,13 @@ pub const MEMORY_DEFS: [(&str, &str); 4] = [
 #[must_use]
 pub fn memory_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 4] {
     let y = mode.memory_y();
+    // Nel Programmatore la riga condivide la fascia con i tasti base e sta tutta a destra;
+    // nelle altre due viste ha una fascia propria e sta a sinistra.
+    let cols = if mode == ViewMode::Programmer {
+        MEMORY_BUTTON_COLS_PROGRAMMER
+    } else {
+        MEMORY_BUTTON_COLS
+    };
     let mut specs = [ButtonSpec {
         title: "",
         tooltip: "",
@@ -1044,7 +1051,7 @@ pub fn memory_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 4] {
             shortcut: "",
             is_orange: false,
             font_size: CAPSULE_FONT_SIZE,
-            x: MEMORY_BUTTON_COLS[idx],
+            x: cols[idx],
             y,
             width: MEMORY_BUTTON_WIDTH,
             height: MEMORY_BUTTON_HEIGHT,
@@ -1265,10 +1272,10 @@ pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
 #[must_use]
 pub fn base_button_specs() -> [ButtonSpec; 4] {
     const BASE_DEFS: [(&str, &str, &str, f64, f64); 4] = [
-        ("HEX", "base esadecimale — hex", "hex", 16.0, 76.0),
-        ("DEC", "base decimale — dec", "dec", 100.0, 76.0),
-        ("OCT", "base ottale — oct", "oct", 376.0, 64.0),
-        ("BIN", "base binaria — bin", "bin", 448.0, 64.0),
+        ("HEX", "base esadecimale — hex", "hex", 16.0, 70.0),
+        ("DEC", "base decimale — dec", "dec", 94.0, 70.0),
+        ("OCT", "base ottale — oct", "oct", 172.0, 70.0),
+        ("BIN", "base binaria — bin", "bin", 250.0, 70.0),
     ];
 
     let mut specs = [ButtonSpec {

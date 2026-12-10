@@ -1349,13 +1349,13 @@ button.calc-btn.angle-btn.angle-muted label {
     color: #8e8e93;
 }
 
-/* Tasti basi numeriche (76x28, 13px font). Le misure vengono dalla tavola: un
+/* Tasti basi numeriche (70x28, 13px font). Le misure vengono dalla tavola: un
    minimo scritto qui vince sul set_size_request e copre il tasto di memoria accanto (9m2b). */
 button.calc-btn.base-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 10px;
-    min-width: 76px;
+    min-width: 70px;
     min-height: 28px;
 }
 
