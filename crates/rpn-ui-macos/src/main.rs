@@ -1215,6 +1215,9 @@ mod macos {
     pub(crate) struct KeyButtonIvars {
         role: KeyRole,
         style: std::cell::Cell<KeyStyle>,
+        /// L'azione che questo tasto esegue: serve a far lampeggiare il tasto giusto
+        /// quando la stessa azione arriva da una scorciatoia di tastiera.
+        action: &'static str,
     }
 
     define_class!(
@@ -1266,12 +1269,14 @@ mod macos {
         pub fn bare(
             role: KeyRole,
             style: KeyStyle,
+            action: &'static str,
             frame: NSRect,
             mtm: MainThreadMarker,
         ) -> Retained<Self> {
             let this = Self::alloc(mtm).set_ivars(KeyButtonIvars {
                 role,
                 style: std::cell::Cell::new(style),
+                action,
             });
             let button: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
             button.apply_style();
@@ -1282,14 +1287,18 @@ mod macos {
         pub fn new_key(
             role: KeyRole,
             style: KeyStyle,
-            frame: NSRect,
-            title: &NSString,
+            tasto: &'static str,
+            spec: &ButtonSpec,
             target: &RpnController,
             action: Sel,
             mtm: MainThreadMarker,
         ) -> Retained<Self> {
-            let button = Self::bare(role, style, frame, mtm);
-            button.setTitle(title);
+            let frame = NSRect::new(
+                NSPoint::new(spec.x, spec.y),
+                NSSize::new(spec.width, spec.height),
+            );
+            let button = Self::bare(role, style, tasto, frame, mtm);
+            button.setTitle(&NSString::from_str(spec.title));
             unsafe {
                 button.setTarget(Some(target));
                 button.setAction(Some(action));
@@ -1315,6 +1324,11 @@ mod macos {
                 }
             }
             self.setContentTintColor(Some(&key_color(style.text)));
+        }
+
+        /// L'azione che questo tasto esegue.
+        pub(crate) fn action(&self) -> &'static str {
+            self.ivars().action
         }
 
         /// Scende al colore «premuto» del ruolo.
@@ -1659,6 +1673,32 @@ mod macos {
         #[must_use]
         pub fn appearance_mode(&self) -> AppearanceMode {
             *self.ivars().appearance_mode.borrow()
+        }
+
+        /// Accende il lampo sul tasto che esegue questa azione, se e' fra quelli dipinti.
+        ///
+        /// Con il mouse il tasto si dipinge da solo (`mouseDown:`); una scorciatoia di
+        /// tastiera non ha nessun pulsante da premere, quindi la risposta visiva gliela
+        /// diamo qui: per `KEY_PRESS_FLASH_MS` il tasto sembra premuto.
+        ///
+        /// Se l'azione non ha un tasto dipinto (capsule, scientifici, bit: hanno ancora il
+        /// bezel nativo) non si accende niente, e non e' un difetto da mascherare: quei
+        /// tasti non sanno mostrare il colore «premuto» del ruolo.
+        pub(crate) fn flash_press_for_action(&self, action: &str) {
+            let keypad = self.ivars().keypad_buttons.borrow();
+            for button in keypad.iter() {
+                if button.isHidden() {
+                    continue;
+                }
+                let Some(key) = button.downcast_ref::<RpnKeyButton>() else {
+                    continue;
+                };
+                if key.action() == action {
+                    key.press_feedback();
+                    key.schedule_restore();
+                    return;
+                }
+            }
         }
 
         /// Collega i riferimenti alle viste gestite per il ridimensionamento dinamico.
@@ -2180,6 +2220,10 @@ mod macos {
 
         /// Gestione centralizzata dell'input (condivisa tra tastierino a video e tastiera fisica).
         pub(crate) fn handle_action(&self, action: &str) {
+            // Il lampo vale per tutte le sorgenti: clic, scorciatoia, menu. Sul clic il tasto
+            // e' gia' acceso da `mouseDown:`; qui si accende per chi non ha un pulsante sotto.
+            self.flash_press_for_action(action);
+
             let mut pending = self.ivars().pending.borrow_mut();
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
@@ -3260,14 +3304,22 @@ mod macos {
                 // sfondo grigio e l'Enter non si distingueva.
                 let role = role_for_button(spec.title, spec.is_orange);
                 let style = role_style(role, keypad_appearance, KeyVisualState::Rest);
+                // L'azione che il tasto esegue: e' quello che `pressed:` manda a handle_action,
+                // con le due eccezioni che passano dal tag (⌫, 1 e 2 con la doppia etichetta).
+                let tasto: &'static str = if idx == BACKSPACE_BUTTON_INDEX {
+                    "⌫"
+                } else if idx == DIGIT_1_BUTTON_INDEX {
+                    "1"
+                } else if idx == DIGIT_2_BUTTON_INDEX {
+                    "2"
+                } else {
+                    spec.title
+                };
                 let button = RpnKeyButton::new_key(
                     role,
                     style,
-                    NSRect::new(
-                        NSPoint::new(spec.x, spec.y),
-                        NSSize::new(spec.width, spec.height),
-                    ),
-                    &btn_title,
+                    tasto,
+                    spec,
                     &controller,
                     sel!(pressed:),
                     mtm,
@@ -3627,7 +3679,7 @@ mod tests {
             (KeyRole::Clear, "clear"),
         ] {
             let style = role_style(role, ThemeAppearance::Dark, KeyVisualState::Rest);
-            let button = RpnKeyButton::bare(role, style, frame, mtm);
+            let button = RpnKeyButton::bare(role, style, "÷", frame, mtm);
 
             assert_color(
                 layer_background(&button),
@@ -3656,6 +3708,83 @@ mod tests {
     }
 
     #[test]
+    fn test_scorciatoia_accende_il_lampo_del_tasto_giusto() {
+        // Il percorso vero della tastiera: keyDown -> key_to_action -> handle_action.
+        // Se il lampo restasse attaccato al solo `mouseDown:`, questo test cadrebbe.
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
+            let display_x = create_display_row(rect, &font, mtm);
+            let display_y = create_display_row(rect, &font, mtm);
+            let display_z = create_display_row(rect, &font, mtm);
+            let display_t = create_display_row(rect, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
+            let stile_sette =
+                role_style(KeyRole::Digit, ThemeAppearance::Dark, KeyVisualState::Rest);
+            let sette = RpnKeyButton::bare(KeyRole::Digit, stile_sette, "7", frame, mtm);
+            let stile_diviso = role_style(
+                KeyRole::Operator,
+                ThemeAppearance::Dark,
+                KeyVisualState::Rest,
+            );
+            let diviso = RpnKeyButton::bare(KeyRole::Operator, stile_diviso, "÷", frame, mtm);
+
+            let dummy = NSButton::new(mtm);
+            controller.attach_views(AttachedViews {
+                window: None,
+                toggle_button: dummy.clone(),
+                second_button: dummy.clone(),
+                angle_button: dummy.clone(),
+                scientific_buttons: Vec::new(),
+                keypad_buttons: vec![sette.clone().into_super(), diviso.clone().into_super()],
+                capsule_buttons: Vec::new(),
+                separators: Vec::new(),
+                programmer_hex_buttons: Vec::new(),
+                programmer_bit_op_buttons: Vec::new(),
+                programmer_base_buttons: Vec::new(),
+                programmer_bit_buttons: Vec::new(),
+                view_mode_menu_item: None,
+                appearance_menu_item: None,
+            });
+
+            controller.handle_action("7");
+            assert_color(
+                layer_background(&sette),
+                stile_sette.pressed_background,
+                "scorciatoia 7: il tasto 7 deve sembrare premuto",
+            );
+            assert_color(
+                layer_background(&diviso),
+                stile_diviso.background,
+                "scorciatoia 7: il tasto ÷ non deve accendersi",
+            );
+
+            // E il lampo si spegne da solo, come quello del mouse.
+            let attesa =
+                NSDate::dateWithTimeIntervalSinceNow(KEY_PRESS_FLASH_MS as f64 / 1000.0 + 0.25);
+            NSRunLoop::currentRunLoop().runUntilDate(&attesa);
+            assert_color(
+                layer_background(&sette),
+                stile_sette.background,
+                "scorciatoia 7: dopo il ritardo il tasto deve tornare a riposo",
+            );
+        })
+    }
+
+    #[test]
     fn test_lampo_di_pressione_si_spegne_dopo_il_ritardo() {
         let mtm = unsafe { MainThreadMarker::new_unchecked() };
         let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
@@ -3664,7 +3793,7 @@ mod tests {
             ThemeAppearance::Dark,
             KeyVisualState::Rest,
         );
-        let button = RpnKeyButton::bare(KeyRole::Operator, style, frame, mtm);
+        let button = RpnKeyButton::bare(KeyRole::Operator, style, "÷", frame, mtm);
 
         // Il lampo, programmato come alla pressione vera.
         button.press_feedback();
@@ -3700,7 +3829,7 @@ mod tests {
             KeyVisualState::Rest,
         );
         let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
-        let button = RpnKeyButton::bare(KeyRole::Operator, style, frame, mtm);
+        let button = RpnKeyButton::bare(KeyRole::Operator, style, "÷", frame, mtm);
 
         let classe = objc2::runtime::AnyClass::get(c"RpnKeyButton").expect("classe registrata");
         assert!(
