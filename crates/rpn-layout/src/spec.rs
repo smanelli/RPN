@@ -379,14 +379,16 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
     // - 18 tasti rimanenti distribuiti ordinatamente sulle 4 colonne (x = 184, 268, 352, 436)
     vec![
         // Riga 4 (y = 352.0)
-        // 0: +/−
+        // 0: +/− — spostato da x = 184 a x = 268 (fase 9z2): la cella liberata dalle etichette
+        // resta cosi' nell'angolo in basso a sinistra, insieme alle altre due, invece di
+        // lasciare un buco isolato nella riga di +/− % ÷.
         ButtonSpec {
             title: "+/−",
             tooltip: "cambia segno — n",
             shortcut: "n",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_PROGRAMMER[2], // 184.0
+            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,

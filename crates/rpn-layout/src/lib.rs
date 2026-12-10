@@ -714,4 +714,45 @@ mod tests {
         assert_eq!(action_to_op("Enter"), Some(Op::Enter));
         assert_eq!(action_to_op("enter"), Some(Op::Enter));
     }
+
+    #[test]
+    fn test_griglia_programmatore_buchi_raggruppati_fase_9z2() {
+        // Il tastierino programmatore ha 20 tasti, uno dei quali (`Enter`) largo due celle:
+        // 21 celle su una griglia 4x6 = 24. Tre celle vuote sono quindi STRUTTURALI, e la
+        // richiesta di Stefano (10/12/2026) e' che stiano raggruppate nell'angolo in basso a
+        // sinistra invece di lasciarne una isolata nella riga di +/− % ÷.
+        let specs = keypad_button_specs_for_mode(ViewMode::Programmer);
+
+        let mut xs: Vec<i64> = specs.iter().map(|s| s.x as i64).collect();
+        xs.sort_unstable();
+        xs.dedup();
+        let mut ys: Vec<i64> = specs.iter().map(|s| s.y as i64).collect();
+        ys.sort_unstable();
+        ys.dedup();
+        assert_eq!(xs, vec![184, 268, 352, 436], "colonne del tastierino");
+        assert_eq!(
+            ys,
+            vec![16, 100, 184, 268, 352, 436],
+            "righe del tastierino"
+        );
+
+        let mut vuote: Vec<(i64, i64)> = Vec::new();
+        for &y in &ys {
+            for &x in &xs {
+                // Una cella e' occupata anche da un tasto largo due celle (`Enter`).
+                let occupata = specs
+                    .iter()
+                    .any(|s| s.y as i64 == y && s.x as i64 <= x && x < (s.x + s.width) as i64);
+                if !occupata {
+                    vuote.push((x, y));
+                }
+            }
+        }
+
+        assert_eq!(
+            vuote,
+            vec![(184, 352), (184, 436), (268, 436)],
+            "le tre celle vuote devono stare impacchettate nell'angolo in basso a sinistra"
+        );
+    }
 }
