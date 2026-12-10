@@ -1324,6 +1324,10 @@ mod macos {
                 if let Some(bordo) = style.border {
                     layer.setBorderWidth(style.border_width as f64);
                     layer.setBorderColor(Some(&key_color(bordo).CGColor()));
+                } else {
+                    // Uno stato puo' avere il bordo e l'altro no (tema chiaro): senza questo
+                    // il bordo resterebbe attaccato al tasto.
+                    layer.setBorderWidth(0.0);
                 }
             }
             self.setContentTintColor(Some(&key_color(style.text)));
@@ -1343,6 +1347,17 @@ mod macos {
         /// Vero se e' questo il tasto che esegue quell'azione, a un livello o all'altro.
         pub(crate) fn matches_action(&self, action: &str) -> bool {
             self.ivars().action == action || self.ivars().second_action.get() == Some(action)
+        }
+
+        /// Riapplica lo stile del ruolo per lo stato dato (a riposo o attivo).
+        ///
+        /// Il colore non lo decide la UI: lo decide `role_style` dal ruolo e dallo stato,
+        /// come per il 2º armato, la base selezionata e il bit acceso.
+        pub(crate) fn set_visual_state(&self, appearance: ThemeAppearance, state: KeyVisualState) {
+            self.ivars()
+                .style
+                .set(role_style(self.ivars().role, appearance, state));
+            self.apply_style();
         }
 
         /// Scende al colore «premuto» del ruolo.
@@ -1666,6 +1681,21 @@ mod macos {
         #[must_use]
         pub fn display_style(&self) -> DisplayStyle {
             self.ivars().engine.borrow().display_style()
+        }
+
+        /// L'aspetto effettivo della finestra: serve a ridipingere i tasti che cambiano
+        /// stato (base scelta, bit acceso) senza ricalcolare la tavolozza a mano.
+        fn key_appearance(&self) -> ThemeAppearance {
+            match self.ivars().window.borrow().as_ref() {
+                Some(finestra) => {
+                    if is_dark_appearance(&finestra.effectiveAppearance()) {
+                        ThemeAppearance::Dark
+                    } else {
+                        ThemeAppearance::Light
+                    }
+                }
+                None => ThemeAppearance::Dark,
+            }
         }
 
         /// Aggiorna il display usando lo stato attuale di engine, buffer e pending.
@@ -2180,8 +2210,9 @@ mod macos {
                 .format_indicator_label
                 .setHidden(indicator.is_empty());
 
-            // Aggiorna evidenziazione dei 4 tasti delle basi
-            let orange_color = NSColor::systemOrangeColor();
+            // Aggiorna evidenziazione dei 4 tasti delle basi: lo stato attivo del ruolo,
+            // non un colore scelto qui (la tavolozza decide, come per gli operatori).
+            let appearance = self.key_appearance();
             let base_buttons = self.ivars().programmer_base_buttons.borrow();
             for btn in base_buttons.iter() {
                 let title = btn.title().to_string();
@@ -2192,8 +2223,16 @@ mod macos {
                         | ("OCT", Base::Oct)
                         | ("BIN", Base::Bin)
                 );
-                btn.setContentTintColor(if is_active { Some(&orange_color) } else { None });
-                btn.setBezelColor(if is_active { Some(&orange_color) } else { None });
+                if let Some(tasto) = btn.downcast_ref::<RpnKeyButton>() {
+                    tasto.set_visual_state(
+                        appearance,
+                        if is_active {
+                            KeyVisualState::Active
+                        } else {
+                            KeyVisualState::Rest
+                        },
+                    );
+                }
             }
 
             // Aggiorna i 64 bit della parola (MSB 63 a LSB 0)
@@ -2206,14 +2245,20 @@ mod macos {
                 } else {
                     false
                 };
-                if is_one {
-                    btn.setTitle(ns_string!("1"));
-                    btn.setContentTintColor(Some(&orange_color));
-                    btn.setBezelColor(Some(&orange_color));
+                btn.setTitle(if is_one {
+                    ns_string!("1")
                 } else {
-                    btn.setTitle(ns_string!("0"));
-                    btn.setContentTintColor(None);
-                    btn.setBezelColor(None);
+                    ns_string!("0")
+                });
+                if let Some(tasto) = btn.downcast_ref::<RpnKeyButton>() {
+                    tasto.set_visual_state(
+                        appearance,
+                        if is_one {
+                            KeyVisualState::Active
+                        } else {
+                            KeyVisualState::Rest
+                        },
+                    );
                 }
             }
         }
@@ -3316,7 +3361,6 @@ mod macos {
         let mut programmer_bit_buttons = Vec::with_capacity(64);
 
         for (idx, spec) in all_button_specs().iter().enumerate() {
-            let btn_title = NSString::from_str(spec.title);
             if idx < 25 {
                 // Keypad (25 tasti: 20 standard + 5 nella quinta colonna)
                 // Fase 9w: i tasti si dipingono da soli. Il bordo nativo e' grigio e ignora
@@ -3481,91 +3525,92 @@ mod macos {
                 content_view.addSubview(&button);
                 second_button_opt = Some(button);
             } else if idx < 50 {
-                // Tasti esadecimali (6 tasti: A-F)
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressedHex:)),
-                        mtm,
-                    )
+                // Tasti esadecimali (6 tasti: A-F), dipinti per ruolo come il tastierino
+                let ruolo = role_for_button(spec.title, spec.is_orange);
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                // La C esadecimale azzera: e' l'azione "C_hex", non "C".
+                let tasto: &'static str = if spec.title == "C" {
+                    "C_hex"
+                } else {
+                    spec.title
                 };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    tasto,
+                    spec,
+                    &controller,
+                    sel!(pressedHex:),
+                    mtm,
+                );
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                programmer_hex_buttons.push(button);
+                programmer_hex_buttons.push(button.into_super());
             } else if idx < 59 {
                 // Operazioni sui bit (9 tasti)
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressed:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let ruolo = role_for_button(spec.title, spec.is_orange);
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    spec.title,
+                    spec,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                programmer_bit_op_buttons.push(button);
+                programmer_bit_op_buttons.push(button.into_super());
             } else if idx < 63 {
-                // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN)
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressedBase:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                // Tasti basi numeriche (4 tasti: HEX, DEC, OCT, BIN): la base scelta e' lo
+                // stato attivo del ruolo, e la dipinge `role_style`
+                let ruolo = KeyRole::ProgrammerBase;
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    spec.title,
+                    spec,
+                    &controller,
+                    sel!(pressedBase:),
+                    mtm,
+                );
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                programmer_base_buttons.push(button);
+                programmer_base_buttons.push(button.into_super());
             } else {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
                 let bit_idx = (63 - (idx - 63)) as isize;
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressedBit:)),
-                        mtm,
-                    )
-                };
+                // I bit non passano da `handle_action` (si capovolgono per tag): non hanno
+                // un'azione da riconoscere, ma hanno il ruolo e i due stati.
+                let ruolo = KeyRole::ProgrammerBit;
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    "",
+                    spec,
+                    &controller,
+                    sel!(pressedBit:),
+                    mtm,
+                );
                 button.setTag(bit_idx);
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                programmer_bit_buttons.push(button);
+                programmer_bit_buttons.push(button.into_super());
             }
         }
 
@@ -3687,6 +3732,21 @@ mod tests {
             atteso,
             observed
         );
+    }
+
+    /// Il colore di un bit: acceso e' lo stato attivo del ruolo, spento e' il riposo.
+    fn assert_bit_color(button: &RpnKeyButton, acceso: bool, contesto: &str) {
+        let atteso = role_style(
+            KeyRole::ProgrammerBit,
+            ThemeAppearance::Dark,
+            if acceso {
+                KeyVisualState::Active
+            } else {
+                KeyVisualState::Rest
+            },
+        )
+        .background;
+        assert_color(layer_background(button), atteso, contesto);
     }
 
     #[test]
@@ -3835,6 +3895,91 @@ mod tests {
             style.background,
             "dopo il ritardo del lampo",
         );
+    }
+
+    #[test]
+    fn test_base_scelta_e_lo_stato_attivo_del_ruolo() {
+        // La base selezionata non e' piu' un bezelColor arancione scelto qui: e' lo stato
+        // attivo del ruolo ProgrammerBase, come il 2º armato e il bit acceso.
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
+            let controller = RpnController::new(
+                [
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                ],
+                ViewMode::Programmer,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            let stile_base = role_style(
+                KeyRole::ProgrammerBase,
+                ThemeAppearance::Dark,
+                KeyVisualState::Rest,
+            );
+            let riquadro = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(48.0, 24.0));
+            let mut basi = Vec::new();
+            let mut chiavi = Vec::new();
+            for titolo in ["HEX", "DEC", "OCT", "BIN"] {
+                let btn =
+                    RpnKeyButton::bare(KeyRole::ProgrammerBase, stile_base, titolo, riquadro, mtm);
+                btn.setTitle(&NSString::from_str(titolo));
+                basi.push(btn.clone().into_super());
+                chiavi.push(btn);
+            }
+
+            let dummy = NSButton::new(mtm);
+            controller.attach_views(AttachedViews {
+                window: None,
+                toggle_button: dummy.clone(),
+                second_button: dummy.clone(),
+                angle_button: dummy.clone(),
+                scientific_buttons: Vec::new(),
+                keypad_buttons: Vec::new(),
+                capsule_buttons: Vec::new(),
+                separators: Vec::new(),
+                programmer_hex_buttons: Vec::new(),
+                programmer_bit_op_buttons: Vec::new(),
+                programmer_base_buttons: basi,
+                programmer_bit_buttons: Vec::new(),
+                view_mode_menu_item: None,
+                appearance_menu_item: None,
+            });
+
+            // All'avvio la base salvata e' DEC: quella accesa, le altre a riposo.
+            controller.update_display();
+            let attivo = role_style(
+                KeyRole::ProgrammerBase,
+                ThemeAppearance::Dark,
+                KeyVisualState::Active,
+            )
+            .background;
+            assert_color(layer_background(&chiavi[1]), attivo, "DEC selezionata");
+            assert_color(
+                layer_background(&chiavi[0]),
+                stile_base.background,
+                "HEX non selezionata",
+            );
+
+            // Cambiando base si sposta lo stato attivo, come con il clic.
+            controller.handle_base_action("HEX");
+            controller.update_display();
+            assert_color(layer_background(&chiavi[0]), attivo, "HEX selezionata");
+            assert_color(
+                layer_background(&chiavi[1]),
+                stile_base.background,
+                "DEC torna a riposo",
+            );
+        })
     }
 
     #[test]
@@ -7652,12 +7797,23 @@ mod tests {
                 mtm,
             );
 
+            // I bit sono tasti dipinti per ruolo come in produzione: il test deve guardare
+            // il colore che il ruolo impone, non un bezel nativo che non esiste piu'.
             let mut bit_buttons = Vec::with_capacity(64);
+            let mut bit_chiavi = Vec::with_capacity(64);
+            let stile_bit = role_style(
+                KeyRole::ProgrammerBit,
+                ThemeAppearance::Dark,
+                KeyVisualState::Rest,
+            );
+            let riquadro_bit = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(5.0, 16.0));
             for bit_idx in (0..64).rev() {
-                let btn = NSButton::new(mtm);
+                let btn =
+                    RpnKeyButton::bare(KeyRole::ProgrammerBit, stile_bit, "", riquadro_bit, mtm);
                 btn.setTitle(ns_string!("0"));
                 btn.setTag(bit_idx as isize);
-                bit_buttons.push(btn);
+                bit_buttons.push(btn.clone().into_super());
+                bit_chiavi.push(btn);
             }
 
             let dummy_btn = NSButton::new(mtm);
@@ -7696,25 +7852,19 @@ mod tests {
                     title, expected,
                     "X=5: bit {bit_pos} (indice {idx}) atteso '{expected}', trovato '{title}'"
                 );
-                if expected == "1" {
-                    assert!(
-                        bit_buttons[idx].bezelColor().is_some(),
-                        "X=5: bit {bit_pos} acceso deve avere bezelColor impostato"
-                    );
-                } else {
-                    assert!(
-                        bit_buttons[idx].bezelColor().is_none(),
-                        "X=5: bit {bit_pos} spento non deve avere bezelColor"
-                    );
-                }
+                assert_bit_color(
+                    &bit_chiavi[idx],
+                    expected == "1",
+                    &format!("X=5: bit {bit_pos}"),
+                );
             }
 
             // 1b. Test del flip su bit 0: da 5 passa a 4 (solo bit 2 acceso)
             controller.handle_bit_click(0);
             assert_eq!(bit_buttons[63].title().to_string(), "0");
             assert_eq!(bit_buttons[61].title().to_string(), "1");
-            assert!(bit_buttons[63].bezelColor().is_none());
-            assert!(bit_buttons[61].bezelColor().is_some());
+            assert_bit_color(&bit_chiavi[63], false, "flip: bit 0 spento");
+            assert_bit_color(&bit_chiavi[61], true, "flip: bit 2 acceso");
 
             // 2. Imposta X a 0b1010 (= 10 in decimale, bit 1 e bit 3 a 1) in base BIN
             controller.handle_action("C");
@@ -7738,17 +7888,11 @@ mod tests {
                     title, expected,
                     "X=0b1010: bit {bit_pos} (indice {idx}) atteso '{expected}', trovato '{title}'"
                 );
-                if expected == "1" {
-                    assert!(
-                        bit_buttons[idx].bezelColor().is_some(),
-                        "X=0b1010: bit {bit_pos} acceso deve avere bezelColor impostato"
-                    );
-                } else {
-                    assert!(
-                        bit_buttons[idx].bezelColor().is_none(),
-                        "X=0b1010: bit {bit_pos} spento non deve avere bezelColor"
-                    );
-                }
+                assert_bit_color(
+                    &bit_chiavi[idx],
+                    expected == "1",
+                    &format!("X=0b1010: bit {bit_pos}"),
+                );
             }
 
             // 3. Imposta X a 0 tramite "C"
@@ -7762,10 +7906,7 @@ mod tests {
                     title, "0",
                     "X=0: bit {bit_pos} (indice {idx}) atteso '0', trovato '{title}'"
                 );
-                assert!(
-                    bit_buttons[idx].bezelColor().is_none(),
-                    "X=0: bit {bit_pos} deve essere spento (nessun bezelColor)"
-                );
+                assert_bit_color(&bit_chiavi[idx], false, &format!("X=0: bit {bit_pos}"));
             }
         })
     }
