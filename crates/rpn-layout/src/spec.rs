@@ -693,7 +693,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "1",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            x: KEYPAD_COLS_SCIENTIFIC[0],
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -705,7 +705,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "2",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            x: KEYPAD_COLS_SCIENTIFIC[1],
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -717,19 +717,19 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "3",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_SCIENTIFIC[2],
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 7: +
+        // 7: + (Fase 9m2g: ultima colonna a destra, x = 420.0)
         ButtonSpec {
             title: "+",
             tooltip: "più — +",
             shortcut: "+",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_SCIENTIFIC[4],
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -742,7 +742,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "4",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            x: KEYPAD_COLS_SCIENTIFIC[0],
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -754,7 +754,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "5",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            x: KEYPAD_COLS_SCIENTIFIC[1],
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -766,19 +766,19 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "6",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_SCIENTIFIC[2],
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 11: −
+        // 11: − (Fase 9m2g: ultima colonna a destra, x = 420.0)
         ButtonSpec {
             title: "−",
             tooltip: "meno — -",
             shortcut: "-",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_SCIENTIFIC[4],
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -791,7 +791,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "7",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[0], // 16.0
+            x: KEYPAD_COLS_SCIENTIFIC[0],
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -803,7 +803,7 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "8",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1], // 100.0
+            x: KEYPAD_COLS_SCIENTIFIC[1],
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -815,44 +815,44 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             shortcut: "9",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2], // 184.0
+            x: KEYPAD_COLS_SCIENTIFIC[2],
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 15: ×
+        // 15: × (Fase 9m2g: ultima colonna a destra, x = 420.0)
         ButtonSpec {
             title: "×",
             tooltip: "moltiplicato — *",
             shortcut: "*",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3], // 268.0
+            x: KEYPAD_COLS_SCIENTIFIC[4],
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // Riga 4 (y = 352.0)
-        // 16: ⌫ in ultima colonna a destra (x = 436.0, Col 5)
+        // 16: ⌫ (Fase 9m2g: spostato a colonna 3, x = 319.0)
         ButtonSpec {
             title: "⌫",
             tooltip: "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
             shortcut: "Backspace / Delete",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4],
+            x: KEYPAD_COLS_SCIENTIFIC[3],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 17: Clear
+        // 17: Clear (Fase 9m2g: spostato a colonna 2, x = 218.0)
         ButtonSpec {
             title: "Clear",
             tooltip: "azzera tutto — Esc",
             shortcut: "Esc",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[3],
+            x: KEYPAD_COLS_SCIENTIFIC[2],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -869,27 +869,27 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 19: ÷
+        // 19: ÷ (Fase 9m2g: ultima colonna a destra, x = 420.0)
         ButtonSpec {
             title: "÷",
             tooltip: "diviso — /",
             shortcut: "/",
             is_orange: true,
             font_size: 24.0,
-            x: KEYPAD_COLS_SCIENTIFIC[1],
+            x: KEYPAD_COLS_SCIENTIFIC[4],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // I 5 tasti della quinta colonna (indici 20..24 per parità perfetta):
-        // 20: EE alla riga y = 268 (Col 4, x = 352.0)
+        // 20: EE alla riga y = 268 (Fase 9m2g: spostato a colonna 3, x = 319.0)
         ButtonSpec {
             title: "EE",
             tooltip: "notazione scientifica — ⌥N",
             shortcut: "⌥N",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_SCIENTIFIC[3],
             y: 268.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -906,38 +906,38 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 22: nPr alla riga y = 100 (Col 4, x = 352.0)
+        // 22: nPr alla riga y = 100 (Fase 9m2g: spostato a colonna 3, x = 319.0)
         ButtonSpec {
             title: "nPr",
             tooltip: "disposizioni di Y su X — ⇧P",
             shortcut: "⇧P",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_SCIENTIFIC[3],
             y: 100.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 23: nCr alla riga y = 184 (Col 4, x = 352.0)
+        // 23: nCr alla riga y = 184 (Fase 9m2g: spostato a colonna 3, x = 319.0)
         ButtonSpec {
             title: "nCr",
             tooltip: "combinazioni di Y su X — ⇧C",
             shortcut: "⇧C",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[4], // 352.0
+            x: KEYPAD_COLS_SCIENTIFIC[3],
             y: 184.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 24: Δ% alla riga y = 352 (Col 4, x = 352.0)
+        // 24: Δ% alla riga y = 352 (Fase 9m2g: spostato a colonna 1, x = 117.0)
         ButtonSpec {
             title: "Δ%",
             tooltip: "variazione percentuale — ⌥%",
             shortcut: "⌥%",
             is_orange: false,
             font_size: 21.0,
-            x: KEYPAD_COLS_SCIENTIFIC[2],
+            x: KEYPAD_COLS_SCIENTIFIC[1],
             y: 352.0,
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
@@ -1021,16 +1021,13 @@ pub const MEMORY_DEFS: [(&str, &str); 4] = [
 ];
 
 /// Restituisce le specifiche dei quattro tasti di memoria (MS, MR, M+, M−) per la modalità specificata.
+///
+/// Fase 9m2g: la riga di memoria sparisce come riga a parte; i quattro tasti stanno sulla riga
+/// delle capsule (y = mode.capsule_y()), a destra di RCL (x = 374..512), in tutte le viste.
 #[must_use]
 pub fn memory_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 4] {
-    let y = mode.memory_y();
-    // Nel Programmatore la riga condivide la fascia con i tasti base e sta tutta a destra;
-    // nelle altre due viste ha una fascia propria e sta a sinistra.
-    let cols = if mode == ViewMode::Programmer {
-        MEMORY_BUTTON_COLS_PROGRAMMER
-    } else {
-        MEMORY_BUTTON_COLS
-    };
+    let y = mode.capsule_y();
+    let cols = MEMORY_BUTTON_COLS;
     let mut specs = [ButtonSpec {
         title: "",
         tooltip: "",
@@ -1264,17 +1261,27 @@ pub fn bit_op_button_specs() -> [ButtonSpec; 9] {
 
 /// Specifiche dei 4 tasti di selezione della base numerica (HEX, DEC, OCT, BIN, y = 612.0).
 ///
-/// Nella vista programmatore condividono la riga a y = 612 con i 4 tasti memoria (MS, MR, M+, M−):
-/// HEX (x = 16, w = 76) e DEC (x = 100, w = 76) a sinistra,
-/// MS, MR, M+, M− (x = 184, 232, 280, 328, w = 40) al centro,
-/// OCT (x = 376, w = 64) e BIN (x = 448, w = 64) a destra.
+/// Fase 9m2g: la riga a y = 612 torna ai soli tasti base, che si riallargano a 118 pt (passo 8 pt):
+/// HEX (16), DEC (142), OCT (268), BIN (394) con larghezza 118 (4*118 + 3*8 = 496, 16..512).
 #[must_use]
 pub fn base_button_specs() -> [ButtonSpec; 4] {
     const BASE_DEFS: [(&str, &str, &str, f64, f64); 4] = [
-        ("HEX", "base esadecimale — hex", "hex", 16.0, 70.0),
-        ("DEC", "base decimale — dec", "dec", 94.0, 70.0),
-        ("OCT", "base ottale — oct", "oct", 172.0, 70.0),
-        ("BIN", "base binaria — bin", "bin", 250.0, 70.0),
+        (
+            "HEX",
+            "base esadecimale — hex",
+            "hex",
+            16.0,
+            BASE_BUTTON_WIDTH,
+        ),
+        (
+            "DEC",
+            "base decimale — dec",
+            "dec",
+            142.0,
+            BASE_BUTTON_WIDTH,
+        ),
+        ("OCT", "base ottale — oct", "oct", 268.0, BASE_BUTTON_WIDTH),
+        ("BIN", "base binaria — bin", "bin", 394.0, BASE_BUTTON_WIDTH),
     ];
 
     let mut specs = [ButtonSpec {
@@ -1285,7 +1292,7 @@ pub fn base_button_specs() -> [ButtonSpec; 4] {
         font_size: 13.0,
         x: 0.0,
         y: BASE_BUTTON_Y,
-        width: 76.0,
+        width: BASE_BUTTON_WIDTH,
         height: BASE_BUTTON_HEIGHT,
     }; 4];
 

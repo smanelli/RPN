@@ -337,26 +337,26 @@ mod tests {
 
     #[test]
     fn test_coordinate_conversion_adheres_to_table_geometry() {
-        // Finestra Standard: 528 x 696
+        // Finestra Standard: 528 x 660 (fase 9m2g: la riga di memoria entra nelle capsule)
         assert_eq!(WINDOW_WIDTH_STANDARD_I32, 528);
-        assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 696);
+        assert_eq!(WINDOW_HEIGHT_STANDARD_I32, 660);
 
-        // Finestra Scientifica: 528 x 816
+        // Finestra Scientifica: 528 x 780
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC_I32, 528);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 816);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC_I32, 780);
 
         // Finestra Programmatore: 528 x 840
         assert_eq!(WINDOW_WIDTH_PROGRAMMER_I32, 528);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER_I32, 840);
 
         // Coordinate Win32 (origine in alto a sinistra):
-        // Per altezza standard 696:
-        // Riga 0 tastierino (y = 16, h = 76) => win_y = 696 - 16 - 76 = 604
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 604);
-        // Riga 4 tastierino (y = 352, h = 76) => win_y = 696 - 352 - 76 = 268
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 268);
-        // Riga capsule (y = 440, h = 28) => win_y = 696 - 440 - 28 = 228
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 228);
+        // Per altezza standard 660 (fase 9m2g: la finestra perde la riga di memoria):
+        // Riga 0 tastierino (y = 16, h = 76) => win_y = 660 - 16 - 76 = 568
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
+        // Riga 4 tastierino (y = 352, h = 76) => win_y = 660 - 352 - 76 = 232
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
+        // Riga capsule (y = 440, h = 28) => win_y = 660 - 440 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
     }
 
     #[cfg(windows)]

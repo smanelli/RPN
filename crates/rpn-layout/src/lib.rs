@@ -278,24 +278,25 @@ mod tests {
         assert_eq!(KEYPAD_BOTTOM_COLS, [16.0, 100.0, 184.0, 268.0]);
         assert_eq!(KEYPAD_BOTTOM_ENTER_X, 352.0);
         assert_eq!(KEYPAD_BOTTOM_ENTER_X + SCI_ENTER_BUTTON_WIDTH, 512.0);
-        // Il commutatore angolare non si taglia piu': larghezza invariata, carattere a 9.
-        assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
+        // Fase 9m2g: il commutatore angolare scende a 40 pt (GRAD misura 33,60 pt, margine 6,40 pt)
+        assert_eq!(ANGLE_BUTTON_WIDTH, 40.0);
         assert_eq!(ANGLE_BUTTON_FONT_SIZE, 12.0);
 
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
 
-        assert_eq!(WINDOW_HEIGHT_STANDARD, 696.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 816.0);
+        // Fase 9m2g: la riga memoria a parte sparisce; le altezze finestra scendono a 660 e 780
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
 
         assert_eq!(TOGGLE_WIDTH, 40.0);
         assert_eq!(TOGGLE_HEIGHT, 28.0);
         assert_eq!(TOGGLE_SIZE, (40.0, 28.0));
-        assert_eq!(TOGGLE_BUTTON_X, 64.0);
+        assert_eq!(TOGGLE_BUTTON_X, 62.0);
 
-        // 5 Capsule
+        // 5 Capsule (Fase 9m2g: larghezza 38 pt, passo 6 pt, inizio a 154 pt)
         assert_eq!(CAPSULES.len(), 5);
         assert_eq!(CAPSULES[0].label, "x⇄y");
         assert_eq!(CAPSULES[1].label, "LSTx");
@@ -303,25 +304,24 @@ mod tests {
         assert_eq!(CAPSULES[3].label, "STO");
         assert_eq!(CAPSULES[4].label, "RCL");
 
-        assert_eq!(CAPSULE_WIDTH, 40.0);
+        assert_eq!(CAPSULE_WIDTH, 38.0);
         assert_eq!(CAPSULE_HEIGHT, 28.0);
-        assert_eq!(CAPSULE_SPACING, 8.0);
+        assert_eq!(CAPSULE_SPACING, 6.0);
         assert_eq!(CAPSULE_Y_STANDARD, 440.0);
-        assert_eq!(DISPLAY_BASE_Y_STANDARD, 516.0);
-        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 636.0);
+        assert_eq!(DISPLAY_BASE_Y_STANDARD, 480.0);
+        assert_eq!(DISPLAY_BASE_Y_SCIENTIFIC, 600.0);
         assert_eq!(DISPLAY_BASE_Y_PROGRAMMER, 660.0);
-        assert_eq!(CAPSULE_START_X_STANDARD, 184.0);
-        assert_eq!(CAPSULE_START_X_SCIENTIFIC, 184.0);
+        assert_eq!(CAPSULE_START_X_STANDARD, 154.0);
+        assert_eq!(CAPSULE_START_X_SCIENTIFIC, 154.0);
 
-        // 4 Tasti di memoria (MS, MR, M+, M−)
-        assert_eq!(MEMORY_BUTTON_WIDTH, 40.0);
+        // 4 Tasti di memoria (MS, MR, M+, M−) (Fase 9m2g: larghezza 30 pt, sulla riga delle capsule, 374..512)
+        assert_eq!(MEMORY_BUTTON_WIDTH, 30.0);
         assert_eq!(MEMORY_BUTTON_HEIGHT, 28.0);
-        assert_eq!(MEMORY_BUTTON_Y_STANDARD, 476.0);
-        assert_eq!(MEMORY_BUTTON_Y_SCIENTIFIC, 596.0);
-        assert_eq!(MEMORY_BUTTON_Y_PROGRAMMER, 612.0);
-        assert_eq!(MEMORY_BUTTON_COLS, [184.0, 232.0, 280.0, 328.0]);
-        // Nel Programmatore la riga condivide la fascia con i tasti base (16..320) e sta a destra.
-        assert_eq!(MEMORY_BUTTON_COLS_PROGRAMMER, [328.0, 376.0, 424.0, 472.0]);
+        assert_eq!(MEMORY_BUTTON_Y_STANDARD, 440.0);
+        assert_eq!(MEMORY_BUTTON_Y_SCIENTIFIC, 560.0);
+        assert_eq!(MEMORY_BUTTON_Y_PROGRAMMER, 524.0);
+        assert_eq!(MEMORY_BUTTON_COLS, [374.0, 410.0, 446.0, 482.0]);
+        assert_eq!(MEMORY_BUTTON_COLS_PROGRAMMER, [374.0, 410.0, 446.0, 482.0]);
 
         // 2º come primo tasto a sinistra (x = 16.0, larghezza 40.0, altezza 28.0)
         assert_eq!(SECOND_BUTTON_X, 16.0);
@@ -333,10 +333,10 @@ mod tests {
         assert_eq!(BASE_SECOND_BUTTON_WIDTH, 40.0);
         assert_eq!(BASE_SECOND_BUTTON_HEIGHT, 28.0);
 
-        // Tasto dell'angolo (x = 112.0, larghezza 64.0, altezza 28.0)
-        assert_eq!(ANGLE_BUTTON_X, 112.0);
+        // Tasto dell'angolo (x = 108.0, larghezza 40.0, altezza 28.0, Fase 9m2g)
+        assert_eq!(ANGLE_BUTTON_X, 108.0);
         assert_eq!(ANGLE_BUTTON_Y, 524.0);
-        assert_eq!(ANGLE_BUTTON_WIDTH, 64.0);
+        assert_eq!(ANGLE_BUTTON_WIDTH, 40.0);
         assert_eq!(ANGLE_BUTTON_HEIGHT, 28.0);
     }
 
@@ -359,7 +359,7 @@ mod tests {
             assert_eq!(sec.width, 40.0, "2º width non coerente in {:?}", mode);
             assert_eq!(sec.height, 28.0, "2º height non coerente in {:?}", mode);
 
-            assert_eq!(tog.x, 64.0, "commutatore x non coerente in {:?}", mode);
+            assert_eq!(tog.x, 62.0, "commutatore x non coerente in {:?}", mode);
             assert_eq!(
                 tog.width, 40.0,
                 "commutatore width non coerente in {:?}",
@@ -371,8 +371,8 @@ mod tests {
                 mode
             );
 
-            assert_eq!(ang.x, 112.0, "angolo x non coerente in {:?}", mode);
-            assert_eq!(ang.width, 64.0, "angolo width non coerente in {:?}", mode);
+            assert_eq!(ang.x, 108.0, "angolo x non coerente in {:?}", mode);
+            assert_eq!(ang.width, 40.0, "angolo width non coerente in {:?}", mode);
             assert_eq!(ang.height, 28.0, "angolo height non coerente in {:?}", mode);
 
             // Verifica che stiano tutti sulla stessa riga delle capsule della rispettiva vista
@@ -390,10 +390,10 @@ mod tests {
                 mode
             );
 
-            // Verifica ordine da sinistra a destra e spaziature esatte di 8.0 pt
-            assert_eq!(sec.x + sec.width + 8.0, tog.x);
-            assert_eq!(tog.x + tog.width + 8.0, ang.x);
-            assert_eq!(ang.x + ang.width + 8.0, CAPSULE_START_X_SCIENTIFIC);
+            // Verifica ordine da sinistra a destra e spaziature esatte di 6.0 pt (Fase 9m2g)
+            assert_eq!(sec.x + sec.width + 6.0, tog.x);
+            assert_eq!(tog.x + tog.width + 6.0, ang.x);
+            assert_eq!(ang.x + ang.width + 6.0, CAPSULE_START_X_SCIENTIFIC);
         }
 
         // Confronto diretto tra viste
@@ -493,15 +493,28 @@ mod tests {
             "(a) enter deve trovarsi nella colonna più a destra"
         );
 
-        // Proprietà (b): ⌫/CLX sta nella colonna più a destra, nella riga più alta del tastierino
+        // Proprietà (b): Fase 9m2g: le quattro operazioni stanno tutte nell'ultima colonna a destra.
+        // In cima all'ultima colonna c'e' ÷ (x = 420.0, riga più alta y = 352.0), mentre ⌫ si trova a colonna 3 (x = 319.0).
+        let div = kp_specs
+            .iter()
+            .find(|b| b.title == "÷")
+            .expect("tasto ÷ deve esistere nel tastierino");
+        assert_eq!(
+            div.x + div.width,
+            max_x_end,
+            "(b) ÷ deve trovarsi nella colonna più a destra del tastierino"
+        );
+        assert_eq!(
+            div.y, max_y,
+            "(b) ÷ deve trovarsi nella riga più alta del tastierino"
+        );
         let backspace = kp_specs
             .iter()
             .find(|b| b.title == "⌫")
             .expect("tasto ⌫ deve esistere nel tastierino");
         assert_eq!(
-            backspace.x + backspace.width,
-            max_x_end,
-            "(b) ⌫ deve trovarsi nella colonna più a destra del tastierino"
+            backspace.x, KEYPAD_COLS_SCIENTIFIC[3],
+            "(b) ⌫ si trova nella colonna 3 (319.0) in Scientifica (Fase 9m2g)"
         );
         assert_eq!(
             backspace.y, max_y,
@@ -594,21 +607,42 @@ mod tests {
                 mode
             );
 
-            // Proprietà (2): ⌫ in ultima colonna, prima riga
-            let backspace = kp_specs
-                .iter()
-                .find(|b| b.title == "⌫")
-                .unwrap_or_else(|| panic!("tasto ⌫ mancante in {:?}", mode));
+            // Proprietà (2):
+            // Nel Programmatore ⌫ è in ultima colonna (x = 436.0), prima riga.
+            // In Standard (Fase 9m2g) le quattro operazioni sono tutte a destra: in cima c'è ÷ (x = 420.0)
+            // mentre ⌫ si trova in colonna 3 (x = 319.0).
+            let rightmost_top = if mode == ViewMode::Programmer {
+                kp_specs
+                    .iter()
+                    .find(|b| b.title == "⌫")
+                    .unwrap_or_else(|| panic!("tasto ⌫ mancante in {:?}", mode))
+            } else {
+                let bs = kp_specs
+                    .iter()
+                    .find(|b| b.title == "⌫")
+                    .unwrap_or_else(|| panic!("tasto ⌫ mancante in {:?}", mode));
+                assert_eq!(
+                    bs.x, KEYPAD_COLS_STANDARD[3],
+                    "(2) ⌫ in colonna 3 in {:?}",
+                    mode
+                );
+                assert_eq!(bs.y, max_y, "(2) ⌫ nella riga più alta in {:?}", mode);
+                kp_specs
+                    .iter()
+                    .find(|b| b.title == "÷")
+                    .unwrap_or_else(|| panic!("tasto ÷ mancante in {:?}", mode))
+            };
             assert_eq!(
-                backspace.x + backspace.width,
+                rightmost_top.x + rightmost_top.width,
                 max_x_end,
-                "(2) ⌫ deve trovarsi nella colonna più a destra in {:?}",
+                "(2) il tasto in cima a destra ({}) deve trovarsi nella colonna più a destra in {:?}",
+                rightmost_top.title,
                 mode
             );
             assert_eq!(
-                backspace.y, max_y,
-                "(2) ⌫ deve trovarsi nella riga più alta in {:?}",
-                mode
+                rightmost_top.y, max_y,
+                "(2) il tasto in cima a destra ({}) deve trovarsi nella riga più alta in {:?}",
+                rightmost_top.title, mode
             );
         }
     }
@@ -821,14 +855,14 @@ mod tests {
                 assert_eq!(entry.secondary_label, None);
                 assert_eq!(entry.secondary_action, None);
 
-                // E nella tavola (ButtonSpec)
+                // E nella tavola (ButtonSpec) (Fase 9m2g: larghezza 30.0)
                 let btn = buttons
                     .iter()
                     .find(|b| b.title == label)
                     .unwrap_or_else(|| {
                         panic!("in {:?} manca il tasto '{}' nella tavola", mode, label)
                     });
-                assert_eq!(btn.width, 40.0);
+                assert_eq!(btn.width, 30.0);
                 assert_eq!(btn.height, 28.0);
                 assert_eq!(btn.font_size, CAPSULE_FONT_SIZE);
                 assert_eq!(
@@ -843,18 +877,12 @@ mod tests {
                 );
             }
 
-            // Ordine e posizioni esatte: in Standard e Scientifica a sinistra (184..328),
-            // nel Programmatore raggruppate a destra (328..472), dopo i tasti base.
+            // Ordine e posizioni esatte: Fase 9m2g: in tutte le viste a destra di RCL (374..512)
             let mem_specs = memory_button_specs_for_mode(mode);
             let xs: Vec<f64> = mem_specs.iter().map(|s| s.x).collect();
-            let attesi: Vec<f64> = if mode == ViewMode::Programmer {
-                MEMORY_BUTTON_COLS_PROGRAMMER.to_vec()
-            } else {
-                MEMORY_BUTTON_COLS.to_vec()
-            };
-            assert_eq!(xs, attesi);
+            assert_eq!(xs, MEMORY_BUTTON_COLS.to_vec());
             let ys: Vec<f64> = mem_specs.iter().map(|s| s.y).collect();
-            assert_eq!(ys, vec![mode.memory_y(); 4]);
+            assert_eq!(ys, vec![mode.capsule_y(); 4]);
         }
     }
 
@@ -874,46 +902,213 @@ mod tests {
             );
         }
 
-        // 2. La riga di memoria sta SOPRA le capsule e SOTTO la base del display
-        // Standard: capsule 440..468, memoria 476..504, base display 516
+        // 2. Fase 9m2g: la riga di memoria sta sulla STESSA riga delle capsule (a destra di RCL)
+        // Standard: capsule e memoria 440..468, base display 480 (12 pt sopra capsule che finiscono a 468)
         assert_eq!(ViewMode::Standard.capsule_y(), 440.0);
-        assert_eq!(ViewMode::Standard.memory_y(), 476.0);
-        assert_eq!(ViewMode::Standard.display_base_y(), 516.0);
-        assert_eq!(ViewMode::Standard.window_height(), 696.0);
-        assert!(ViewMode::Standard.capsule_y() + 28.0 <= ViewMode::Standard.memory_y());
-        assert!(ViewMode::Standard.memory_y() + 28.0 <= ViewMode::Standard.display_base_y());
+        assert_eq!(ViewMode::Standard.memory_y(), 440.0);
+        assert_eq!(ViewMode::Standard.display_base_y(), 480.0);
+        assert_eq!(ViewMode::Standard.window_height(), 660.0);
+        assert_eq!(
+            ViewMode::Standard.display_base_y(),
+            ViewMode::Standard.capsule_y() + 28.0 + 12.0
+        );
 
-        // Scientifica: capsule 560..588, memoria 596..624, base display 636
+        // Scientifica: capsule e memoria 560..588, base display 600 (12 pt sopra capsule che finiscono a 588)
         assert_eq!(ViewMode::Scientific.capsule_y(), 560.0);
-        assert_eq!(ViewMode::Scientific.memory_y(), 596.0);
-        assert_eq!(ViewMode::Scientific.display_base_y(), 636.0);
-        assert_eq!(ViewMode::Scientific.window_height(), 816.0);
-        assert!(ViewMode::Scientific.capsule_y() + 28.0 <= ViewMode::Scientific.memory_y());
-        assert!(ViewMode::Scientific.memory_y() + 28.0 <= ViewMode::Scientific.display_base_y());
+        assert_eq!(ViewMode::Scientific.memory_y(), 560.0);
+        assert_eq!(ViewMode::Scientific.display_base_y(), 600.0);
+        assert_eq!(ViewMode::Scientific.window_height(), 780.0);
+        assert_eq!(
+            ViewMode::Scientific.display_base_y(),
+            ViewMode::Scientific.capsule_y() + 28.0 + 12.0
+        );
 
-        // Programmatore: capsule 524..552, memoria 612..640, base display 660 invariata
+        // Programmatore: capsule e memoria 524..552, base display 660 invariata, finestra 840
         assert_eq!(ViewMode::Programmer.capsule_y(), 524.0);
-        assert_eq!(ViewMode::Programmer.memory_y(), 612.0);
+        assert_eq!(ViewMode::Programmer.memory_y(), 524.0);
         assert_eq!(ViewMode::Programmer.display_base_y(), 660.0);
         assert_eq!(ViewMode::Programmer.window_height(), 840.0);
-        assert!(ViewMode::Programmer.memory_y() + 28.0 <= ViewMode::Programmer.display_base_y());
+        // Nel Programmatore i tasti base a y = 612 finiscono a 640, quindi la base display (660) è >= 640 + 12
+        assert!(ViewMode::Programmer.display_base_y() >= 612.0 + 28.0 + 12.0);
 
-        // 3. La finestra cresce esattamente di quanto sale la base del display (36 pt in std e sci, 0 in prog)
-        let delta_h_std = ViewMode::Standard.window_height() - 660.0;
-        let delta_disp_std = ViewMode::Standard.display_base_y() - 480.0;
-        assert_eq!(delta_h_std, 36.0);
-        assert_eq!(delta_disp_std, 36.0);
-        assert_eq!(delta_h_std, delta_disp_std);
+        // 3. Rapporto display/finestra
+        assert_eq!(
+            ViewMode::Standard.window_height(),
+            ViewMode::Standard.display_base_y() + 180.0
+        );
+        assert_eq!(
+            ViewMode::Scientific.window_height(),
+            ViewMode::Scientific.display_base_y() + 180.0
+        );
+        assert_eq!(
+            ViewMode::Programmer.window_height(),
+            ViewMode::Programmer.display_base_y() + 180.0
+        );
+    }
 
-        let delta_h_sci = ViewMode::Scientific.window_height() - 780.0;
-        let delta_disp_sci = ViewMode::Scientific.display_base_y() - 600.0;
-        assert_eq!(delta_h_sci, 36.0);
-        assert_eq!(delta_disp_sci, 36.0);
-        assert_eq!(delta_h_sci, delta_disp_sci);
+    #[test]
+    fn test_fase_9m2g_quattro_operazioni_stessa_x_e_ultima_colonna() {
+        // Fase 9m2g: le quattro operazioni (+, −, ×, ÷) devono avere tutte la stessa x
+        // e trovarsi nell'ultima colonna a destra (x = 420.0) in Standard e Scientifica.
+        for &mode in &[ViewMode::Standard, ViewMode::Scientific] {
+            let specs = keypad_button_specs_for_mode(mode);
+            let op_plus = specs
+                .iter()
+                .find(|b| b.title == "+")
+                .expect("tasto + mancante");
+            let op_minus = specs
+                .iter()
+                .find(|b| b.title == "−")
+                .expect("tasto − mancante");
+            let op_mul = specs
+                .iter()
+                .find(|b| b.title == "×")
+                .expect("tasto × mancante");
+            let op_div = specs
+                .iter()
+                .find(|b| b.title == "÷")
+                .expect("tasto ÷ mancante");
 
-        let delta_h_prog = ViewMode::Programmer.window_height() - 840.0;
-        let delta_disp_prog = ViewMode::Programmer.display_base_y() - 660.0;
-        assert_eq!(delta_h_prog, 0.0);
-        assert_eq!(delta_disp_prog, 0.0);
+            // 1. Devono avere tutte la stessa x
+            assert_eq!(
+                op_plus.x, op_minus.x,
+                "x di + ({}) != x di − ({}) in {:?}",
+                op_plus.x, op_minus.x, mode
+            );
+            assert_eq!(
+                op_minus.x, op_mul.x,
+                "x di − ({}) != x di × ({}) in {:?}",
+                op_minus.x, op_mul.x, mode
+            );
+            assert_eq!(
+                op_mul.x, op_div.x,
+                "x di × ({}) != x di ÷ ({}) in {:?}",
+                op_mul.x, op_div.x, mode
+            );
+
+            // 2. Devono essere nell'ultima colonna a destra (x = 420.0, KEYPAD_COLS_SCIENTIFIC[4])
+            assert_eq!(
+                op_plus.x, 420.0,
+                "le quattro operazioni devono stare all'ultima colonna x=420 in {:?}",
+                mode
+            );
+            assert_eq!(
+                op_plus.x, KEYPAD_COLS_SCIENTIFIC[4],
+                "x delle operazioni deve coincidere con KEYPAD_COLS_SCIENTIFIC[4] in {:?}",
+                mode
+            );
+        }
+    }
+
+    #[test]
+    fn test_fase_9m2g_riga_in_alto_12_tasti_e_chiusura_512() {
+        // Fase 9m2g: in tutte e tre le viste la riga in alto (alla y delle capsule)
+        // contiene esattamente 12 tasti:
+        // 2º (1), commutatore (1), angolo (1), 5 capsule (5), 4 memoria (4) = 12 tasti.
+        // La riga parte a 16.0 e chiude esatta a 512.0.
+        for &mode in &[
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let cap_y = mode.capsule_y();
+            let mut top_row: Vec<ButtonSpec> = Vec::new();
+
+            top_row.push(second_button_spec_for_mode(mode));
+            top_row.push(toggle_button_spec(mode));
+            top_row.push(angle_button_spec_for_mode(mode, AngleMode::Deg));
+            top_row.extend(capsule_button_specs_for_mode(mode));
+            top_row.extend(memory_button_specs_for_mode(mode));
+
+            // Conteggio esatto: 12 tasti
+            assert_eq!(
+                top_row.len(),
+                12,
+                "in {:?} la riga in alto deve contenere esattamente 12 tasti",
+                mode
+            );
+
+            // Tutti i tasti devono condividere la stessa coordinata verticale y = capsule_y()
+            for btn in &top_row {
+                assert_eq!(
+                    btn.y, cap_y,
+                    "in {:?} il tasto '{}' ha y={} invece di capsule_y={}",
+                    mode, btn.title, btn.y, cap_y
+                );
+            }
+
+            // Ordinamento per coordinata x crescente
+            top_row.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
+
+            // Il primo tasto parte a 16.0
+            assert_eq!(
+                top_row.first().unwrap().x,
+                16.0,
+                "in {:?} la riga in alto deve partire a x=16.0",
+                mode
+            );
+
+            // L'ultimo tasto finisce esatto a 512.0 (x + width == 512.0)
+            let last = top_row.last().unwrap();
+            let end_x = last.x + last.width;
+            assert_eq!(
+                end_x, 512.0,
+                "in {:?} la riga in alto deve chiudere esatta a 512.0 (chiude a {})",
+                mode, end_x
+            );
+        }
+    }
+
+    #[test]
+    fn test_fase_9m2g_tasti_memoria_stessa_y_capsule_e_destra_di_rcl() {
+        // Fase 9m2g: in tutte e tre le viste i quattro tasti di memoria (MS, MR, M+, M−)
+        // stanno sulla stessa y delle capsule e a destra di RCL (x > 368.0).
+        for &mode in &[
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let cap_specs = capsule_button_specs_for_mode(mode);
+            let rcl = cap_specs
+                .iter()
+                .find(|b| b.title == "RCL")
+                .expect("tasto RCL mancante tra le capsule");
+            let rcl_right = rcl.x + rcl.width;
+            assert_eq!(
+                rcl_right, 368.0,
+                "in {:?} la capsula RCL deve terminare a x=368.0 (trovato {})",
+                mode, rcl_right
+            );
+
+            let mem_specs = memory_button_specs_for_mode(mode);
+            assert_eq!(mem_specs.len(), 4);
+
+            for mem in &mem_specs {
+                // Stessa y delle capsule
+                assert_eq!(
+                    mem.y,
+                    mode.capsule_y(),
+                    "in {:?} il tasto memoria '{}' deve avere y={}, trovato {}",
+                    mode,
+                    mem.title,
+                    mode.capsule_y(),
+                    mem.y
+                );
+                // A destra di RCL: x >= 368.0
+                assert!(
+                    mem.x >= 368.0,
+                    "in {:?} il tasto memoria '{}' (x={}) deve stare a destra di RCL (x >= 368.0)",
+                    mode,
+                    mem.title,
+                    mem.x
+                );
+                assert!(
+                    mem.x > rcl.x,
+                    "in {:?} il tasto memoria '{}' deve stare a destra di RCL",
+                    mode,
+                    mem.title
+                );
+            }
+        }
     }
 }

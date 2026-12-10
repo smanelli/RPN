@@ -136,7 +136,9 @@ mod tests {
         let r2 = rect_from_spec(&spec2, 696.0);
         assert_eq!(r2.y, 268.0, "ribaltamento (352, 76, 696) deve dare y=268");
 
-        // (y=476, h=28, win=696) -> y=192 (tasto memoria MS in vista Standard)
+        // (y=476, h=28, win=696) -> y=192: un tasto da 28 pt sulla riga x, finestra 696.
+        // (Fase 9m2g: la riga dei tasti di memoria non e' piu' a 476, ma questo test verifica
+        // solo la formula di ribaltamento: i numeri sono d'esempio, non presi dalla tavola.)
         let spec_mem = ButtonSpec {
             title: "MS",
             tooltip: "",

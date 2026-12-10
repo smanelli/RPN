@@ -1957,16 +1957,18 @@ mod macos {
                 }
             }
 
-            // 4. Sposta le 5 capsule
-            let capsule_x_start = CAPSULE_START_X_SCIENTIFIC;
-            let capsule_y = new_mode.capsule_y();
+            // 4. Sposta le 5 capsule — dalla tavola, come il tastierino: la posizione non si
+            // ricalcola qui. C'era un 8.0 scritto a mano al posto di CAPSULE_SPACING, e con la
+            // larghezza scesa a 38 le capsule finivano a passo 46 invece di 44 (9m2g).
+            let cap_specs = capsule_button_specs_for_mode(new_mode);
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
-                let x = capsule_x_start + idx as f64 * (CAPSULE_WIDTH + 8.0);
-                btn.setFrame(NSRect::new(
-                    NSPoint::new(x, capsule_y),
-                    NSSize::new(CAPSULE_WIDTH, CAPSULE_HEIGHT),
-                ));
+                if let Some(spec) = cap_specs.get(idx) {
+                    btn.setFrame(NSRect::new(
+                        NSPoint::new(spec.x, spec.y),
+                        NSSize::new(spec.width, spec.height),
+                    ));
+                }
             }
 
             // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−) nella posizione della vista:
@@ -4606,9 +4608,23 @@ mod tests {
                                 && (frame.origin.y - btn.y).abs() < 1e-3
                         })
                         .unwrap_or_else(|| {
+                            // Diagnosi: elenca i pulsanti creati sulla stessa riga, cosi' il
+                            // messaggio dice DOVE sono finiti, non solo dove li cercavamo.
+                            let mut stessa_riga: Vec<String> = all_buttons
+                                .iter()
+                                .map(|b| b.frame())
+                                .filter(|f| (f.origin.y - btn.y).abs() < 1.0)
+                                .map(|f| format!("x={:.1}", f.origin.x))
+                                .collect();
+                            stessa_riga.sort();
                             panic!(
-                                "In {mode:?}, non trovato il pulsante '{}' alle coordinate ({}, {})",
-                                btn.title, btn.x, btn.y
+                                "In {mode:?}, non trovato il pulsante '{}' alle coordinate ({}, {}); \
+                                 sulla stessa riga (y={}) ci sono: {}",
+                                btn.title,
+                                btn.x,
+                                btn.y,
+                                btn.y,
+                                stessa_riga.join(", ")
                             )
                         });
 
@@ -5275,27 +5291,27 @@ mod tests {
         assert_eq!(deg_spec.title, "DEG");
         assert!(deg_spec.tooltip.contains("radianti"));
         assert_eq!(deg_spec.shortcut, "⌥A");
-        assert_eq!(deg_spec.x, 112.0);
+        assert_eq!(deg_spec.x, 108.0);
         assert_eq!(deg_spec.y, 560.0);
-        assert_eq!(deg_spec.width, 64.0);
+        assert_eq!(deg_spec.width, 40.0);
         assert_eq!(deg_spec.height, 28.0);
 
         let rad_spec = angle_button_spec(AngleMode::Rad);
         assert_eq!(rad_spec.title, "RAD");
         assert!(rad_spec.tooltip.contains("gradi centesimali"));
         assert_eq!(rad_spec.shortcut, "⌥A");
-        assert_eq!(rad_spec.x, 112.0);
+        assert_eq!(rad_spec.x, 108.0);
         assert_eq!(rad_spec.y, 560.0);
-        assert_eq!(rad_spec.width, 64.0);
+        assert_eq!(rad_spec.width, 40.0);
         assert_eq!(rad_spec.height, 28.0);
 
         let grad_spec = angle_button_spec(AngleMode::Grad);
         assert_eq!(grad_spec.title, "GRAD");
         assert!(grad_spec.tooltip.contains("gradi"));
         assert_eq!(grad_spec.shortcut, "⌥A");
-        assert_eq!(grad_spec.x, 112.0);
+        assert_eq!(grad_spec.x, 108.0);
         assert_eq!(grad_spec.y, 560.0);
-        assert_eq!(grad_spec.width, 64.0);
+        assert_eq!(grad_spec.width, 40.0);
         assert_eq!(grad_spec.height, 28.0);
 
         // La scritta del commutatore deve ENTRARE nel tasto. A 9,5 punti era piu' larga dei
@@ -5535,10 +5551,11 @@ mod tests {
         assert_eq!(WINDOW_WIDTH_STANDARD, 528.0);
         assert_eq!(WINDOW_WIDTH_SCIENTIFIC, 528.0);
         assert_eq!(WINDOW_WIDTH_PROGRAMMER, 528.0);
-        assert_eq!(WINDOW_HEIGHT_STANDARD, 696.0);
-        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 816.0);
+        // Fase 9m2g: la riga di memoria entra in quella delle capsule, la finestra perde 36 punti
+        assert_eq!(WINDOW_HEIGHT_STANDARD, 660.0);
+        assert_eq!(WINDOW_HEIGHT_SCIENTIFIC, 780.0);
         assert_eq!(WINDOW_HEIGHT_PROGRAMMER, 840.0);
-        assert_eq!(WINDOW_HEIGHT, 696.0);
+        assert_eq!(WINDOW_HEIGHT, 660.0);
 
         // Colonne tastierino
         assert_eq!(KEYPAD_COLS_STANDARD, [16.0, 117.0, 218.0, 319.0, 420.0]);
@@ -5563,32 +5580,33 @@ mod tests {
         }
 
         // Specifiche e geometria capsule (y = 440.0 in base, y = 524.0 in scientifica/programmatore)
-        assert_eq!(CAPSULE_WIDTH, 40.0);
+        // Fase 9m2g: larghezza 38 e passo 6 per far entrare i quattro tasti di memoria sulla riga.
+        assert_eq!(CAPSULE_WIDTH, 38.0);
         assert_eq!(CAPSULE_HEIGHT, 28.0);
         assert_eq!(CAPSULE_FONT_SIZE, 12.0);
 
         let std_caps = capsule_button_specs(false);
         assert_eq!(std_caps.len(), 5);
         for cap in &std_caps {
-            assert_eq!(cap.width, 40.0);
+            assert_eq!(cap.width, 38.0);
             assert_eq!(cap.height, 28.0);
             assert_eq!(cap.font_size, 12.0);
             assert_eq!(cap.y, 440.0);
             assert!(!cap.is_orange);
         }
-        assert_eq!(std_caps[0].x, 184.0);
-        assert_eq!(std_caps[4].x, 376.0);
+        assert_eq!(std_caps[0].x, 154.0);
+        assert_eq!(std_caps[4].x, 330.0);
 
         let sci_caps = capsule_button_specs(true);
         assert_eq!(sci_caps.len(), 5);
         for cap in &sci_caps {
-            assert_eq!(cap.width, 40.0);
+            assert_eq!(cap.width, 38.0);
             assert_eq!(cap.height, 28.0);
             assert_eq!(cap.font_size, 12.0);
             assert_eq!(cap.y, 560.0);
         }
-        assert_eq!(sci_caps[0].x, 184.0);
-        assert_eq!(sci_caps[4].x, 376.0);
+        assert_eq!(sci_caps[0].x, 154.0);
+        assert_eq!(sci_caps[4].x, 330.0);
 
         // Commutatore sulla riga superiore
         let toggle_std = toggle_button_spec(ViewMode::Standard);
@@ -5596,21 +5614,21 @@ mod tests {
         assert_eq!(toggle_std.width, 40.0);
         assert_eq!(toggle_std.height, 28.0);
         assert_eq!(toggle_std.y, 440.0);
-        assert_eq!(toggle_std.x, 64.0);
+        assert_eq!(toggle_std.x, 62.0);
 
         let toggle_sci = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(toggle_sci.title, "Sci");
         assert_eq!(toggle_sci.width, 40.0);
         assert_eq!(toggle_sci.height, 28.0);
         assert_eq!(toggle_sci.y, 560.0);
-        assert_eq!(toggle_sci.x, 64.0);
+        assert_eq!(toggle_sci.x, 62.0);
 
         let toggle_prog = toggle_button_spec(ViewMode::Programmer);
         assert_eq!(toggle_prog.title, "Prog");
         assert_eq!(toggle_prog.width, 40.0);
         assert_eq!(toggle_prog.height, 28.0);
         assert_eq!(toggle_prog.y, 524.0);
-        assert_eq!(toggle_prog.x, 64.0);
+        assert_eq!(toggle_prog.x, 62.0);
 
         // Tasto 2º (primo tasto a sinistra, x = 16.0 su tutte le viste)
         let second_sci = second_button_spec(true);
@@ -5870,10 +5888,10 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 696.0);
+        assert_eq!(mode.window_height(), 660.0);
         let spec_std = toggle_button_spec(mode);
         assert_eq!(spec_std.title, "Std");
-        assert_eq!(spec_std.x, 64.0);
+        assert_eq!(spec_std.x, 62.0);
         assert_eq!(spec_std.y, 440.0);
         assert_eq!(spec_std.height, 28.0);
 
@@ -5881,10 +5899,10 @@ mod tests {
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 816.0);
+        assert_eq!(mode.window_height(), 780.0);
         let spec_sci = toggle_button_spec(mode);
         assert_eq!(spec_sci.title, "Sci");
-        assert_eq!(spec_sci.x, 64.0);
+        assert_eq!(spec_sci.x, 62.0);
         assert_eq!(spec_sci.y, 560.0);
         assert_eq!(spec_sci.height, 28.0);
 
@@ -5895,14 +5913,14 @@ mod tests {
         assert_eq!(mode.window_height(), 840.0);
         let spec_prog = toggle_button_spec(mode);
         assert_eq!(spec_prog.title, "Prog");
-        assert_eq!(spec_prog.x, 64.0);
+        assert_eq!(spec_prog.x, 62.0);
         assert_eq!(spec_prog.y, 524.0);
         assert_eq!(spec_prog.height, 28.0);
 
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width(), 528.0);
-        assert_eq!(mode.window_height(), 696.0);
+        assert_eq!(mode.window_height(), 660.0);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
@@ -7009,21 +7027,21 @@ mod tests {
         // Verifica le etichette per vista corrente
         let std_spec = toggle_button_spec(ViewMode::Standard);
         assert_eq!(std_spec.title, "Std");
-        assert_eq!(std_spec.x, 64.0);
+        assert_eq!(std_spec.x, 62.0);
         assert_eq!(std_spec.y, 440.0);
         assert_eq!(std_spec.height, 28.0);
         assert_eq!(std_spec.width, btn_w);
 
         let sci_spec = toggle_button_spec(ViewMode::Scientific);
         assert_eq!(sci_spec.title, "Sci");
-        assert_eq!(sci_spec.x, 64.0);
+        assert_eq!(sci_spec.x, 62.0);
         assert_eq!(sci_spec.y, 560.0);
         assert_eq!(sci_spec.height, 28.0);
         assert_eq!(sci_spec.width, btn_w);
 
         let prog_spec = toggle_button_spec(ViewMode::Programmer);
         assert_eq!(prog_spec.title, "Prog");
-        assert_eq!(prog_spec.x, 64.0);
+        assert_eq!(prog_spec.x, 62.0);
         assert_eq!(prog_spec.y, 524.0);
         assert_eq!(prog_spec.height, 28.0);
         assert_eq!(prog_spec.width, btn_w);
@@ -7054,7 +7072,7 @@ mod tests {
             assert_eq!(titles, ["x⇄y", "LSTx", "drop", "STO", "RCL"]);
 
             let lstx = specs.iter().find(|b| b.title == "LSTx").unwrap();
-            assert_eq!(lstx.width, 40.0);
+            assert_eq!(lstx.width, 38.0);
             assert_eq!(lstx.height, 28.0);
             assert_eq!(lstx.shortcut, "L");
             assert!(
@@ -7472,47 +7490,114 @@ mod tests {
             "Il tastierino base deve avere 25 tasti (20 standard + 5 nella quinta colonna)"
         );
 
-        // Verifica posizione del tasto EE a (420, 268): ultima delle cinque colonne da 92.
-        let ee = keypad
-            .iter()
-            .find(|b| b.title == "EE")
-            .expect("Tasto EE deve essere presente nel tastierino base");
-        assert_eq!(ee.x, 420.0, "Coordinata x di EE");
-        assert_eq!(ee.y, 268.0, "Coordinata y di EE");
-        assert_eq!(ee.width, 92.0);
-        assert_eq!(ee.height, 76.0);
-
-        // Verifica posizione dei cinque tasti della quinta colonna (integrati stile RealCalc, Fase 9r)
-        let expected_col5_keys = [
+        // Fase 9m2g (richiesta di Stefano): l'ultima colonna (x = 420) e' delle quattro
+        // operazioni; i tasti di funzione che la occupavano sono passati nella quarta (319),
+        // e Clear e Δ% si sono richiusi a sinistra. Mod resta nella riga in basso.
+        let expected_colonne = [
+            ("÷", 420.0, 352.0, 92.0, "diviso — /", "/", true),
+            ("×", 420.0, 268.0, 92.0, "moltiplicato — *", "*", true),
+            ("−", 420.0, 184.0, 92.0, "meno — -", "-", true),
+            ("+", 420.0, 100.0, 92.0, "più — +", "+", true),
+            (
+                "⌫",
+                319.0,
+                352.0,
+                92.0,
+                "cancella l'ultima cifra — ⌫ · con 2º: azzera X (CLX)",
+                "Backspace / Delete",
+                false,
+            ),
+            (
+                "EE",
+                319.0,
+                268.0,
+                92.0,
+                "notazione scientifica — ⌥N",
+                "⌥N",
+                false,
+            ),
+            (
+                "nCr",
+                319.0,
+                184.0,
+                92.0,
+                "combinazioni di Y su X — ⇧C",
+                "⇧C",
+                false,
+            ),
+            (
+                "nPr",
+                319.0,
+                100.0,
+                92.0,
+                "disposizioni di Y su X — ⇧P",
+                "⇧P",
+                false,
+            ),
+            (
+                "Clear",
+                218.0,
+                352.0,
+                92.0,
+                "azzera tutto — Esc",
+                "Esc",
+                false,
+            ),
+            (
+                "Δ%",
+                117.0,
+                352.0,
+                92.0,
+                "variazione percentuale — ⌥%",
+                "⌥%",
+                false,
+            ),
             (
                 "Mod",
                 268.0,
                 16.0,
+                76.0,
                 "resto con il segno del divisore — m",
                 "m",
+                false,
             ),
-            ("nPr", 420.0, 100.0, "disposizioni di Y su X — ⇧P", "⇧P"),
-            ("nCr", 420.0, 184.0, "combinazioni di Y su X — ⇧C", "⇧C"),
-            ("EE", 420.0, 268.0, "notazione scientifica — ⌥N", "⌥N"),
-            ("Δ%", 218.0, 352.0, "variazione percentuale — ⌥%", "⌥%"),
         ];
-        for (title, exp_x, exp_y, exp_tooltip, exp_shortcut) in expected_col5_keys {
+        for (title, exp_x, exp_y, exp_w, exp_tooltip, exp_shortcut, exp_orange) in expected_colonne
+        {
             let btn = keypad
                 .iter()
                 .find(|b| b.title == title)
-                .unwrap_or_else(|| panic!("Tasto {title} non trovato nella quinta colonna"));
+                .unwrap_or_else(|| panic!("Tasto {title} non trovato nel tastierino"));
             assert_eq!(btn.x, exp_x, "Coordinata x del tasto {title}");
             assert_eq!(btn.y, exp_y, "Coordinata y del tasto {title}");
-            // MOD sta nella riga in basso (celle da 76), gli altri nella quinta colonna (92).
-            let atteso = if btn.y == 16.0 { 76.0 } else { 92.0 };
-            assert_eq!(btn.width, atteso, "Larghezza del tasto {title}");
+            assert_eq!(btn.width, exp_w, "Larghezza del tasto {title}");
             assert_eq!(btn.height, 76.0);
             assert_eq!(btn.tooltip, exp_tooltip, "Tooltip errato per {title}");
             assert_eq!(btn.shortcut, exp_shortcut, "Scorciatoia errata per {title}");
-            assert!(!btn.is_orange, "Tasto {title} non deve essere arancione");
+            assert_eq!(
+                btn.is_orange, exp_orange,
+                "Arancione errato per {title}: le quattro operazioni sono arancioni, i tasti di funzione no"
+            );
+        }
+
+        // Le operazioni e i tasti di funzione passano dalla mappa delle azioni; ⌫ e Clear no
+        // (hanno un ramo proprio nel dispatch delle UI, e azzerano invece di applicare un'operazione).
+        for t in ["+", "−", "×", "÷", "EE", "nCr", "nPr", "Δ%", "Mod"] {
             assert!(
-                action_to_op(btn.title).is_some(),
-                "Azione valida per {title}"
+                action_to_op(t).is_some(),
+                "la mappa delle azioni deve conoscere {t}"
+            );
+        }
+
+        // La richiesta asserita come regola: / * - + tutte nella stessa ultima colonna.
+        for op in ["+", "−", "×", "÷"] {
+            let btn = keypad
+                .iter()
+                .find(|b| b.title == op)
+                .unwrap_or_else(|| panic!("operazione {op} presente"));
+            assert_eq!(
+                btn.x, 420.0,
+                "l'operazione {op} deve stare nell'ultima colonna (420)"
             );
         }
 

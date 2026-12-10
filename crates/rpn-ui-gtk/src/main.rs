@@ -310,14 +310,16 @@ mod tests {
         assert!(!mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 696);
+        // Fase 9m2g: i quattro tasti di memoria entrano nella riga delle capsule,
+        // la riga di memoria sparisce e la finestra perde 36 punti (696 -> 660).
+        assert_eq!(mode.window_height() as i32, 660);
         assert_eq!(toggle_button_spec(mode).title, "Std");
 
         mode = mode.cycle();
         assert!(mode.is_scientific());
         assert!(!mode.is_programmer());
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 816);
+        assert_eq!(mode.window_height() as i32, 780);
         assert_eq!(toggle_button_spec(mode).title, "Sci");
 
         mode = mode.cycle();
@@ -330,7 +332,7 @@ mod tests {
         mode = mode.cycle();
         assert_eq!(mode, ViewMode::Standard);
         assert_eq!(mode.window_width() as i32, 528);
-        assert_eq!(mode.window_height() as i32, 696);
+        assert_eq!(mode.window_height() as i32, 660);
         assert_eq!(toggle_button_spec(mode).title, "Std");
     }
 
@@ -1314,12 +1316,12 @@ button.calc-btn.second-btn.second-btn-active label {
     color: #ffcc00;
 }
 
-/* Capsule (40x28, 12px font) */
+/* Capsule (38x28, 12px font). La misura viene dalla tavola (9m2g). */
 button.calc-btn.capsule-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 8px;
-    min-width: 40px;
+    min-width: 38px;
     min-height: 28px;
     padding: 0;
 }
@@ -1336,12 +1338,13 @@ button.calc-btn.sci-btn {
     border-radius: 12px;
 }
 
-/* Commutatore angolare Deg/Rad/Grad (64x28, 11px font) */
+/* Commutatore angolare Deg/Rad/Grad (40x28). La misura viene dalla tavola (9m2g):
+   GRAD misura 33,60 pt, il tasto era 64 perche' un test lo dimensionava sul tooltip. */
 button.calc-btn.angle-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 8px;
-    min-width: 64px;
+    min-width: 40px;
     min-height: 28px;
 }
 
@@ -1349,13 +1352,13 @@ button.calc-btn.angle-btn.angle-muted label {
     color: #8e8e93;
 }
 
-/* Tasti basi numeriche (70x28, 13px font). Le misure vengono dalla tavola: un
+/* Tasti basi numeriche (118x28, 13px font). Le misure vengono dalla tavola: un
    minimo scritto qui vince sul set_size_request e copre il tasto di memoria accanto (9m2b). */
 button.calc-btn.base-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 10px;
-    min-width: 70px;
+    min-width: 118px;
     min-height: 28px;
 }
 

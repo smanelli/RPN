@@ -19,13 +19,13 @@ use crate::prefs::{
     save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
 };
 use crate::spec::{
-    BASE_BUTTON_HEIGHT, BASE_BUTTON_WIDTH, BIT_BUTTON_HEIGHT, BIT_BUTTON_WIDTH,
-    BORDER_WIDTH_BUTTON, ButtonSpec, CAPSULES, COLOR_BLACK, COLOR_WHITE, CORNER_RADIUS_ANGLE,
-    CORNER_RADIUS_BASE, CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE, CORNER_RADIUS_DISPLAY_ROW_X,
-    CORNER_RADIUS_MENU, CORNER_RADIUS_SECOND, CORNER_RADIUS_STANDARD, CORNER_RADIUS_TOGGLE,
-    DARK_BUTTON_ACTIVE, DARK_BUTTON_BG, DARK_BUTTON_HOVER, DARK_DISPLAY_PREFIX,
-    DARK_DISPLAY_SEPARATOR, DARK_MENU_BUTTON_BG, DARK_WINDOW_BG, DISPLAY_MARGIN_BOTTOM,
-    DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP, DISPLAY_PREFIX_MIN_WIDTH,
+    ANGLE_BUTTON_WIDTH, BASE_BUTTON_HEIGHT, BASE_BUTTON_WIDTH, BIT_BUTTON_HEIGHT, BIT_BUTTON_WIDTH,
+    BORDER_WIDTH_BUTTON, ButtonSpec, CAPSULE_WIDTH, CAPSULES, COLOR_BLACK, COLOR_WHITE,
+    CORNER_RADIUS_ANGLE, CORNER_RADIUS_BASE, CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE,
+    CORNER_RADIUS_DISPLAY_ROW_X, CORNER_RADIUS_MENU, CORNER_RADIUS_SECOND, CORNER_RADIUS_STANDARD,
+    CORNER_RADIUS_TOGGLE, DARK_BUTTON_ACTIVE, DARK_BUTTON_BG, DARK_BUTTON_HOVER,
+    DARK_DISPLAY_PREFIX, DARK_DISPLAY_SEPARATOR, DARK_MENU_BUTTON_BG, DARK_WINDOW_BG,
+    DISPLAY_MARGIN_BOTTOM, DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP, DISPLAY_PREFIX_MIN_WIDTH,
     DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST,
     DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN,
     FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD,
@@ -190,12 +190,12 @@ button.calc-btn.second-btn.second-btn-active label {{
     color: {sec_act_text};
 }}
 
-/* Capsule (40x28, 12px font) */
+/* Capsule ({capsule_w:.0}x28, 12px font). La misura viene dalla tavola (9m2g). */
 button.calc-btn.capsule-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_cap:.0}px;
-    min-width: 40px;
+    min-width: {capsule_w:.0}px;
     min-height: 28px;
     padding: 0;
 }}
@@ -212,12 +212,13 @@ button.calc-btn.sci-btn {{
     border-radius: {radius_std:.0}px;
 }}
 
-/* Commutatore angolare Deg/Rad/Grad (64x28, 11px font) */
+/* Commutatore angolare Deg/Rad/Grad ({angle_w:.0}x28). La misura viene dalla tavola (9m2g):
+   GRAD misura 33,60 pt, il tasto era 64 perche' un test lo dimensionava sul tooltip. */
 button.calc-btn.angle-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_ang:.0}px;
-    min-width: 64px;
+    min-width: {angle_w:.0}px;
     min-height: 28px;
 }}
 
@@ -525,6 +526,8 @@ button.calc-btn.font-9 label {{
         radius_bit = CORNER_RADIUS_BIT,
         base_w = BASE_BUTTON_WIDTH,
         base_h = BASE_BUTTON_HEIGHT,
+        capsule_w = CAPSULE_WIDTH,
+        angle_w = ANGLE_BUTTON_WIDTH,
         bit_w = BIT_BUTTON_WIDTH,
         bit_h = BIT_BUTTON_HEIGHT,
         btn_border_w = BORDER_WIDTH_BUTTON,

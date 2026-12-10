@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-tmp="$(mktemp -t dump.XXXXXX).json"
+mkdir -p target/dumps
+tmp="target/dumps/dump_check.json"
 trap 'rm -f "$tmp"' EXIT
 
 cargo run -q -p rpn-layout --example dump_layout -- "$tmp" >/dev/null

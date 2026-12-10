@@ -8,10 +8,10 @@
 pub const WINDOW_WIDTH_STANDARD: f64 = 528.0;
 pub const WINDOW_WIDTH_SCIENTIFIC: f64 = 528.0;
 pub const WINDOW_WIDTH_PROGRAMMER: f64 = 528.0;
-pub const WINDOW_HEIGHT_STANDARD: f64 = 696.0;
-pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 816.0;
+pub const WINDOW_HEIGHT_STANDARD: f64 = 660.0;
+pub const WINDOW_HEIGHT_SCIENTIFIC: f64 = 780.0;
 pub const WINDOW_HEIGHT_PROGRAMMER: f64 = 840.0;
-pub const WINDOW_HEIGHT: f64 = 696.0;
+pub const WINDOW_HEIGHT: f64 = 660.0;
 
 // Colonne del tastierino.
 //
@@ -77,19 +77,19 @@ pub const SCI_ROW_2_Y: f64 = 492.0;
 pub const SCI_ENTER_BUTTON_WIDTH: f64 = 160.0;
 
 // Riga delle capsule
-pub const CAPSULE_WIDTH: f64 = 40.0;
+pub const CAPSULE_WIDTH: f64 = 38.0;
 pub const CAPSULE_HEIGHT: f64 = 28.0;
 pub const CAPSULE_FONT_SIZE: f64 = 12.0;
-pub const CAPSULE_SPACING: f64 = 8.0;
+pub const CAPSULE_SPACING: f64 = 6.0;
 pub const CAPSULE_Y_STANDARD: f64 = 440.0;
 pub const CAPSULE_Y_SCIENTIFIC: f64 = 560.0;
 pub const CAPSULE_Y_PROGRAMMER: f64 = 524.0;
-pub const CAPSULE_START_X_STANDARD: f64 = 184.0;
-pub const CAPSULE_START_X_SCIENTIFIC: f64 = 184.0;
-pub const CAPSULE_START_X_PROGRAMMER: f64 = 184.0;
+pub const CAPSULE_START_X_STANDARD: f64 = 154.0;
+pub const CAPSULE_START_X_SCIENTIFIC: f64 = 154.0;
+pub const CAPSULE_START_X_PROGRAMMER: f64 = 154.0;
 
 // Commutatore della vista (Std / Sci / Prog)
-pub const TOGGLE_BUTTON_X: f64 = 64.0;
+pub const TOGGLE_BUTTON_X: f64 = 62.0;
 pub const TOGGLE_BUTTON_HEIGHT: f64 = 28.0;
 pub const TOGGLE_BUTTON_FONT_SIZE: f64 = 11.0;
 pub const TOGGLE_BUTTON_MARGIN: f64 = 15.0;
@@ -112,34 +112,29 @@ pub const BASE_SECOND_BUTTON_WIDTH: f64 = 40.0;
 pub const BASE_SECOND_BUTTON_HEIGHT: f64 = 28.0;
 
 /// Riga dei quattro tasti di memoria (MS, MR, M+, M−)
-pub const MEMORY_BUTTON_WIDTH: f64 = 40.0;
+pub const MEMORY_BUTTON_WIDTH: f64 = 30.0;
 pub const MEMORY_BUTTON_HEIGHT: f64 = 28.0;
-pub const MEMORY_BUTTON_Y_STANDARD: f64 = 476.0;
-pub const MEMORY_BUTTON_Y_SCIENTIFIC: f64 = 596.0;
-pub const MEMORY_BUTTON_Y_PROGRAMMER: f64 = 612.0;
-/// In Standard e Scientifica la riga di memoria ha una fascia propria e sta a sinistra, sotto il
-/// display. Nel Programmatore condivide la fascia con i tasti base, che restano a sinistra: i quattro
-/// di memoria stanno **raggruppati a destra** (richiesta di Stefano, 10/12/2026), dopo il gruppo
-/// delle basi che finisce a 320.
-pub const MEMORY_BUTTON_COLS: [f64; 4] = [184.0, 232.0, 280.0, 328.0];
-/// Posizioni della riga di memoria nel Programmatore: raggruppata a destra, dopo i tasti base.
-pub const MEMORY_BUTTON_COLS_PROGRAMMER: [f64; 4] = [328.0, 376.0, 424.0, 472.0];
+pub const MEMORY_BUTTON_Y_STANDARD: f64 = CAPSULE_Y_STANDARD;
+pub const MEMORY_BUTTON_Y_SCIENTIFIC: f64 = CAPSULE_Y_SCIENTIFIC;
+pub const MEMORY_BUTTON_Y_PROGRAMMER: f64 = CAPSULE_Y_PROGRAMMER;
+/// Fase 9m2g: in tutte le viste i quattro tasti di memoria stanno sulla riga delle capsule,
+/// a destra di RCL (374..512).
+pub const MEMORY_BUTTON_COLS: [f64; 4] = [374.0, 410.0, 446.0, 482.0];
+/// Posizioni della riga di memoria nel Programmatore: identiche alle altre viste (Fase 9m2g).
+pub const MEMORY_BUTTON_COLS_PROGRAMMER: [f64; 4] = [374.0, 410.0, 446.0, 482.0];
 
 // Display e separatori
 pub const DISPLAY_WIDTH_STANDARD: f64 = 496.0;
 pub const DISPLAY_WIDTH_SCIENTIFIC: f64 = 496.0;
-pub const DISPLAY_BASE_Y_STANDARD: f64 = 516.0;
-pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 636.0;
+pub const DISPLAY_BASE_Y_STANDARD: f64 = 480.0;
+pub const DISPLAY_BASE_Y_SCIENTIFIC: f64 = 600.0;
 pub const DISPLAY_BASE_Y_PROGRAMMER: f64 = 660.0;
 
 // Commutatore unità angolare (deg / rad / grad) sulla riga delle capsule
-//
-// Fase 9t: la larghezza resta 64 (allargarla a 72 sposterebbe le capsule e
-// romperebbe l'allineamento della riga superiore fra le tre viste), ma il carattere
-// scende da 11 a 9: "DEG rad grad" a 11 punti sforava la larghezza e veniva tagliato.
-pub const ANGLE_BUTTON_X: f64 = 112.0;
+// Fase 9m2g: larghezza a 40 pt (GRAD misura 33,60 pt, margine 6,40 pt)
+pub const ANGLE_BUTTON_X: f64 = 108.0;
 pub const ANGLE_BUTTON_Y: f64 = 524.0;
-pub const ANGLE_BUTTON_WIDTH: f64 = 64.0;
+pub const ANGLE_BUTTON_WIDTH: f64 = 40.0;
 pub const ANGLE_BUTTON_HEIGHT: f64 = 28.0;
 // Misura normale: il tasto mostra solo la modalita' corrente ("DEG", "RAD", "GRAD"),
 // quindi non serve rimpicciolire il carattere per far entrare tre parole.
@@ -157,11 +152,12 @@ pub const BIT_OP_BUTTON_HEIGHT: f64 = 42.0;
 pub const BIT_OP_BUTTON_X: f64 = 16.0;
 pub const BIT_OP_ROWS_Y: [f64; 9] = [466.0, 416.0, 366.0, 316.0, 266.0, 216.0, 166.0, 116.0, 66.0];
 
-// Vista programmatore: tasti selezione base (HEX, DEC, OCT, BIN, y = 612.0, condividono la riga con la memoria)
-pub const BASE_BUTTON_WIDTH: f64 = 70.0;
+// Vista programmatore: tasti selezione base (HEX, DEC, OCT, BIN, y = 612.0)
+// Fase 9m2g: la riga torna ai soli tasti base, che si riallargano da 70 a 118 (4*118 + 3*8 = 496, 16..512)
+pub const BASE_BUTTON_WIDTH: f64 = 118.0;
 pub const BASE_BUTTON_HEIGHT: f64 = 28.0;
 pub const BASE_BUTTON_Y: f64 = 612.0;
-pub const BASE_BUTTON_STEP: f64 = 84.0;
+pub const BASE_BUTTON_STEP: f64 = 126.0;
 
 // Vista programmatore: riga dei 64 bit (y = 564.0)
 pub const BIT_ROW_Y: f64 = 564.0;

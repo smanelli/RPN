@@ -1480,23 +1480,32 @@ mod tests {
     #[test]
     fn test_coordinate_conversion_to_win_y() {
         // Standard window: height = 696
-        // Keypad row 0: y = 16, height = 76 => win_y = 696 - 16 - 76 = 604
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 604);
+        // Keypad row 0: y = 16, height = 76 => win_y = 660 - 16 - 76 = 568
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 16.0, 76.0), 568);
 
-        // Keypad row 4: y = 352, height = 76 => win_y = 696 - 352 - 76 = 268
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 268);
+        // Keypad row 4: y = 352, height = 76 => win_y = 660 - 352 - 76 = 232
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 352.0, 76.0), 232);
 
-        // Capsules: y = 440, height = 28 => win_y = 696 - 440 - 28 = 228
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 228);
+        // Capsules: y = 440, height = 28 => win_y = 660 - 440 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 440.0, 28.0), 192);
 
-        // Memory keys Standard: y = 476, height = 28 => win_y = 696 - 476 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_STANDARD, 476.0, 28.0), 192);
+        // Fase 9m2g: i tasti di memoria stanno SULLA riga delle capsule (all'altezza di RCL),
+        // quindi non sono piu' un caso a parte: il loro ribaltamento coincide con quello sopra.
+        assert_eq!(MEMORY_BUTTON_Y_STANDARD, CAPSULE_Y_STANDARD);
+        assert_eq!(
+            to_win_y(WINDOW_HEIGHT_STANDARD, MEMORY_BUTTON_Y_STANDARD, 28.0),
+            192
+        );
 
-        // Scientific window: height = 816, capsules a 560 => win_y = 816 - 560 - 28 = 228
-        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 560.0, 28.0), 228);
+        // Scientific window: height = 780, capsules a 560 => win_y = 780 - 560 - 28 = 192
+        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 560.0, 28.0), 192);
 
-        // Memory keys Scientific: y = 596, height = 28 => win_y = 816 - 596 - 28 = 192
-        assert_eq!(to_win_y(WINDOW_HEIGHT_SCIENTIFIC, 596.0, 28.0), 192);
+        // Anche nella scientifica la riga di memoria e' quella delle capsule.
+        assert_eq!(MEMORY_BUTTON_Y_SCIENTIFIC, CAPSULE_Y_SCIENTIFIC);
+        assert_eq!(
+            to_win_y(WINDOW_HEIGHT_SCIENTIFIC, MEMORY_BUTTON_Y_SCIENTIFIC, 28.0),
+            192
+        );
     }
 
     #[test]
@@ -1835,13 +1844,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(96), 1.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 96),
-            (528, 696),
-            "96 DPI: Standard 528x696"
+            (528, 660),
+            "96 DPI: Standard 528x660"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 96),
-            (528, 816),
-            "96 DPI: Scientifica 528x816"
+            (528, 780),
+            "96 DPI: Scientifica 528x780"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 96),
@@ -1853,13 +1862,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(144), 1.5);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 144),
-            (792, 1044),
-            "144 DPI (150%): Standard 792x1044"
+            (792, 990),
+            "144 DPI (150%): Standard 792x990"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 144),
-            (792, 1224),
-            "144 DPI (150%): Scientifica 792x1224"
+            (792, 1170),
+            "144 DPI (150%): Scientifica 792x1170"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 144),
@@ -1871,13 +1880,13 @@ mod tests {
         assert_eq!(dpi_scale_factor(192), 2.0);
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Standard, 192),
-            (1056, 1392),
-            "192 DPI (200%): Standard 1056x1392"
+            (1056, 1320),
+            "192 DPI (200%): Standard 1056x1320"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Scientific, 192),
-            (1056, 1632),
-            "192 DPI (200%): Scientifica 1056x1632"
+            (1056, 1560),
+            "192 DPI (200%): Scientifica 1056x1560"
         );
         assert_eq!(
             scaled_window_dimensions_for_view(ViewMode::Programmer, 192),
@@ -2155,7 +2164,7 @@ mod tests {
                     "in {mode:?} y di '{label}' mismatch"
                 );
                 assert_eq!(
-                    k.spec.width, 40.0,
+                    k.spec.width, MEMORY_BUTTON_WIDTH,
                     "in {mode:?} width di '{label}' mismatch"
                 );
                 assert_eq!(
