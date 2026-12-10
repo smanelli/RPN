@@ -498,13 +498,11 @@ pub mod win {
 
         /// L'id del tasto che esegue questa azione nella vista corrente, se ce n'e' uno.
         fn key_id_for_action(&self, action_str: &str) -> Option<&'static str> {
-            interactive_keys_for_view(
+            crate::spec::key_id_for_action(
                 self.controller.view_mode,
                 self.controller.engine.angle_mode(),
+                action_str,
             )
-            .into_iter()
-            .find(|key| key.spec.title == action_str || key.secondary_label == Some(action_str))
-            .map(|key| key.id)
         }
 
         /// Accende il lampo sul tasto che esegue l'azione e lo programma per lo spegnimento:

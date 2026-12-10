@@ -1451,6 +1451,13 @@ impl AppController {
                 self.toggle_view();
                 return;
             }
+            "HEX" | "DEC" | "OCT" | "BIN" => {
+                drop(pending);
+                drop(engine);
+                drop(buffer);
+                self.handle_base_action(action);
+                return;
+            }
             _ => {
                 handle_action_core(
                     &mut engine,
@@ -1550,10 +1557,17 @@ impl AppController {
     /// qui: per `KEY_PRESS_FLASH_MS` la classe `key-flash` tiene acceso il colore premuto.
     fn flash_press_for_action(&self, action: &str) {
         let buttons = self.0.key_buttons.borrow();
-        if let Some((_, button)) = buttons
-            .iter()
-            .find(|(azione, button)| azione == action && button.is_visible())
-        {
+        if let Some((_, button)) = buttons.iter().find(|(azione, button)| {
+            (azione == action
+                || (azione == "toggle_view"
+                    && matches!(action, "view_toggle" | "Std" | "Sci" | "Prog"))
+                || (azione == "deg_rad_toggle"
+                    && matches!(action, "Deg" | "Rad" | "Grad" | "DEG" | "RAD" | "GRAD"))
+                || (azione == "2º" && matches!(action, "second" | "2º"))
+                || (azione == "C_hex" && matches!(action, "C" | "c" | "C_hex"))
+                || (azione == "⌫" && matches!(action, "CLX" | "clx" | "CLx")))
+                && button.is_visible()
+        }) {
             flash_key(button);
         }
     }
@@ -2044,34 +2058,66 @@ pub fn build_ui(
     });
 
     // Collega l'azione del commutatore di vista
+    controller
+        .0
+        .key_buttons
+        .borrow_mut()
+        .push(("toggle_view".to_string(), toggle_btn.clone()));
     let ctrl_for_toggle = controller.clone();
     toggle_btn.connect_clicked(move |_| {
-        ctrl_for_toggle.toggle_view();
+        ctrl_for_toggle.handle_action("toggle_view");
     });
 
     // Collega l'azione del commutatore di unità angolare
+    controller
+        .0
+        .key_buttons
+        .borrow_mut()
+        .push(("deg_rad_toggle".to_string(), angle_button.clone()));
     let ctrl_for_angle = controller.clone();
     angle_button.connect_clicked(move |_| {
-        ctrl_for_angle.toggle_angle_mode();
+        ctrl_for_angle.handle_action("deg_rad_toggle");
     });
 
-    // Collega l'azione del tasto seconda funzione (2º)
+    // Collega l'azione del tasto seconda funzione (2º) attraverso l'imbuto handle_action
+    controller
+        .0
+        .key_buttons
+        .borrow_mut()
+        .push(("2º".to_string(), second_button.clone()));
     let ctrl_for_sec = controller.clone();
     second_button.connect_clicked(move |_| {
-        ctrl_for_sec.toggle_second_function();
+        ctrl_for_sec.handle_action("2º");
     });
 
     // Collega i 4 selettori di base
-    for btn in &programmer_base_buttons {
+    for (idx, btn) in programmer_base_buttons.iter().enumerate() {
+        let spec = &base_button_specs()[idx];
+        controller
+            .0
+            .key_buttons
+            .borrow_mut()
+            .push((spec.title.to_string(), btn.clone()));
+        controller
+            .0
+            .key_buttons
+            .borrow_mut()
+            .push((spec.shortcut.to_string(), btn.clone()));
         let ctrl = controller.clone();
         let base_name = btn.label().unwrap_or_default().to_string();
         btn.connect_clicked(move |_| {
-            ctrl.handle_base_action(&base_name);
+            ctrl.handle_action(&base_name);
         });
     }
 
     // Collega i 64 pulsanti bit (0 è bit 63, 63 è bit 0)
     for (idx, btn) in programmer_bit_buttons.iter().enumerate() {
+        let shortcut = rpn_layout::BIT_SHORTCUTS[idx];
+        controller
+            .0
+            .key_buttons
+            .borrow_mut()
+            .push((shortcut.to_string(), btn.clone()));
         let ctrl = controller.clone();
         let bit = (63 - idx) as u8;
         btn.connect_clicked(move |_| {
@@ -2092,6 +2138,17 @@ pub fn build_ui(
         btn.connect_clicked(move |_| {
             ctrl.handle_sci_click(slot);
         });
+
+        controller
+            .0
+            .key_buttons
+            .borrow_mut()
+            .push((s.level1_title.to_string(), btn.clone()));
+        controller
+            .0
+            .key_buttons
+            .borrow_mut()
+            .push((s.level2_title.to_string(), btn.clone()));
 
         created_sci_buttons.push(btn);
     }
@@ -2160,6 +2217,16 @@ pub fn build_ui(
                 b.connect_clicked(move |_| {
                     ctrl.handle_action("⌫");
                 });
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("⌫".to_string(), b.clone()));
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("CLX".to_string(), b.clone()));
                 btn_backspace = b.clone();
                 b
             }
@@ -2173,6 +2240,16 @@ pub fn build_ui(
                 b.connect_clicked(move |_| {
                     ctrl.handle_action("1");
                 });
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("1".to_string(), b.clone()));
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("π".to_string(), b.clone()));
                 btn_one = b.clone();
                 b
             }
@@ -2186,6 +2263,16 @@ pub fn build_ui(
                 b.connect_clicked(move |_| {
                     ctrl.handle_action("2");
                 });
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("2".to_string(), b.clone()));
+                controller
+                    .0
+                    .key_buttons
+                    .borrow_mut()
+                    .push(("e".to_string(), b.clone()));
                 btn_two = b.clone();
                 b
             }

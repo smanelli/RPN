@@ -35,12 +35,11 @@ mod macos {
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
         NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
         NSAutoresizingMaskOptions, NSBackingStoreType, NSBezelStyle, NSBox, NSBoxType, NSButton,
-        NSButtonType, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent,
-        NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontWeightRegular,
-        NSForegroundColorAttributeName, NSLineBreakMode, NSMenu, NSMenuItem,
-        NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSPasteboard,
-        NSPasteboardTypeString, NSResponder, NSTextAlignment, NSTextField, NSView, NSWindow,
-        NSWindowStyleMask,
+        NSColor, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
+        NSFont, NSFontAttributeName, NSFontWeightRegular, NSForegroundColorAttributeName,
+        NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle,
+        NSParagraphStyleAttributeName, NSPasteboard, NSPasteboardTypeString, NSResponder,
+        NSTextAlignment, NSTextField, NSView, NSWindow, NSWindowStyleMask,
     };
     use objc2_foundation::{
         MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
@@ -216,6 +215,29 @@ mod macos {
         };
         button.setBezelColor(Some(&bezel));
         button.setAttributedTitle(&attr_title);
+        if let Some(key) = button.downcast_ref::<RpnKeyButton>() {
+            let eff = button.effectiveAppearance();
+            let app = if is_dark_appearance(&eff) {
+                ThemeAppearance::Dark
+            } else {
+                ThemeAppearance::Light
+            };
+            let state = if is_active {
+                KeyVisualState::Active
+            } else {
+                KeyVisualState::Rest
+            };
+            key.ivars().style.set(role_style(key.role(), app, state));
+            if let Some(layer) = key.layer() {
+                let style = key.style();
+                if let Some(bordo) = style.border {
+                    layer.setBorderWidth(style.border_width as f64);
+                    layer.setBorderColor(Some(&key_color(bordo).CGColor()));
+                } else {
+                    layer.setBorderWidth(0.0);
+                }
+            }
+        }
     }
 
     /// Crea il titolo attribuito per il tasto dell'angolo che mostra tutti e tre gli stati (`deg`, `rad`, `grad`),
@@ -937,25 +959,25 @@ mod macos {
             /// Action per commutare ciclicamente la vista (Standard -> Scientifica -> Programmatore -> Standard).
             #[unsafe(method(toggleView:))]
             fn toggle_view_action(&self, _sender: Option<&AnyObject>) {
-                self.toggle_view();
+                self.handle_action("toggle_view");
             }
 
             /// Action per commutare la vista (compatibilità con menu/selettori esistenti).
             #[unsafe(method(toggleScientific:))]
             fn toggle_scientific_action(&self, _sender: Option<&AnyObject>) {
-                self.toggle_view();
+                self.handle_action("toggle_view");
             }
 
             /// Action per commutare la seconda funzione (2º).
             #[unsafe(method(toggleSecondFunction:))]
             fn toggle_second_function_action(&self, _sender: Option<&AnyObject>) {
-                self.toggle_second_function();
+                self.handle_action("2º");
             }
 
             /// Action per commutare gradi e radianti (Deg / Rad).
             #[unsafe(method(toggleAngleMode:))]
             fn toggle_angle_mode_action(&self, _sender: Option<&AnyObject>) {
-                self.toggle_angle_mode();
+                self.handle_action("deg_rad_toggle");
             }
 
             /// Action per commutare ciclicamente l'aspetto (Sistema -> Chiaro -> Scuro -> Sistema).
@@ -1345,6 +1367,18 @@ mod macos {
             self.ivars().action
         }
 
+        /// Il ruolo visuale di questo tasto.
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub(crate) fn role(&self) -> KeyRole {
+            self.ivars().role
+        }
+
+        /// Lo stile corrente di questo tasto.
+        #[cfg_attr(not(test), allow(dead_code))]
+        pub(crate) fn style(&self) -> KeyStyle {
+            self.ivars().style.get()
+        }
+
         /// Registra l'azione che questo tasto esegue col 2º armato.
         pub(crate) fn set_second_action(&self, action: &'static str) {
             self.ivars().second_action.set(Some(action));
@@ -1352,7 +1386,38 @@ mod macos {
 
         /// Vero se e' questo il tasto che esegue quell'azione, a un livello o all'altro.
         pub(crate) fn matches_action(&self, action: &str) -> bool {
-            self.ivars().action == action || self.ivars().second_action.get() == Some(action)
+            if self.ivars().action == action || self.ivars().second_action.get() == Some(action) {
+                return true;
+            }
+            if self.ivars().action.eq_ignore_ascii_case(action) {
+                return true;
+            }
+            if self.ivars().role == KeyRole::Angle
+                && matches!(
+                    action,
+                    "deg_rad_toggle" | "Deg" | "Rad" | "Grad" | "DEG" | "RAD" | "GRAD"
+                )
+            {
+                return true;
+            }
+            if self.ivars().role == KeyRole::Toggle
+                && matches!(
+                    action,
+                    "toggle_view" | "view_toggle" | "Std" | "Sci" | "Prog"
+                )
+            {
+                return true;
+            }
+            if self.ivars().role == KeyRole::Second && matches!(action, "2º" | "second") {
+                return true;
+            }
+            if self.ivars().action == "C_hex" && matches!(action, "C" | "c" | "C_hex") {
+                return true;
+            }
+            if self.ivars().action == "⌫" && matches!(action, "CLX" | "clx" | "CLx") {
+                return true;
+            }
+            false
         }
 
         /// Riapplica lo stile del ruolo per lo stato dato (a riposo o attivo).
@@ -1736,10 +1801,32 @@ mod macos {
         /// bezel nativo) non si accende niente, e non e' un difetto da mascherare: quei
         /// tasti non sanno mostrare il colore «premuto» del ruolo.
         pub(crate) fn flash_press_for_action(&self, action: &str) {
+            let singoli = [
+                self.ivars().toggle_button.borrow().as_ref().cloned(),
+                self.ivars().second_button.borrow().as_ref().cloned(),
+                self.ivars().angle_button.borrow().as_ref().cloned(),
+            ];
+            for opt_btn in singoli.iter().flatten() {
+                if opt_btn.isHidden() {
+                    continue;
+                }
+                if let Some(key) = opt_btn.downcast_ref::<RpnKeyButton>()
+                    && key.matches_action(action)
+                {
+                    key.press_feedback();
+                    key.schedule_restore();
+                    return;
+                }
+            }
+
             let gruppi = [
                 self.ivars().keypad_buttons.borrow(),
                 self.ivars().capsule_buttons.borrow(),
                 self.ivars().scientific_buttons.borrow(),
+                self.ivars().programmer_hex_buttons.borrow(),
+                self.ivars().programmer_bit_op_buttons.borrow(),
+                self.ivars().programmer_base_buttons.borrow(),
+                self.ivars().programmer_bit_buttons.borrow(),
             ];
             for gruppo in gruppi.iter() {
                 for button in gruppo.iter() {
@@ -1786,7 +1873,7 @@ mod macos {
 
         /// Applica la modalità della vista specificata riposizionando i widget, ridimensionando la finestra
         /// e aggiornando il motore. Se `save_pref` è true, memorizza la modalità su `NSUserDefaults`.
-        fn apply_view_mode(&self, new_mode: ViewMode, save_pref: bool) {
+        pub(crate) fn apply_view_mode(&self, new_mode: ViewMode, save_pref: bool) {
             *self.ivars().view_mode.borrow_mut() = new_mode;
 
             // Se attivo, disarma il tasto 2º al cambio di vista
@@ -2009,6 +2096,7 @@ mod macos {
         }
 
         /// Alias per toggle_view per compatibilità con il responder chain.
+        #[allow(dead_code)]
         fn toggle_scientific(&self) {
             self.toggle_view();
         }
@@ -2256,14 +2344,15 @@ mod macos {
                         | ("BIN", Base::Bin)
                 );
                 if let Some(tasto) = btn.downcast_ref::<RpnKeyButton>() {
-                    tasto.set_visual_state(
-                        appearance,
-                        if is_active {
-                            KeyVisualState::Active
-                        } else {
-                            KeyVisualState::Rest
-                        },
-                    );
+                    let new_state = if is_active {
+                        KeyVisualState::Active
+                    } else {
+                        KeyVisualState::Rest
+                    };
+                    let new_style = role_style(tasto.role(), appearance, new_state);
+                    if tasto.style() != new_style {
+                        tasto.set_visual_state(appearance, new_state);
+                    }
                 }
             }
 
@@ -2283,14 +2372,15 @@ mod macos {
                     ns_string!("0")
                 });
                 if let Some(tasto) = btn.downcast_ref::<RpnKeyButton>() {
-                    tasto.set_visual_state(
-                        appearance,
-                        if is_one {
-                            KeyVisualState::Active
-                        } else {
-                            KeyVisualState::Rest
-                        },
-                    );
+                    let new_state = if is_one {
+                        KeyVisualState::Active
+                    } else {
+                        KeyVisualState::Rest
+                    };
+                    let new_style = role_style(tasto.role(), appearance, new_state);
+                    if tasto.style() != new_style {
+                        tasto.set_visual_state(appearance, new_state);
+                    }
                 }
             }
         }
@@ -2457,7 +2547,26 @@ mod macos {
                     self.toggle_second_function();
                 }
                 "deg_rad_toggle" | "Deg" | "Rad" | "Grad" => {
+                    drop(pending);
+                    drop(engine);
+                    drop(buffer);
                     self.toggle_angle_mode();
+                    return;
+                }
+                "toggle_view" | "view_toggle" | "Std" | "Sci" | "Prog" => {
+                    drop(pending);
+                    drop(engine);
+                    drop(buffer);
+                    self.toggle_view();
+                    return;
+                }
+                "HEX" | "DEC" | "OCT" | "BIN" => {
+                    drop(pending);
+                    drop(engine);
+                    drop(buffer);
+                    self.handle_base_action(action);
+                    self.flash_press_for_action(action);
+                    return;
                 }
                 _ => {
                     if let Some(op) = action_to_op(action) {
@@ -2475,7 +2584,10 @@ mod macos {
             drop(pending);
             drop(engine);
             drop(buffer);
-            if action != "2º" && !Self::is_menu_action(action) {
+            if action != "2º"
+                && !matches!(action, "deg_rad_toggle" | "Deg" | "Rad" | "Grad")
+                && !Self::is_menu_action(action)
+            {
                 self.disarm_second_function();
             }
         }
@@ -2578,7 +2690,7 @@ mod macos {
                         .charactersIgnoringModifiers()
                         .is_some_and(|chars| chars.to_string().eq_ignore_ascii_case("k"))
                     {
-                        self.ivars().controller.toggle_view();
+                        self.ivars().controller.handle_action("toggle_view");
                         return;
                     }
                     // Le altre scorciatoie Command (⌘Z, ⌘C, ⌘V) passano dal menu AppKit.
@@ -2669,17 +2781,17 @@ mod macos {
 
             #[unsafe(method(toggleScientific:))]
             fn toggle_scientific_action(&self, _sender: Option<&AnyObject>) {
-                self.ivars().controller.toggle_scientific();
+                self.ivars().controller.handle_action("toggle_view");
             }
 
             #[unsafe(method(toggleSecondFunction:))]
             fn toggle_second_function_action(&self, _sender: Option<&AnyObject>) {
-                self.ivars().controller.toggle_second_function();
+                self.ivars().controller.handle_action("2º");
             }
 
             #[unsafe(method(toggleAngleMode:))]
             fn toggle_angle_mode_action(&self, _sender: Option<&AnyObject>) {
-                self.ivars().controller.toggle_angle_mode();
+                self.ivars().controller.handle_action("deg_rad_toggle");
             }
 
             #[unsafe(method(toggleAppearance:))]
@@ -3411,33 +3523,30 @@ mod macos {
             separators.push(sep);
         }
 
-        // Commutatore gradi/radianti/gradi centesimali sulla riga delle capsule
-        let angle_spec = angle_button_spec_for_mode(saved_mode, saved_angle);
-        let angle_btn_title = NSString::from_str(angle_spec.title);
-        let angle_button = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &angle_btn_title,
-                Some(&controller),
-                Some(sel!(toggleAngleMode:)),
-                mtm,
-            )
-        };
-        angle_button.setFrame(NSRect::new(
-            NSPoint::new(angle_spec.x, angle_spec.y),
-            NSSize::new(angle_spec.width, angle_spec.height),
-        ));
-        angle_button.setBezelStyle(NSBezelStyle::FlexiblePush);
-        angle_button.setToolTip(Some(&NSString::from_str(angle_spec.tooltip)));
-        let eff = angle_button.effectiveAppearance();
-        let is_dark_init = is_dark_appearance(&eff);
-        update_angle_button_appearance(&angle_button, saved_mode, saved_angle, is_dark_init);
-        content_view.addSubview(&angle_button);
-
         let keypad_appearance = if is_dark_appearance(&app.effectiveAppearance()) {
             ThemeAppearance::Dark
         } else {
             ThemeAppearance::Light
         };
+
+        // Commutatore gradi/radianti/gradi centesimali sulla riga delle capsule
+        let angle_spec = angle_button_spec_for_mode(saved_mode, saved_angle);
+        let angle_role = KeyRole::Angle;
+        let angle_style = role_style(angle_role, keypad_appearance, KeyVisualState::Rest);
+        let angle_button = RpnKeyButton::new_key(
+            angle_role,
+            angle_style,
+            "deg_rad_toggle",
+            &angle_spec,
+            &controller,
+            sel!(pressed:),
+            mtm,
+        );
+        let eff = angle_button.effectiveAppearance();
+        let is_dark_init = is_dark_appearance(&eff);
+        update_angle_button_appearance(&angle_button, saved_mode, saved_angle, is_dark_init);
+        content_view.addSubview(&angle_button);
+
         let mut keypad_buttons = Vec::with_capacity(25);
         let mut capsule_buttons = Vec::with_capacity(5);
         let mut scientific_buttons = Vec::with_capacity(12);
@@ -3569,50 +3678,41 @@ mod macos {
             } else if idx == 42 {
                 // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
                 let toggle_spec = toggle_button_spec(saved_mode);
-                let toggle_title = NSString::from_str(toggle_spec.title);
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &toggle_title,
-                        Some(&controller),
-                        Some(sel!(toggleScientific:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(toggle_spec.x, toggle_spec.y),
-                    NSSize::new(toggle_spec.width, toggle_spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                let toggle_role = KeyRole::Toggle;
+                let toggle_style = role_style(toggle_role, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    toggle_role,
+                    toggle_style,
+                    "toggle_view",
+                    &toggle_spec,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
                 let btn_font = NSFont::systemFontOfSize(toggle_spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
                 content_view.addSubview(&button);
-                toggle_button_opt = Some(button);
+                toggle_button_opt = Some(button.into_super());
             } else if idx == 43 {
                 // Tasto seconda funzione (2º, 1 tasto): modificatore giallo a due stati
-                let is_base = saved_mode == ViewMode::Standard;
-                let is_sci = saved_mode == ViewMode::Scientific;
                 let sec_spec = second_button_spec_for_mode(saved_mode);
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        ns_string!(""),
-                        Some(&controller),
-                        Some(sel!(toggleSecondFunction:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(sec_spec.x, sec_spec.y),
-                    NSSize::new(sec_spec.width, sec_spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
-                button.setButtonType(NSButtonType::PushOnPushOff);
-                button.setState(NSControlStateValueOff);
+                let sec_role = KeyRole::Second;
+                let sec_style = role_style(sec_role, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    sec_role,
+                    sec_style,
+                    "2º",
+                    &sec_spec,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
                 update_second_button_appearance(&button, false);
                 button.setToolTip(Some(&NSString::from_str(sec_spec.tooltip)));
-                button.setHidden(!is_base && !is_sci);
+                button.setHidden(false);
                 content_view.addSubview(&button);
-                second_button_opt = Some(button);
+                second_button_opt = Some(button.into_super());
             } else if idx < 50 {
                 // Tasti esadecimali (6 tasti: A-F), dipinti per ruolo come il tastierino
                 let ruolo = role_for_button(spec.title, spec.is_orange);
@@ -3680,14 +3780,13 @@ mod macos {
             } else if idx < 127 {
                 // Parola a 64 bit (64 elementi, da bit 63 a bit 0)
                 let bit_idx = (63 - (idx - 63)) as isize;
-                // I bit non passano da `handle_action` (si capovolgono per tag): non hanno
-                // un'azione da riconoscere, ma hanno il ruolo e i due stati.
+                let bit_shortcut = BIT_SHORTCUTS[idx - 63];
                 let ruolo = KeyRole::ProgrammerBit;
                 let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
                 let button = RpnKeyButton::new_key(
                     ruolo,
                     stile,
-                    "",
+                    bit_shortcut,
                     spec,
                     &controller,
                     sel!(pressedBit:),
@@ -3746,7 +3845,7 @@ mod macos {
             window: Some(window.clone()),
             toggle_button,
             second_button,
-            angle_button,
+            angle_button: angle_button.into_super(),
             scientific_buttons,
             keypad_buttons,
             capsule_buttons,
@@ -4190,6 +4289,464 @@ mod tests {
                 "scorciatoia STO: la capsula deve accendersi",
             );
         })
+    }
+
+    fn action_for_test_spec(spec: &ButtonSpec, mode: ViewMode) -> &'static str {
+        match spec.title {
+            "2º" => "2º",
+            "Std" | "Sci" | "Prog" => "toggle_view",
+            "DEG" | "RAD" | "GRAD" => "deg_rad_toggle",
+            "C" if mode == ViewMode::Programmer => "C_hex",
+            _ if spec.shortcut.starts_with("bit ") => spec.shortcut,
+            title => title,
+        }
+    }
+
+    fn setup_all_buttons_for_mode(
+        controller: &Retained<RpnController>,
+        mode: ViewMode,
+        mtm: MainThreadMarker,
+    ) -> Vec<Retained<RpnKeyButton>> {
+        let appearance = ThemeAppearance::Dark;
+        let mut all_buttons = Vec::new();
+
+        // 1. Tasti tastierino
+        let kp_specs = keypad_button_specs_for_mode(mode);
+        let mut keypad_buttons = Vec::with_capacity(kp_specs.len());
+        for (idx, spec) in kp_specs.iter().enumerate() {
+            let role = role_for_button(spec.title, spec.is_orange);
+            let style = role_style(role, appearance, KeyVisualState::Rest);
+            let tasto: &'static str = if idx == BACKSPACE_BUTTON_INDEX {
+                "⌫"
+            } else if idx == DIGIT_1_BUTTON_INDEX {
+                "1"
+            } else if idx == DIGIT_2_BUTTON_INDEX {
+                "2"
+            } else {
+                spec.title
+            };
+            let button =
+                RpnKeyButton::new_key(role, style, tasto, spec, controller, sel!(pressed:), mtm);
+            if idx == BACKSPACE_BUTTON_INDEX {
+                button.set_second_action("CLX");
+            } else if idx == DIGIT_1_BUTTON_INDEX {
+                button.set_second_action("π");
+            } else if idx == DIGIT_2_BUTTON_INDEX {
+                button.set_second_action("e");
+            }
+            all_buttons.push(button.clone());
+            keypad_buttons.push(button.into_super());
+        }
+
+        // 2. Capsule
+        let cap_specs = capsule_button_specs_for_mode(mode);
+        let mut capsule_buttons = Vec::with_capacity(cap_specs.len());
+        let cat = catalog_for_view(mode);
+        for spec in cap_specs.iter() {
+            let role = KeyRole::Capsule;
+            let style = role_style(role, appearance, KeyVisualState::Rest);
+            let action_str = cat
+                .iter()
+                .find(|e| e.primary_label == spec.title)
+                .map(|e| e.primary_action.as_action_str())
+                .unwrap_or(spec.title);
+            let button = RpnKeyButton::new_key(
+                role,
+                style,
+                action_str,
+                spec,
+                controller,
+                sel!(pressed:),
+                mtm,
+            );
+            all_buttons.push(button.clone());
+            capsule_buttons.push(button.into_super());
+        }
+
+        // 3. Tasti memoria (non hanno scorciatoia ma fanno parte della tavola)
+        let mem_specs = memory_button_specs_for_mode(mode);
+        let mut memory_buttons = Vec::with_capacity(mem_specs.len());
+        for spec in mem_specs.iter() {
+            let role = KeyRole::Capsule;
+            let style = role_style(role, appearance, KeyVisualState::Rest);
+            let action_str = cat
+                .iter()
+                .find(|e| e.primary_label == spec.title)
+                .map(|e| e.primary_action.as_action_str())
+                .unwrap_or(spec.title);
+            let button = RpnKeyButton::new_key(
+                role,
+                style,
+                action_str,
+                spec,
+                controller,
+                sel!(pressed:),
+                mtm,
+            );
+            all_buttons.push(button.clone());
+            memory_buttons.push(button.into_super());
+        }
+
+        // 4. Commutatore vista, 2º e angolo
+        let toggle_spec = toggle_button_spec(mode);
+        let toggle_btn = RpnKeyButton::new_key(
+            KeyRole::Toggle,
+            role_style(KeyRole::Toggle, appearance, KeyVisualState::Rest),
+            "toggle_view",
+            &toggle_spec,
+            controller,
+            sel!(pressed:),
+            mtm,
+        );
+        all_buttons.push(toggle_btn.clone());
+
+        let sec_spec = second_button_spec_for_mode(mode);
+        let second_btn = RpnKeyButton::new_key(
+            KeyRole::Second,
+            role_style(KeyRole::Second, appearance, KeyVisualState::Rest),
+            "2º",
+            &sec_spec,
+            controller,
+            sel!(pressed:),
+            mtm,
+        );
+        all_buttons.push(second_btn.clone());
+
+        let angle_spec = angle_button_spec_for_mode(mode, AngleMode::Deg);
+        let angle_btn = RpnKeyButton::new_key(
+            KeyRole::Angle,
+            role_style(KeyRole::Angle, appearance, KeyVisualState::Rest),
+            "deg_rad_toggle",
+            &angle_spec,
+            controller,
+            sel!(pressed:),
+            mtm,
+        );
+        all_buttons.push(angle_btn.clone());
+
+        // 5. Scientifici
+        let mut scientific_buttons = Vec::new();
+        if mode == ViewMode::Scientific {
+            let sci_specs = scientific_button_specs();
+            for (slot_idx, spec) in sci_specs.iter().enumerate() {
+                let slot = &SCI_SLOTS[slot_idx];
+                let role = KeyRole::Scientific;
+                let style = role_style(role, appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    slot.level1_title,
+                    spec,
+                    controller,
+                    sel!(pressedSci:),
+                    mtm,
+                );
+                button.setTag(slot_idx as isize);
+                button.set_second_action(slot.level2_title);
+                all_buttons.push(button.clone());
+                scientific_buttons.push(button.into_super());
+            }
+        }
+
+        // 6. Programmatore: hex, bit op, base, bit
+        let mut programmer_hex_buttons = Vec::new();
+        let mut programmer_bit_op_buttons = Vec::new();
+        let mut programmer_base_buttons = Vec::new();
+        let mut programmer_bit_buttons = Vec::new();
+
+        if mode == ViewMode::Programmer {
+            for spec in hex_button_specs().iter() {
+                let role = KeyRole::Digit;
+                let style = role_style(role, appearance, KeyVisualState::Rest);
+                let tasto = if spec.title == "C" {
+                    "C_hex"
+                } else {
+                    spec.title
+                };
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    tasto,
+                    spec,
+                    controller,
+                    sel!(pressedHex:),
+                    mtm,
+                );
+                all_buttons.push(button.clone());
+                programmer_hex_buttons.push(button.into_super());
+            }
+
+            for spec in bit_op_button_specs().iter() {
+                let role = KeyRole::Operator;
+                let style = role_style(role, appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    spec.title,
+                    spec,
+                    controller,
+                    sel!(pressed:),
+                    mtm,
+                );
+                all_buttons.push(button.clone());
+                programmer_bit_op_buttons.push(button.into_super());
+            }
+
+            for spec in base_button_specs().iter() {
+                let role = KeyRole::ProgrammerBase;
+                let style = role_style(role, appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    spec.title,
+                    spec,
+                    controller,
+                    sel!(pressedBase:),
+                    mtm,
+                );
+                all_buttons.push(button.clone());
+                programmer_base_buttons.push(button.into_super());
+            }
+
+            for (idx, spec) in bit_row_specs().iter().enumerate() {
+                let bit_idx = (63 - idx) as isize;
+                let role = KeyRole::ProgrammerBit;
+                let style = role_style(role, appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    role,
+                    style,
+                    BIT_SHORTCUTS[idx],
+                    spec,
+                    controller,
+                    sel!(pressedBit:),
+                    mtm,
+                );
+                button.setTag(bit_idx);
+                all_buttons.push(button.clone());
+                programmer_bit_buttons.push(button.into_super());
+            }
+        }
+
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: toggle_btn.into_super(),
+            second_button: second_btn.into_super(),
+            angle_button: angle_btn.into_super(),
+            scientific_buttons,
+            keypad_buttons,
+            capsule_buttons,
+            memory_buttons,
+            separators: Vec::new(),
+            programmer_hex_buttons,
+            programmer_bit_op_buttons,
+            programmer_base_buttons,
+            programmer_bit_buttons,
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        all_buttons
+    }
+
+    #[test]
+    fn test_tutte_le_scorciatoie_accendono_il_lampo_in_tutte_le_viste() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let controller = RpnController::new(
+                    [
+                        create_display_row(rect, &font, mtm),
+                        create_display_row(rect, &font, mtm),
+                        create_display_row(rect, &font, mtm),
+                        create_display_row(rect, &font, mtm),
+                    ],
+                    mode,
+                    AngleMode::Deg,
+                    Base::Dec,
+                    AppearanceMode::System,
+                    DisplayStyle::default(),
+                    mtm,
+                );
+
+                let all_buttons = setup_all_buttons_for_mode(&controller, mode, mtm);
+                let table_buttons = buttons_for_view(mode);
+
+                for btn in &table_buttons {
+                    if btn.shortcut.is_empty() {
+                        continue;
+                    }
+
+                    controller.apply_view_mode(mode, false);
+
+                    let action = action_for_test_spec(btn, mode);
+                    let target_btn = all_buttons
+                        .iter()
+                        .find(|b| {
+                            let frame = b.frame();
+                            (frame.origin.x - btn.x).abs() < 1e-3
+                                && (frame.origin.y - btn.y).abs() < 1e-3
+                        })
+                        .unwrap_or_else(|| {
+                            panic!(
+                                "In {mode:?}, non trovato il pulsante '{}' alle coordinate ({}, {})",
+                                btn.title, btn.x, btn.y
+                            )
+                        });
+
+                    let style = target_btn.style();
+                    assert_color(
+                        layer_background(target_btn),
+                        style.background,
+                        &format!(
+                            "{mode:?} - {}: prima del lampo deve essere a riposo",
+                            btn.title
+                        ),
+                    );
+
+                    controller.handle_action(action);
+
+                    let expected_color = if btn.title == "2º" {
+                        role_style(KeyRole::Second, ThemeAppearance::Dark, KeyVisualState::Rest)
+                            .pressed_background
+                    } else {
+                        target_btn.style().pressed_background
+                    };
+
+                    assert_color(
+                        layer_background(target_btn),
+                        expected_color,
+                        &format!(
+                            "{mode:?} - {}: azione '{}' (scorciatoia '{}') deve accendere il tasto",
+                            btn.title, action, btn.shortcut
+                        ),
+                    );
+
+                    target_btn.release_feedback();
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn test_programmatore_clic_secondo_accende_lampo_senza_armare() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
+
+            // 1. Programmatore: clic 2º accende il lampo e non arma lo stato
+            let controller_prog = RpnController::new(
+                [
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                ],
+                ViewMode::Programmer,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            let buttons_prog =
+                setup_all_buttons_for_mode(&controller_prog, ViewMode::Programmer, mtm);
+            let sec_btn_prog = buttons_prog
+                .iter()
+                .find(|b| b.action() == "2º")
+                .expect("tasto 2º presente");
+            let style_prog = sec_btn_prog.style();
+
+            controller_prog.handle_action("2º");
+            assert_color(
+                layer_background(sec_btn_prog),
+                style_prog.pressed_background,
+                "nel programmatore il tasto 2º deve accendersi",
+            );
+            assert!(
+                !*controller_prog.ivars().second_function.borrow(),
+                "nel programmatore il tasto 2º non deve armare lo stato"
+            );
+            sec_btn_prog.release_feedback();
+
+            // 2. Standard: clic 2º accende il lampo e arma lo stato
+            let controller_std = RpnController::new(
+                [
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                ],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            let buttons_std = setup_all_buttons_for_mode(&controller_std, ViewMode::Standard, mtm);
+            let sec_btn_std = buttons_std
+                .iter()
+                .find(|b| b.action() == "2º")
+                .expect("tasto 2º presente");
+            let style_std = sec_btn_std.style();
+
+            controller_std.handle_action("2º");
+            assert_color(
+                layer_background(sec_btn_std),
+                style_std.pressed_background,
+                "nello standard il tasto 2º deve accendersi",
+            );
+            assert!(
+                *controller_std.ivars().second_function.borrow(),
+                "nello standard il tasto 2º deve armare lo stato"
+            );
+            sec_btn_std.release_feedback();
+
+            // 3. Scientifica: clic 2º accende il lampo e arma lo stato
+            let controller_sci = RpnController::new(
+                [
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                ],
+                ViewMode::Scientific,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            let buttons_sci =
+                setup_all_buttons_for_mode(&controller_sci, ViewMode::Scientific, mtm);
+            let sec_btn_sci = buttons_sci
+                .iter()
+                .find(|b| b.action() == "2º")
+                .expect("tasto 2º presente");
+            let style_sci = sec_btn_sci.style();
+
+            controller_sci.handle_action("2º");
+            assert_color(
+                layer_background(sec_btn_sci),
+                style_sci.pressed_background,
+                "nella scientifica il tasto 2º deve accendersi",
+            );
+            assert!(
+                *controller_sci.ivars().second_function.borrow(),
+                "nella scientifica il tasto 2º deve armare lo stato"
+            );
+            sec_btn_sci.release_feedback();
+        });
     }
 
     #[test]

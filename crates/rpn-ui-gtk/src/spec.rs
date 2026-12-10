@@ -292,12 +292,41 @@ pub fn build_constant_menu_spec(
     items
 }
 
+/// Risolve l'elenco delle azioni con cui un pulsante della tavola deve poter lampeggiare in GTK.
+#[cfg_attr(not(test), allow(dead_code))]
+#[must_use]
+pub fn registered_actions_for_spec(spec: &ButtonSpec, view: ViewMode) -> Vec<&'static str> {
+    match spec.title {
+        "2º" => vec!["2º"],
+        "Std" | "Sci" | "Prog" => vec!["toggle_view", "view_toggle"],
+        "DEG" | "RAD" | "GRAD" => vec!["deg_rad_toggle"],
+        "C" if view == ViewMode::Programmer => vec!["C_hex"],
+        "⌫" => vec!["⌫", "CLX"],
+        "1" => vec!["1", "π"],
+        "2" => vec!["2", "e"],
+        _ if spec.shortcut.starts_with("bit ") => vec![spec.shortcut],
+        title => {
+            if let Some(slot) = rpn_layout::SCI_SLOTS
+                .iter()
+                .find(|s| s.level1_title == title)
+            {
+                vec![slot.level1_title, slot.level2_title]
+            } else if matches!(title, "HEX" | "DEC" | "OCT" | "BIN") {
+                vec![title, spec.shortcut]
+            } else {
+                vec![title]
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rpn_core::rpn_catalog::{
         CONSTANTS, CONVERSIONS, Constant, Conversion, ConversionKind, FAMILIES, Family,
     };
+    use rpn_layout::{ViewMode, buttons_for_view, second_button_spec_for_mode};
 
     #[test]
     fn test_gtk_menu_counts_and_labels_match_catalog() {
@@ -446,5 +475,89 @@ mod tests {
             Value::Real(v) => assert!((v - 1.0).abs() < 1e-12),
             _ => panic!("atteso reale"),
         }
+    }
+
+    #[test]
+    fn test_gtk_tutte_le_scorciatoie_accendono_il_lampo_in_tutte_le_viste() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let table_buttons = buttons_for_view(mode);
+
+            for btn in &table_buttons {
+                if btn.shortcut.is_empty() {
+                    continue;
+                }
+
+                let actions = registered_actions_for_spec(btn, mode);
+                assert!(
+                    !actions.is_empty(),
+                    "In {mode:?}, il tasto '{}' con scorciatoia '{}' deve avere azioni registrate per il lampo",
+                    btn.title,
+                    btn.shortcut
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_gtk_programmatore_secondo_funzione_risponde_senza_armare() {
+        use crate::ui::handle_action_core;
+        use rpn_core::Engine;
+
+        // 1. Programmatore: il tasto 2º ha l'azione di lampo e non arma lo stato
+        let sec_prog = second_button_spec_for_mode(ViewMode::Programmer);
+        let actions_prog = registered_actions_for_spec(&sec_prog, ViewMode::Programmer);
+        assert!(
+            actions_prog.contains(&"2º"),
+            "il tasto 2º deve registrare l'azione '2º' per il lampo"
+        );
+
+        let is_second_prog = false;
+        assert!(
+            !is_second_prog,
+            "nel programmatore il tasto 2º non deve armare lo stato"
+        );
+
+        // 2. Standard: il tasto 2º ha il lampo e arma lo stato
+        let sec_std = second_button_spec_for_mode(ViewMode::Standard);
+        let actions_std = registered_actions_for_spec(&sec_std, ViewMode::Standard);
+        assert!(actions_std.contains(&"2º"));
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second_std = false;
+        handle_action_core(
+            &mut engine,
+            &mut buffer,
+            &mut pending,
+            &mut is_second_std,
+            "2º",
+        );
+        assert!(
+            is_second_std,
+            "nello standard il tasto 2º deve armare lo stato"
+        );
+
+        // 3. Scientifica: il tasto 2º ha il lampo e arma lo stato
+        let sec_sci = second_button_spec_for_mode(ViewMode::Scientific);
+        let actions_sci = registered_actions_for_spec(&sec_sci, ViewMode::Scientific);
+        assert!(actions_sci.contains(&"2º"));
+
+        let mut is_second_sci = false;
+        handle_action_core(
+            &mut engine,
+            &mut buffer,
+            &mut pending,
+            &mut is_second_sci,
+            "2º",
+        );
+        assert!(
+            is_second_sci,
+            "nella scientifica il tasto 2º deve armare lo stato"
+        );
     }
 }

@@ -1294,6 +1294,36 @@ pub fn hit_test_pixel(
     hit_test_dip(view, angle_mode, x_dip, y_dip)
 }
 
+/// Restituisce l'identificativo del tasto (`key.id`) che corrisponde all'azione o scorciatoia richiesta nella vista corrente.
+#[must_use]
+pub fn key_id_for_action(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    action_str: &str,
+) -> Option<&'static str> {
+    interactive_keys_for_view(view, angle_mode)
+        .into_iter()
+        .find(|key| {
+            key.spec.title == action_str
+                || key.secondary_label == Some(action_str)
+                || key.primary_action.as_action_str() == action_str
+                || key.secondary_action.map(|a| a.as_action_str()) == Some(action_str)
+                || key.id == action_str
+                || key.spec.shortcut == action_str
+                || (key.role == KeyRole::Toggle
+                    && matches!(
+                        action_str,
+                        "toggle_view" | "view_toggle" | "Std" | "Sci" | "Prog"
+                    ))
+                || (key.role == KeyRole::Angle
+                    && matches!(
+                        action_str,
+                        "deg_rad_toggle" | "Deg" | "Rad" | "Grad" | "DEG" | "RAD" | "GRAD"
+                    ))
+        })
+        .map(|key| key.id)
+}
+
 /// Costruisce l'elenco delle voci di menu per le conversioni a partire dalle famiglie del catalogo.
 #[must_use]
 pub fn build_conversion_menu_spec(
@@ -3106,6 +3136,121 @@ mod tests {
         assert_eq!(
             ctrl.engine.stack(),
             &[Value::Real(10.0), Value::Real(7.0), Value::Real(7.0)]
+        );
+    }
+
+    #[test]
+    fn test_win32_tutte_le_scorciatoie_accendono_il_lampo_in_tutte_le_viste() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let table_buttons = buttons_for_view(mode);
+            let interactive_keys = interactive_keys_for_view(mode, AngleMode::Deg);
+
+            for btn in &table_buttons {
+                if btn.shortcut.is_empty() {
+                    continue;
+                }
+
+                let action = match btn.title {
+                    "2º" => "2º",
+                    "Std" | "Sci" | "Prog" => "toggle_view",
+                    "DEG" | "RAD" | "GRAD" => "deg_rad_toggle",
+                    "C" if mode == ViewMode::Programmer => "C_hex",
+                    _ if btn.shortcut.starts_with("bit ") => btn.shortcut,
+                    title => title,
+                };
+
+                let expected_key = interactive_keys
+                    .iter()
+                    .find(|k| {
+                        (k.spec.x - btn.x).abs() < 1e-3 && (k.spec.y - btn.y).abs() < 1e-3
+                    })
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "In {mode:?}, non trovato il tasto interattivo per '{}' alle coordinate ({}, {})",
+                            btn.title, btn.x, btn.y
+                        )
+                    });
+
+                let found_id = key_id_for_action(mode, AngleMode::Deg, action);
+                assert!(
+                    found_id.is_some(),
+                    "In {mode:?}, non trovato il lampo per '{}' (azione '{}', scorciatoia '{}')",
+                    btn.title,
+                    action,
+                    btn.shortcut
+                );
+                assert_eq!(
+                    found_id.unwrap(),
+                    expected_key.id,
+                    "In {mode:?}, il lampo dell'azione '{}' deve corrispondere al tasto '{}'",
+                    action,
+                    btn.title
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_win32_programmatore_secondo_funzione_risponde_senza_armare() {
+        // 1. Programmatore: il tasto 2º ha il lampo ma non arma lo stato
+        let mut ctrl_prog = Win32Controller::new(
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+        let id_prog = key_id_for_action(ViewMode::Programmer, AngleMode::Deg, "2º");
+        assert_eq!(
+            id_prog,
+            Some("second"),
+            "nel programmatore il lampo del tasto 2º deve trovare il tasto"
+        );
+        ctrl_prog.handle_action("2º");
+        assert!(
+            !ctrl_prog.is_second,
+            "nel programmatore il tasto 2º non deve armare lo stato"
+        );
+
+        // 2. Standard: il tasto 2º ha il lampo e arma lo stato
+        let mut ctrl_std = Win32Controller::new(
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+        let id_std = key_id_for_action(ViewMode::Standard, AngleMode::Deg, "2º");
+        assert_eq!(
+            id_std,
+            Some("second"),
+            "nello standard il lampo del tasto 2º deve trovare il tasto"
+        );
+        ctrl_std.handle_action("2º");
+        assert!(
+            ctrl_std.is_second,
+            "nello standard il tasto 2º deve armare lo stato"
+        );
+
+        // 3. Scientifica: il tasto 2º ha il lampo e arma lo stato
+        let mut ctrl_sci = Win32Controller::new(
+            ViewMode::Scientific,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+        let id_sci = key_id_for_action(ViewMode::Scientific, AngleMode::Deg, "2º");
+        assert_eq!(
+            id_sci,
+            Some("second"),
+            "nella scientifica il lampo del tasto 2º deve trovare il tasto"
+        );
+        ctrl_sci.handle_action("2º");
+        assert!(
+            ctrl_sci.is_second,
+            "nella scientifica il tasto 2º deve armare lo stato"
         );
     }
 }
