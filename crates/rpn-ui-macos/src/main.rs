@@ -1218,6 +1218,8 @@ mod macos {
         /// L'azione che questo tasto esegue: serve a far lampeggiare il tasto giusto
         /// quando la stessa azione arriva da una scorciatoia di tastiera.
         action: &'static str,
+        /// L'azione del livello 2º, per i tasti bivalenti (es. il tasto «sin» col 2º fa sin⁻¹).
+        second_action: std::cell::Cell<Option<&'static str>>,
     }
 
     define_class!(
@@ -1277,6 +1279,7 @@ mod macos {
                 role,
                 style: std::cell::Cell::new(style),
                 action,
+                second_action: std::cell::Cell::new(None),
             });
             let button: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
             button.apply_style();
@@ -1327,8 +1330,19 @@ mod macos {
         }
 
         /// L'azione che questo tasto esegue.
+        #[cfg_attr(not(test), allow(dead_code))]
         pub(crate) fn action(&self) -> &'static str {
             self.ivars().action
+        }
+
+        /// Registra l'azione che questo tasto esegue col 2º armato.
+        pub(crate) fn set_second_action(&self, action: &'static str) {
+            self.ivars().second_action.set(Some(action));
+        }
+
+        /// Vero se e' questo il tasto che esegue quell'azione, a un livello o all'altro.
+        pub(crate) fn matches_action(&self, action: &str) -> bool {
+            self.ivars().action == action || self.ivars().second_action.get() == Some(action)
         }
 
         /// Scende al colore «premuto» del ruolo.
@@ -1685,18 +1699,24 @@ mod macos {
         /// bezel nativo) non si accende niente, e non e' un difetto da mascherare: quei
         /// tasti non sanno mostrare il colore «premuto» del ruolo.
         pub(crate) fn flash_press_for_action(&self, action: &str) {
-            let keypad = self.ivars().keypad_buttons.borrow();
-            for button in keypad.iter() {
-                if button.isHidden() {
-                    continue;
-                }
-                let Some(key) = button.downcast_ref::<RpnKeyButton>() else {
-                    continue;
-                };
-                if key.action() == action {
-                    key.press_feedback();
-                    key.schedule_restore();
-                    return;
+            let gruppi = [
+                self.ivars().keypad_buttons.borrow(),
+                self.ivars().capsule_buttons.borrow(),
+                self.ivars().scientific_buttons.borrow(),
+            ];
+            for gruppo in gruppi.iter() {
+                for button in gruppo.iter() {
+                    if button.isHidden() {
+                        continue;
+                    }
+                    let Some(key) = button.downcast_ref::<RpnKeyButton>() else {
+                        continue;
+                    };
+                    if key.matches_action(action) {
+                        key.press_feedback();
+                        key.schedule_restore();
+                        return;
+                    }
                 }
             }
         }
@@ -3361,25 +3381,24 @@ mod macos {
                 content_view.addSubview(&button);
                 keypad_buttons.push(button.into_super());
             } else if idx < 30 {
-                // Capsule (5 tasti)
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        &btn_title,
-                        Some(&controller),
-                        Some(sel!(pressed:)),
-                        mtm,
-                    )
-                };
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
+                // Capsule (5 tasti): dipinte per ruolo come il tastierino, cosi' anche la
+                // scorciatoia accende la capsula che ha eseguito l'azione.
+                let ruolo = KeyRole::Capsule;
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    spec.title,
+                    spec,
+                    &controller,
+                    sel!(pressed:),
+                    mtm,
+                );
                 let btn_font = NSFont::systemFontOfSize(spec.font_size);
                 button.setFont(Some(&btn_font));
                 button.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 content_view.addSubview(&button);
-                capsule_buttons.push(button);
+                capsule_buttons.push(button.into_super());
             } else if idx < 42 {
                 // Scientifici (12 tasti)
                 let sci_idx = idx - 30;
@@ -3391,20 +3410,21 @@ mod macos {
                     false,
                     &eff,
                 );
-                let button = unsafe {
-                    NSButton::buttonWithTitle_target_action(
-                        ns_string!(""),
-                        Some(&controller),
-                        Some(sel!(pressedSci:)),
-                        mtm,
-                    )
-                };
+                let ruolo = KeyRole::Scientific;
+                let stile = role_style(ruolo, keypad_appearance, KeyVisualState::Rest);
+                let button = RpnKeyButton::new_key(
+                    ruolo,
+                    stile,
+                    slot.level1_title,
+                    spec,
+                    &controller,
+                    sel!(pressedSci:),
+                    mtm,
+                );
+                // Col 2º armato questo tasto esegue l'azione inversa: il lampo deve
+                // riconoscere tutte e due.
+                button.set_second_action(slot.level2_title);
                 button.setTag(sci_idx as isize);
-                button.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
-                button.setBezelStyle(NSBezelStyle::FlexiblePush);
                 if let Some(cell) = button.cell() {
                     cell.setWraps(true);
                 }
@@ -3412,7 +3432,7 @@ mod macos {
                 button.setToolTip(Some(&NSString::from_str(slot.tooltip)));
                 button.setHidden(true);
                 content_view.addSubview(&button);
-                scientific_buttons.push(button);
+                scientific_buttons.push(button.into_super());
             } else if idx == 42 {
                 // Commutatore vista (Std/Sci/Prog, 1 tasto accanto a Deg/Rad)
                 let toggle_spec = toggle_button_spec(saved_mode);
@@ -3815,6 +3835,94 @@ mod tests {
             style.background,
             "dopo il ritardo del lampo",
         );
+    }
+
+    #[test]
+    fn test_scorciatoia_accende_scientifici_e_capsule() {
+        // I tasti scientifici e le capsule ora si dipingono per ruolo come il tastierino,
+        // quindi anche le loro scorciatoie (⌥u = x², ⌥s = sin, STO, RCL) accendono il tasto.
+        // Il caso che conta: col 2º il tasto scientifico esegue l'azione inversa, e il lampo
+        // deve riconoscere anche quella.
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
+            let controller = RpnController::new(
+                [
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                    create_display_row(rect, &font, mtm),
+                ],
+                ViewMode::Scientific,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            let frame = NSRect::new(NSPoint::new(16.0, 16.0), NSSize::new(92.0, 76.0));
+            let stile_sci = role_style(
+                KeyRole::Scientific,
+                ThemeAppearance::Dark,
+                KeyVisualState::Rest,
+            );
+            let sci = RpnKeyButton::bare(KeyRole::Scientific, stile_sci, "x²", frame, mtm);
+            sci.set_second_action("√x");
+            assert_eq!(
+                sci.action(),
+                "x²",
+                "l'azione a riposo e' quella del livello 1"
+            );
+            assert!(sci.matches_action("x²"), "il livello 1 si riconosce");
+            assert!(sci.matches_action("√x"), "il livello 2º si riconosce");
+
+            let stile_cap = role_style(
+                KeyRole::Capsule,
+                ThemeAppearance::Dark,
+                KeyVisualState::Rest,
+            );
+            let capsula = RpnKeyButton::bare(KeyRole::Capsule, stile_cap, "STO", frame, mtm);
+
+            let dummy = NSButton::new(mtm);
+            controller.attach_views(AttachedViews {
+                window: None,
+                toggle_button: dummy.clone(),
+                second_button: dummy.clone(),
+                angle_button: dummy.clone(),
+                scientific_buttons: vec![sci.clone().into_super()],
+                keypad_buttons: Vec::new(),
+                capsule_buttons: vec![capsula.clone().into_super()],
+                separators: Vec::new(),
+                programmer_hex_buttons: Vec::new(),
+                programmer_bit_op_buttons: Vec::new(),
+                programmer_base_buttons: Vec::new(),
+                programmer_bit_buttons: Vec::new(),
+                view_mode_menu_item: None,
+                appearance_menu_item: None,
+            });
+
+            controller.handle_action("√x");
+            assert_color(
+                layer_background(&sci),
+                stile_sci.pressed_background,
+                "scorciatoia del livello 2º: il tasto scientifico deve accendersi",
+            );
+            assert_color(
+                layer_background(&capsula),
+                stile_cap.background,
+                "scorciatoia scientifica: la capsula non deve accendersi",
+            );
+
+            controller.handle_action("STO");
+            assert_color(
+                layer_background(&capsula),
+                stile_cap.pressed_background,
+                "scorciatoia STO: la capsula deve accendersi",
+            );
+        })
     }
 
     #[test]
