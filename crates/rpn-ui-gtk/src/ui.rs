@@ -632,6 +632,9 @@ pub struct AppState {
     pub second_function: RefCell<bool>,
     pub widgets: UiWidgets,
     pub window: libadwaita::ApplicationWindow,
+    /// I tasti della tavola con l'azione che eseguono: serve a far lampeggiare il tasto
+    /// giusto quando l'azione arriva da una scorciatoia di tastiera.
+    pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
 }
 
 #[derive(Clone)]
@@ -781,6 +784,7 @@ impl AppController {
             view_mode: RefCell::new(initial_view),
             appearance_mode: RefCell::new(initial_appearance),
             second_function: RefCell::new(false),
+            key_buttons: RefCell::new(Vec::new()),
             widgets,
             window,
         }))
@@ -1338,6 +1342,9 @@ impl AppController {
 
     /// Gestione centralizzata dell'input (tasti a video e tastiera fisica).
     pub fn handle_action(&self, action: &str) {
+        // Il lampo vale per tutte le sorgenti: clic del mouse, scorciatoia di tastiera, menu.
+        self.flash_press_for_action(action);
+
         let is_second = *self.0.second_function.borrow();
         let mut pending = self.0.pending.borrow_mut();
         let mut engine = self.0.engine.borrow_mut();
@@ -1446,6 +1453,21 @@ impl AppController {
         }
     }
 
+    /// Fa lampeggiare il tasto che esegue questa azione, se e' visibile.
+    ///
+    /// Con il mouse il tasto mostra gia' lo stato `:active` del CSS; una scorciatoia di
+    /// tastiera non ha nessun pulsante sotto il dito, quindi la risposta visiva la diamo
+    /// qui: per `KEY_PRESS_FLASH_MS` la classe `key-flash` tiene acceso il colore premuto.
+    fn flash_press_for_action(&self, action: &str) {
+        let buttons = self.0.key_buttons.borrow();
+        if let Some((_, button)) = buttons
+            .iter()
+            .find(|(azione, button)| azione == action && button.is_visible())
+        {
+            flash_key(button);
+        }
+    }
+
     /// Incolla una riga di testo dagli appunti nel motore.
     pub fn paste_line(&self, text: &str) {
         let mut engine = self.0.engine.borrow_mut();
@@ -1495,10 +1517,15 @@ fn create_button_with_action(
 
     let ctrl = controller.clone();
     let action_name = action_override.unwrap_or(spec.title);
-    let flash_target = button.clone();
+    // Il tasto si registra con la sua azione: cosi' anche una scorciatoia di tastiera
+    // puo' far lampeggiare *questo* tasto (vedi `flash_press_for_action`).
+    controller
+        .0
+        .key_buttons
+        .borrow_mut()
+        .push((action_name.to_string(), button.clone()));
     button.connect_clicked(move |_| {
         ctrl.handle_action(action_name);
-        flash_key(&flash_target);
     });
 
     button
