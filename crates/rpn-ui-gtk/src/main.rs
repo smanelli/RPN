@@ -385,8 +385,8 @@ mod tests {
         for op in &["+", "−", "×", "÷", "%", "+/−", ",", "Enter", "⌫", "Clear"] {
             assert!(titles.contains(op), "manca {op}");
         }
-        // 5th colonna
-        for col5_key in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
+        // 5th colonna: etichetta tasto aggiornata da "EE" a "Exp" (token invariato)
+        for col5_key in &["Mod", "nPr", "nCr", "Exp", "Δ%"] {
             assert!(titles.contains(col5_key), "manca col 5 {col5_key}");
         }
     }
@@ -498,7 +498,10 @@ mod tests {
         assert_eq!(key_to_action("/"), Some("÷"));
         assert_eq!(key_to_action("%"), Some("%"));
         assert_eq!(key_to_action("n"), Some("+/−"));
-        assert_eq!(key_to_action("x"), Some("x↔y"));
+        assert_eq!(key_to_action("y"), Some("x↔y"));
+        // Fase Exp-scorciatoia: la "x" in chiaro e' del tasto della notazione scientifica,
+        // che ora si chiama "Exp". Il chord option+x resta e^x.
+        assert_eq!(key_to_action("x"), Some("Exp"));
         assert_eq!(key_to_action("L"), Some("LSTx"));
         assert_eq!(key_to_action("l"), Some("LSTx"));
         assert_eq!(key_to_action("D"), Some("drop"));
@@ -686,8 +689,9 @@ mod tests {
 
     #[test]
     fn test_fifth_column_standard_keys() {
+        // Etichetta del catalogo aggiornata da "EE" a "Exp" (token/azione invariata)
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "Exp", "Δ%"] {
             let found = std_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 found,
@@ -697,7 +701,7 @@ mod tests {
 
         // Nella vista scientifica (Fase 9n), questi 5 tasti sono ora integrati nel catalogo
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "Exp", "Δ%"] {
             let found = sci_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 found,
@@ -707,7 +711,7 @@ mod tests {
 
         // Nella vista programmatore, questi 5 tasti non sono nel catalogo
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "Exp", "Δ%"] {
             let found = prog_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 !found,
@@ -1906,5 +1910,15 @@ button.calc-btn.font-9 label {
         assert_eq!(engine.top(), Some(Value::Real(246000.0)));
         let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
         assert_eq!(x, "246000");
+
+        // 6. La nuova etichetta "Exp" funziona identicamente al token storico "EE"
+        handle_action!("Clear");
+        handle_action!("2");
+        handle_action!("Exp");
+        handle_action!("3");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "2e3");
+        handle_action!("enter");
+        assert_eq!(engine.top(), Some(Value::Real(2000.0)));
     }
 }

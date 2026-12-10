@@ -770,6 +770,10 @@ mod tests {
         assert_eq!(action_to_op("mod"), Some(Op::Mod));
         assert_eq!(action_to_op("Enter"), Some(Op::Enter));
         assert_eq!(action_to_op("enter"), Some(Op::Enter));
+        // Cambio etichetta tasto EE -> Exp: action_to_op accetta Exp, EE ed ee
+        assert_eq!(action_to_op("Exp"), Some(Op::Ee));
+        assert_eq!(action_to_op("EE"), Some(Op::Ee));
+        assert_eq!(action_to_op("ee"), Some(Op::Ee));
     }
 
     #[test]

@@ -209,7 +209,7 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "ee",
-        primary_label: "EE",
+        primary_label: "Exp",
         primary_action: Action::Op(Op::Ee),
         secondary_label: None,
         secondary_action: None,
@@ -515,7 +515,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "ee",
-        primary_label: "EE",
+        primary_label: "Exp",
         primary_action: Action::Op(Op::Ee),
         secondary_label: None,
         secondary_action: None,

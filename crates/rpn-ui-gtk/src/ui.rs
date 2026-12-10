@@ -777,7 +777,7 @@ pub fn handle_action_core(
                 engine.entry_toggle_sign();
             }
         }
-        "EE" | "ee" => {
+        "EE" | "ee" | "Exp" | "exp" => {
             engine.entry_ee();
         }
         "enter" | "Enter" | "ENTER↑" => {

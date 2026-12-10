@@ -882,11 +882,11 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             height: KEYPAD_BUTTON_HEIGHT,
         },
         // I 5 tasti della quinta colonna (indici 20..24 per parità perfetta):
-        // 20: EE alla riga y = 268 (Fase 9m2g: spostato a colonna 3, x = 319.0)
+        // 20: Exp alla riga y = 268 (Fase 9m2g: spostato a colonna 3, x = 319.0)
         ButtonSpec {
-            title: "EE",
-            tooltip: "notazione scientifica — ⌥N",
-            shortcut: "⌥N",
+            title: "Exp",
+            tooltip: "notazione scientifica — x",
+            shortcut: "x",
             is_orange: false,
             font_size: 21.0,
             x: KEYPAD_COLS_SCIENTIFIC[3],
@@ -961,7 +961,7 @@ pub fn capsule_button_specs(scientific: bool) -> [ButtonSpec; 5] {
 #[must_use]
 pub fn capsule_button_specs_for_mode(mode: ViewMode) -> [ButtonSpec; 5] {
     const CAPSULE_DEFS: [(&str, &str, &str); 5] = [
-        ("x⇄y", "scambia X e Y — x", "x"),
+        ("x⇄y", "scambia X e Y — y", "y"),
         ("LSTx", "richiama l'ultimo X — L", "L"),
         ("drop", "elimina la cima — ⇧D", "⇧D"),
         (

@@ -25,8 +25,8 @@ pub const CAPSULES: [CapsuleDef; 5] = [
         id: "swap",
         label: "x⇄y",
         action: Action::Op(Op::Swap),
-        tooltip: "scambia X e Y — x",
-        shortcut: "x",
+        tooltip: "scambia X e Y — y",
+        shortcut: "y",
     },
     CapsuleDef {
         id: "lastx",

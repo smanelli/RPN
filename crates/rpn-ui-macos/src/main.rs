@@ -2570,7 +2570,7 @@ mod macos {
                         engine.entry_toggle_sign();
                     }
                 }
-                "EE" | "ee" => {
+                "EE" | "ee" | "Exp" | "exp" => {
                     engine.entry_ee();
                 }
                 "enter" | "Enter" | "ENTER↑" => {
@@ -5483,6 +5483,7 @@ mod tests {
         assert_eq!(action_to_op("exp"), Some(Op::Exp));
         assert_eq!(action_to_op("EE"), Some(Op::Ee));
         assert_eq!(action_to_op("ee"), Some(Op::Ee));
+        assert_eq!(action_to_op("Exp"), Some(Op::Ee));
         assert_eq!(action_to_op("√"), Some(Op::Sqrt));
         assert_eq!(action_to_op("√x"), Some(Op::Sqrt));
         assert_eq!(action_to_op("sqrt"), Some(Op::Sqrt));
@@ -5805,7 +5806,11 @@ mod tests {
         assert_eq!(key_to_action("\u{8}"), Some("⌫"));
         assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
         assert_eq!(key_to_action("n"), Some("+/−"));
-        assert_eq!(key_to_action("x"), Some("x↔y"));
+        assert_eq!(key_to_action("y"), Some("x↔y"));
+        // Fase Exp-scorciatoia: la "x" in chiaro e' passata al tasto della notazione
+        // scientifica, che ora si chiama "Exp". Il chord option+x resta e^x (verificato
+        // piu' sotto in option_key_to_action).
+        assert_eq!(key_to_action("x"), Some("Exp"));
         assert_eq!(key_to_action("l"), Some("LSTx"));
         assert_eq!(key_to_action("L"), Some("LSTx"));
         assert_eq!(key_to_action("d"), None);
@@ -7612,13 +7617,14 @@ mod tests {
                 "Backspace / Delete",
                 false,
             ),
+            // Tasto 20: etichetta cambiata da "EE" a "Exp" (tooltip e shortcut invariati)
             (
-                "EE",
+                "Exp",
                 319.0,
                 268.0,
                 92.0,
-                "notazione scientifica — ⌥N",
-                "⌥N",
+                "notazione scientifica — x",
+                "x",
                 false,
             ),
             (
@@ -7687,12 +7693,16 @@ mod tests {
 
         // Le operazioni e i tasti di funzione passano dalla mappa delle azioni; ⌫ e Clear no
         // (hanno un ramo proprio nel dispatch delle UI, e azzerano invece di applicare un'operazione).
-        for t in ["+", "−", "×", "÷", "EE", "nCr", "nPr", "Δ%", "Mod"] {
+        for t in ["+", "−", "×", "÷", "Exp", "nCr", "nPr", "Δ%", "Mod"] {
             assert!(
                 action_to_op(t).is_some(),
                 "la mappa delle azioni deve conoscere {t}"
             );
         }
+        assert!(
+            action_to_op("EE").is_some(),
+            "la mappa delle azioni deve mantenere anche il token storico EE"
+        );
 
         // La richiesta asserita come regola: / * - + tutte nella stessa ultima colonna.
         for op in ["+", "−", "×", "÷"] {
@@ -9738,5 +9748,17 @@ mod tests {
             Some(Value::Real(246000.0))
         );
         assert_eq!(controller.current_display_text(), "246000");
+
+        // 6. La nuova etichetta "Exp" funziona identicamente al token storico "EE"
+        controller.handle_action("Clear");
+        controller.handle_action("2");
+        controller.handle_action("Exp");
+        controller.handle_action("3");
+        assert_eq!(controller.current_display_text(), "2e3");
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(2000.0))
+        );
     }
 }

@@ -24,14 +24,14 @@
       {"i":17,"title":"Clear","tooltip":"azzera tutto — Esc","shortcut":"Esc","orange":false,"font":24,"x":218,"y":352,"w":92,"h":76},
       {"i":18,"title":"%","tooltip":"percentuale di un valore — %","shortcut":"%","orange":false,"font":24,"x":16,"y":352,"w":92,"h":76},
       {"i":19,"title":"÷","tooltip":"diviso — /","shortcut":"/","orange":true,"font":24,"x":420,"y":352,"w":92,"h":76},
-      {"i":20,"title":"EE","tooltip":"notazione scientifica — ⌥N","shortcut":"⌥N","orange":false,"font":21,"x":319,"y":268,"w":92,"h":76},
+      {"i":20,"title":"Exp","tooltip":"notazione scientifica — x","shortcut":"x","orange":false,"font":21,"x":319,"y":268,"w":92,"h":76},
       {"i":21,"title":"Mod","tooltip":"resto con il segno del divisore — m","shortcut":"m","orange":false,"font":21,"x":268,"y":16,"w":76,"h":76},
       {"i":22,"title":"nPr","tooltip":"disposizioni di Y su X — ⇧P","shortcut":"⇧P","orange":false,"font":21,"x":319,"y":100,"w":92,"h":76},
       {"i":23,"title":"nCr","tooltip":"combinazioni di Y su X — ⇧C","shortcut":"⇧C","orange":false,"font":21,"x":319,"y":184,"w":92,"h":76},
       {"i":24,"title":"Δ%","tooltip":"variazione percentuale — ⌥%","shortcut":"⌥%","orange":false,"font":21,"x":117,"y":352,"w":92,"h":76}
     ]},
     {"name":"capsule","source":"capsule_button_specs","count":5,"buttons":[
-      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — x","shortcut":"x","orange":false,"font":12,"x":154,"y":440,"w":38,"h":28},
+      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — y","shortcut":"y","orange":false,"font":12,"x":154,"y":440,"w":38,"h":28},
       {"i":1,"title":"LSTx","tooltip":"richiama l'ultimo X — L","shortcut":"L","orange":false,"font":12,"x":198,"y":440,"w":38,"h":28},
       {"i":2,"title":"drop","tooltip":"elimina la cima — ⇧D","shortcut":"⇧D","orange":false,"font":12,"x":242,"y":440,"w":38,"h":28},
       {"i":3,"title":"STO","tooltip":"memorizza X in un registro (premi cifra, oppure operazione +, −, ×, ÷ e cifra) — ⌥M","shortcut":"⌥M","orange":false,"font":12,"x":286,"y":440,"w":38,"h":28},
@@ -75,14 +75,14 @@
       {"i":17,"title":"Clear","tooltip":"azzera tutto — Esc","shortcut":"Esc","orange":false,"font":24,"x":218,"y":352,"w":92,"h":76},
       {"i":18,"title":"%","tooltip":"percentuale di un valore — %","shortcut":"%","orange":false,"font":24,"x":16,"y":352,"w":92,"h":76},
       {"i":19,"title":"÷","tooltip":"diviso — /","shortcut":"/","orange":true,"font":24,"x":420,"y":352,"w":92,"h":76},
-      {"i":20,"title":"EE","tooltip":"notazione scientifica — ⌥N","shortcut":"⌥N","orange":false,"font":21,"x":319,"y":268,"w":92,"h":76},
+      {"i":20,"title":"Exp","tooltip":"notazione scientifica — x","shortcut":"x","orange":false,"font":21,"x":319,"y":268,"w":92,"h":76},
       {"i":21,"title":"Mod","tooltip":"resto con il segno del divisore — m","shortcut":"m","orange":false,"font":21,"x":268,"y":16,"w":76,"h":76},
       {"i":22,"title":"nPr","tooltip":"disposizioni di Y su X — ⇧P","shortcut":"⇧P","orange":false,"font":21,"x":319,"y":100,"w":92,"h":76},
       {"i":23,"title":"nCr","tooltip":"combinazioni di Y su X — ⇧C","shortcut":"⇧C","orange":false,"font":21,"x":319,"y":184,"w":92,"h":76},
       {"i":24,"title":"Δ%","tooltip":"variazione percentuale — ⌥%","shortcut":"⌥%","orange":false,"font":21,"x":117,"y":352,"w":92,"h":76}
     ]},
     {"name":"capsule","source":"capsule_button_specs","count":5,"buttons":[
-      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — x","shortcut":"x","orange":false,"font":12,"x":154,"y":560,"w":38,"h":28},
+      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — y","shortcut":"y","orange":false,"font":12,"x":154,"y":560,"w":38,"h":28},
       {"i":1,"title":"LSTx","tooltip":"richiama l'ultimo X — L","shortcut":"L","orange":false,"font":12,"x":198,"y":560,"w":38,"h":28},
       {"i":2,"title":"drop","tooltip":"elimina la cima — ⇧D","shortcut":"⇧D","orange":false,"font":12,"x":242,"y":560,"w":38,"h":28},
       {"i":3,"title":"STO","tooltip":"memorizza X in un registro (premi cifra, oppure operazione +, −, ×, ÷ e cifra) — ⌥M","shortcut":"⌥M","orange":false,"font":12,"x":286,"y":560,"w":38,"h":28},
@@ -161,7 +161,7 @@
       {"i":8,"title":"BSWAP","tooltip":"inversione dell'ordine dei byte — bswap","shortcut":"bswap","orange":false,"font":14,"x":16,"y":66,"w":76,"h":42}
     ]},
     {"name":"capsule","source":"capsule_button_specs_for_mode","count":5,"buttons":[
-      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — x","shortcut":"x","orange":false,"font":12,"x":154,"y":524,"w":38,"h":28},
+      {"i":0,"title":"x⇄y","tooltip":"scambia X e Y — y","shortcut":"y","orange":false,"font":12,"x":154,"y":524,"w":38,"h":28},
       {"i":1,"title":"LSTx","tooltip":"richiama l'ultimo X — L","shortcut":"L","orange":false,"font":12,"x":198,"y":524,"w":38,"h":28},
       {"i":2,"title":"drop","tooltip":"elimina la cima — ⇧D","shortcut":"⇧D","orange":false,"font":12,"x":242,"y":524,"w":38,"h":28},
       {"i":3,"title":"STO","tooltip":"memorizza X in un registro (premi cifra, oppure operazione +, −, ×, ÷ e cifra) — ⌥M","shortcut":"⌥M","orange":false,"font":12,"x":286,"y":524,"w":38,"h":28},

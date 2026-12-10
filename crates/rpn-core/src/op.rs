@@ -146,6 +146,10 @@ impl Op {
             "^" => Some(Op::Pow),
             "<<" => Some(Op::Shl),
             ">>" => Some(Op::Shr),
+            // L'etichetta del tasto (Exp) vale come token: e' la regola "il testo sul tasto
+            // e' anche la chiave dell'azione". Sta fra i letterali perche' il ramo
+            // case-insensitive di "exp" (e^x, piu' sotto) prenderebbe anche "Exp".
+            "Exp" => Some(Op::Ee),
             t if t.eq_ignore_ascii_case("enter") => Some(Op::Enter),
             t if t.eq_ignore_ascii_case("lastx") => Some(Op::LastX),
             t if t.eq_ignore_ascii_case("clx") => Some(Op::ClearX),
@@ -254,7 +258,7 @@ impl Op {
             Op::Factorial => "x!",
             Op::Pow => "xʸ",
             Op::NthRoot => "ʸ√x",
-            Op::Ee => "EE",
+            Op::Ee => "Exp",
             Op::BitNot => "NOT",
             Op::BitAnd => "AND",
             Op::BitOr => "OR",
@@ -488,7 +492,12 @@ mod tests {
 
         assert_eq!(Op::from_token("exp"), Some(Op::Exp));
         assert_eq!(Op::from_token("EXP"), Some(Op::Exp));
-        assert_eq!(Op::from_token("Exp"), Some(Op::Exp));
+        // "Exp" e' l'etichetta del tasto della notazione scientifica (Op::Ee): la grafia
+        // esatta batte il ramo case-insensitive di e^x, cosi' chi digita quello che legge
+        // sul tasto ottiene quello che il tasto fa.
+        assert_eq!(Op::from_token("Exp"), Some(Op::Ee));
+        assert_eq!(Op::from_token("EE"), Some(Op::Ee));
+        assert_eq!(Op::from_token("ee"), Some(Op::Ee));
 
         assert_eq!(Op::from_token("inv"), Some(Op::Inv));
         assert_eq!(Op::from_token("INV"), Some(Op::Inv));
@@ -651,7 +660,8 @@ mod tests {
         assert_eq!(Op::Factorial.symbol(), "x!");
         assert_eq!(Op::Pow.symbol(), "xʸ");
         assert_eq!(Op::NthRoot.symbol(), "ʸ√x");
-        assert_eq!(Op::Ee.symbol(), "EE");
+        // Etichetta/simbolo visivo sull'asta aggiornato a "Exp", token invariato
+        assert_eq!(Op::Ee.symbol(), "Exp");
         assert_eq!(Op::BitNot.symbol(), "NOT");
         assert_eq!(Op::BitAnd.symbol(), "AND");
         assert_eq!(Op::BitOr.symbol(), "OR");
@@ -712,7 +722,8 @@ mod tests {
         assert_eq!(format!("{}", Op::Factorial), "x!");
         assert_eq!(format!("{}", Op::Pow), "xʸ");
         assert_eq!(format!("{}", Op::NthRoot), "ʸ√x");
-        assert_eq!(format!("{}", Op::Ee), "EE");
+        // Etichetta/simbolo visivo dell'operatore mostrato a video: "Exp" (token "ee"/"EE" invariati)
+        assert_eq!(format!("{}", Op::Ee), "Exp");
         assert_eq!(format!("{}", Op::BitNot), "NOT");
         assert_eq!(format!("{}", Op::BitAnd), "AND");
         assert_eq!(format!("{}", Op::BitOr), "OR");
@@ -728,5 +739,16 @@ mod tests {
         assert_eq!(format!("{}", Op::PercentChange), "Δ%");
         assert_eq!(format!("{}", Op::ToHms), "→HMS");
         assert_eq!(format!("{}", Op::ToH), "→H");
+    }
+
+    #[test]
+    fn test_invariante_etichetta_exp_e_token_ee() {
+        // Regola del progetto: il simbolo che l'operatore mostra sull'asta è "Exp"
+        // (cambio di etichetta), mentre i token da riga di comando ("ee" ed "EE")
+        // continuano a produrre Op::Ee senza sostituzione né regressioni.
+        assert_eq!(Op::from_token("ee"), Some(Op::Ee));
+        assert_eq!(Op::from_token("EE"), Some(Op::Ee));
+        assert_eq!(Op::Ee.symbol(), "Exp");
+        assert_eq!(format!("{}", Op::Ee), "Exp");
     }
 }

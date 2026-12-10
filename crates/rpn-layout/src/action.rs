@@ -112,7 +112,7 @@ impl Action {
                 Op::ByteFlip => "BSWAP",
                 Op::ToHms => "→HMS",
                 Op::ToH => "→H",
-                Op::Ee => "EE",
+                Op::Ee => "Exp",
                 Op::Enter => "Enter",
                 Op::Clear => "Clear",
                 Op::Conv(_) => "conv",
@@ -200,7 +200,7 @@ pub fn action_to_op(action: &str) -> Option<Op> {
         "xʸ" | "pow" => Some(Op::Pow),
         "10ˣ" | "exp10" => Some(Op::Exp10),
         "eˣ" | "exp" | "e^x" => Some(Op::Exp),
-        "EE" | "ee" => Some(Op::Ee),
+        "EE" | "ee" | "Exp" => Some(Op::Ee),
         "√" | "√x" | "sqrt" => Some(Op::Sqrt),
         "∛" | "∛x" | "cbrt" => Some(Op::Cbrt),
         "ln" => Some(Op::Ln),
@@ -269,7 +269,11 @@ pub fn key_to_action(key: &str) -> Option<&'static str> {
         "\u{1b}" => Some("Clear"),
         "\u{8}" | "\u{7f}" => Some("⌫"),
         "n" => Some("+/−"),
-        "x" => Some("x↔y"),
+        "y" => Some("x↔y"),
+        // Fase Exp-scorciatoia: il tasto della notazione scientifica si chiama "Exp" e
+        // prende la "x" che era di x<->y; lo swap passa a "y", libera in questa mappa.
+        // Il chord option+x resta e^x (option_key_to_action), che e' un altro strato.
+        "x" => Some("Exp"),
         "l" | "L" => Some("LSTx"),
         "D" => Some("drop"),
         "r" => Some("R↓"),

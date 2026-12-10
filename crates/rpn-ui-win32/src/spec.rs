@@ -630,7 +630,7 @@ impl Win32Controller {
                     self.engine.entry_toggle_sign();
                 }
             }
-            "EE" | "ee" => {
+            "EE" | "ee" | "Exp" | "exp" => {
                 self.engine.entry_ee();
             }
             "enter" | "Enter" | "ENTER↑" => {
@@ -3574,5 +3574,14 @@ mod tests {
         ctrl.handle_action("×");
         assert_eq!(ctrl.engine.top(), Some(Value::Real(246000.0)));
         assert_eq!(ctrl.current_display_text(), "246000");
+
+        // 6. La nuova etichetta "Exp" funziona identicamente al token storico "EE"
+        ctrl.handle_action("Clear");
+        ctrl.handle_action("2");
+        ctrl.handle_action("Exp");
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.current_display_text(), "2e3");
+        ctrl.handle_action("enter");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(2000.0)));
     }
 }
