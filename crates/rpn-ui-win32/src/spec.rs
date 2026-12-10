@@ -138,11 +138,11 @@ pub fn translate_char_to_action(
 
     // 3. Tasti di controllo, clear, fattoriale e mappatura standard
     match ch {
-        '\r' | '\n' | '\u{3}' | '=' => Some("enter"),
+        '\r' | '\n' | '\u{3}' | '=' => Some("Enter"),
         '\u{8}' | '\u{7f}' => Some("⌫"),
-        '\u{1b}' => Some("C"),
-        'c' => Some("C"), // 'c' minuscolo pulisce (clear) in Standard/Scientifica
-        '!' => Some("!"), // Fattoriale (con Shift su tastiera italiana: Shift+1)
+        '\u{1b}' => Some("Clear"),
+        'c' => Some("Clear"), // 'c' minuscolo pulisce (clear) in Standard/Scientifica
+        '!' => Some("!"),     // Fattoriale (con Shift su tastiera italiana: Shift+1)
         _ => {
             let mut s = String::with_capacity(4);
             s.push(ch);
@@ -187,7 +187,7 @@ impl PendingState {
                 "-" | "−" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Sub))),
                 "*" | "×" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Mul))),
                 "/" | "÷" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Div))),
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
             PendingState::StoreOp(op) => match action {
@@ -198,7 +198,7 @@ impl PendingState {
                         PendingState::None,
                     ))
                 }
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
             PendingState::Recall => match action {
@@ -209,7 +209,7 @@ impl PendingState {
                         PendingState::None,
                     ))
                 }
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
         }
@@ -600,7 +600,7 @@ impl Win32Controller {
                 self.push_number();
                 let _ = self.engine.apply(Op::Enter);
             }
-            "C" => {
+            "C" | "Clear" => {
                 // Un colpo solo: svuota cifre digitate e pila.
                 self.buffer.clear();
                 self.engine.clear();
@@ -980,11 +980,20 @@ pub fn interactive_keys_for_view(
                     .iter()
                     .find(|e| e.primary_label == spec.title);
 
-                let (id, primary_action) = if let Some(entry) = cat_entry {
-                    (entry.id, entry.primary_action)
-                } else {
-                    (spec.title, Action::Backspace)
-                };
+                // La seconda etichetta viene dal catalogo, come nella vista Standard:
+                // nel programmatore il tasto ⌫ e' bivalente (⌫ / CLX) dalla fase 9z, e
+                // scrivere None qui lo lasciava senza la seconda funzione.
+                let (id, primary_action, secondary_label, secondary_action) =
+                    if let Some(entry) = cat_entry {
+                        (
+                            entry.id,
+                            entry.primary_action,
+                            entry.secondary_label,
+                            entry.secondary_action,
+                        )
+                    } else {
+                        (spec.title, Action::Backspace, None, None)
+                    };
 
                 let role = role_for_button(spec.title, spec.is_orange);
                 keys.push(InteractiveKey {
@@ -992,8 +1001,8 @@ pub fn interactive_keys_for_view(
                     spec,
                     role,
                     primary_action,
-                    secondary_label: None,
-                    secondary_action: None,
+                    secondary_label,
+                    secondary_action,
                 });
             }
 
@@ -1271,6 +1280,41 @@ mod tests {
     }
 
     #[test]
+    fn test_seconda_etichetta_dal_catalogo_in_ogni_vista() {
+        // La lista interattiva e il catalogo sono due strade per lo stesso fatto: la seconda
+        // etichetta di un tasto. Devono coincidere in OGNI vista. Nel programmatore la lista
+        // scriveva `None` a mano, quindi il tasto ⌫ restava senza il `CLX` che il catalogo
+        // dichiara, mentre macOS e GTK lo mostravano (fase 9z).
+        for view in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let cat = rpn_layout::catalog_for_view(view);
+            for key in interactive_keys_for_view(view, AngleMode::Deg) {
+                let Some(entry) = cat.iter().find(|e| e.primary_label == key.spec.title) else {
+                    continue;
+                };
+                assert_eq!(
+                    key.secondary_label, entry.secondary_label,
+                    "vista {:?}, tasto '{}': la seconda etichetta della lista interattiva deve \
+                     venire dal catalogo",
+                    view, key.spec.title
+                );
+            }
+        }
+
+        // Il caso concreto della 9z: nel programmatore il tasto ⌫ e' bivalente come altrove.
+        let keys = interactive_keys_for_view(ViewMode::Programmer, AngleMode::Deg);
+        let bs = keys
+            .iter()
+            .find(|k| k.spec.title == "⌫")
+            .expect("il tasto ⌫ deve esistere nel programmatore");
+        assert_eq!(bs.secondary_label, Some("CLX"));
+        assert_eq!(bs.secondary_action, Some(Action::ClearX));
+    }
+
+    #[test]
     fn test_coordinate_conversion_to_win_y() {
         // Standard window: height = 660
         // Keypad row 0: y = 16, height = 76 => win_y = 660 - 16 - 76 = 568
@@ -1392,6 +1436,10 @@ mod tests {
         assert_eq!(next, PendingState::None);
 
         let (out, next) = PendingState::Store.handle_key("C").unwrap();
+        assert_eq!(out, PendingOutcome::CancelAndClear);
+        assert_eq!(next, PendingState::None);
+
+        let (out, next) = PendingState::Store.handle_key("Clear").unwrap();
         assert_eq!(out, PendingOutcome::CancelAndClear);
         assert_eq!(next, PendingState::None);
     }
@@ -1735,11 +1783,11 @@ mod tests {
         // 4. Invio, Backspace, Esc o c per clear
         assert_eq!(
             translate_char_to_action('\r', plain, ViewMode::Standard),
-            Some("enter")
+            Some("Enter")
         );
         assert_eq!(
             translate_char_to_action('\n', plain, ViewMode::Standard),
-            Some("enter")
+            Some("Enter")
         );
         assert_eq!(
             translate_char_to_action('\u{8}', plain, ViewMode::Standard),
@@ -1747,11 +1795,11 @@ mod tests {
         );
         assert_eq!(
             translate_char_to_action('\u{1b}', plain, ViewMode::Standard),
-            Some("C")
+            Some("Clear")
         );
         assert_eq!(
             translate_char_to_action('c', plain, ViewMode::Standard),
-            Some("C")
+            Some("Clear")
         );
 
         // 5. Simboli % e ! (che su molte tastiere richiedono Shift)
@@ -1841,11 +1889,11 @@ mod tests {
         );
         assert_eq!(
             translate_char_to_action('c', plain, ViewMode::Standard),
-            Some("C")
+            Some("Clear")
         );
         assert_eq!(
             translate_char_to_action('c', plain, ViewMode::Scientific),
-            Some("C")
+            Some("Clear")
         );
         assert_eq!(
             translate_char_to_action('d', plain, ViewMode::Programmer),

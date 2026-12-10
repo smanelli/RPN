@@ -987,6 +987,7 @@ pub mod win {
                 let is_bold = key.role == KeyRole::Operator
                     || key.role == KeyRole::Second
                     || key.spec.title == "enter"
+                    || key.spec.title == "Enter"
                     || key.role == KeyRole::Angle;
                 let font_style = if is_bold { 1 } else { 0 };
                 let text_color = if key.role == KeyRole::Angle
@@ -1309,9 +1310,9 @@ pub mod win {
     /// Risolve i tasti di controllo non stampabili (Invio, Backspace, Esc).
     fn resolve_control_action(vk: u32) -> Option<&'static str> {
         match vk {
-            k if k == VK_RETURN.0 as u32 => Some("enter"),
+            k if k == VK_RETURN.0 as u32 => Some("Enter"),
             k if k == VK_BACK.0 as u32 => Some("⌫"),
-            k if k == VK_ESCAPE.0 as u32 => Some("C"),
+            k if k == VK_ESCAPE.0 as u32 => Some("Clear"),
             _ => None,
         }
     }

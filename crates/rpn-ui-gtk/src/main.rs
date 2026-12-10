@@ -378,11 +378,11 @@ mod tests {
         for d in 0..=9 {
             assert!(titles.contains(&d.to_string().as_str()));
         }
-        for op in &["+", "−", "×", "÷", "%", "+/−", ",", "enter", "⌫", "C"] {
+        for op in &["+", "−", "×", "÷", "%", "+/−", ",", "Enter", "⌫", "Clear"] {
             assert!(titles.contains(op), "manca {op}");
         }
         // 5th colonna
-        for col5_key in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_key in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
             assert!(titles.contains(col5_key), "manca col 5 {col5_key}");
         }
     }
@@ -396,11 +396,11 @@ mod tests {
             .map(|b| b.title)
             .collect();
         orange_keypad.sort();
-        let mut expected_orange = vec!["÷", "×", "−", "+", "enter"];
+        let mut expected_orange = vec!["÷", "×", "−", "+", "Enter"];
         expected_orange.sort();
         assert_eq!(
             orange_keypad, expected_orange,
-            "Nel tastierino solo ÷, ×, −, +, enter sono arancioni"
+            "Nel tastierino solo ÷, ×, −, +, Enter sono arancioni"
         );
 
         let capsules = capsule_button_specs(false);
@@ -434,9 +434,17 @@ mod tests {
         assert_eq!(action_to_op("lastx"), Some(Op::LastX));
         assert_eq!(action_to_op("CLX"), Some(Op::ClearX));
         assert_eq!(action_to_op("clx"), Some(Op::ClearX));
+        assert_eq!(action_to_op("Mod"), Some(Op::Mod));
         assert_eq!(action_to_op("MOD"), Some(Op::Mod));
+        assert_eq!(action_to_op("mod"), Some(Op::Mod));
+        assert_eq!(action_to_op("Enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("Clear"), Some(Op::Clear));
+        assert_eq!(action_to_op("clear"), Some(Op::Clear));
         assert_eq!(action_to_op("nPr"), Some(Op::Perm));
+        assert_eq!(action_to_op("npr"), Some(Op::Perm));
         assert_eq!(action_to_op("nCr"), Some(Op::Comb));
+        assert_eq!(action_to_op("ncr"), Some(Op::Comb));
         assert_eq!(action_to_op("Δ%"), Some(Op::PercentChange));
 
         // Scientifici
@@ -478,8 +486,8 @@ mod tests {
         }
         assert_eq!(key_to_action(","), Some(","));
         assert_eq!(key_to_action("."), Some("."));
-        assert_eq!(key_to_action("\r"), Some("enter"));
-        assert_eq!(key_to_action("\n"), Some("enter"));
+        assert_eq!(key_to_action("\r"), Some("Enter"));
+        assert_eq!(key_to_action("\n"), Some("Enter"));
         assert_eq!(key_to_action("+"), Some("+"));
         assert_eq!(key_to_action("-"), Some("−"));
         assert_eq!(key_to_action("*"), Some("×"));
@@ -490,7 +498,7 @@ mod tests {
         assert_eq!(key_to_action("L"), Some("LSTx"));
         assert_eq!(key_to_action("l"), Some("LSTx"));
         assert_eq!(key_to_action("D"), Some("drop"));
-        assert_eq!(key_to_action("m"), Some("MOD"));
+        assert_eq!(key_to_action("m"), Some("Mod"));
     }
 
     #[test]
@@ -566,7 +574,15 @@ mod tests {
         assert_eq!(next, PendingState::None);
         assert_eq!(outcome, PendingOutcome::CancelAndClear);
 
+        let (outcome, next) = PendingState::Store.handle_key("Clear").expect("gestito");
+        assert_eq!(next, PendingState::None);
+        assert_eq!(outcome, PendingOutcome::CancelAndClear);
+
         let (outcome, next) = PendingState::Recall.handle_key("C").expect("gestito");
+        assert_eq!(next, PendingState::None);
+        assert_eq!(outcome, PendingOutcome::CancelAndClear);
+
+        let (outcome, next) = PendingState::Recall.handle_key("Clear").expect("gestito");
         assert_eq!(next, PendingState::None);
         assert_eq!(outcome, PendingOutcome::CancelAndClear);
     }
@@ -667,7 +683,7 @@ mod tests {
     #[test]
     fn test_fifth_column_standard_keys() {
         let std_cat = rpn_layout::catalog_for_view(ViewMode::Standard);
-        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
             let found = std_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 found,
@@ -677,7 +693,7 @@ mod tests {
 
         // Nella vista scientifica (Fase 9n), questi 5 tasti sono ora integrati nel catalogo
         let sci_cat = rpn_layout::catalog_for_view(ViewMode::Scientific);
-        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
             let found = sci_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 found,
@@ -687,7 +703,7 @@ mod tests {
 
         // Nella vista programmatore, questi 5 tasti non sono nel catalogo
         let prog_cat = rpn_layout::catalog_for_view(ViewMode::Programmer);
-        for col5_name in &["MOD", "nPr", "nCr", "EE", "Δ%"] {
+        for col5_name in &["Mod", "nPr", "nCr", "EE", "Δ%"] {
             let found = prog_cat.iter().any(|k| k.primary_label == *col5_name);
             assert!(
                 !found,

@@ -683,7 +683,7 @@ mod macos {
                     "-" | "−" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Sub))),
                     "*" | "×" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Mul))),
                     "/" | "÷" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Div))),
-                    "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                    "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                     _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
                 },
                 PendingState::StoreOp(op) => match action {
@@ -694,7 +694,7 @@ mod macos {
                             PendingState::None,
                         ))
                     }
-                    "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                    "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                     _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
                 },
                 PendingState::Recall => match action {
@@ -705,7 +705,7 @@ mod macos {
                             PendingState::None,
                         ))
                     }
-                    "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                    "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                     _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
                 },
             }
@@ -2354,7 +2354,7 @@ mod macos {
                         eprintln!("rpn: {err}");
                     }
                 }
-                "C" => {
+                "C" | "Clear" => {
                     engine.clear();
                     buffer.clear();
                 }
@@ -4747,6 +4747,7 @@ mod tests {
         assert_eq!(action_to_op("clx"), Some(Op::ClearX));
 
         // 4 operazioni calcolo combinatorio, modulo e variazione percentuale (Fase 8q)
+        assert_eq!(action_to_op("Mod"), Some(Op::Mod));
         assert_eq!(action_to_op("MOD"), Some(Op::Mod));
         assert_eq!(action_to_op("mod"), Some(Op::Mod));
         assert_eq!(action_to_op("nPr"), Some(Op::Perm));
@@ -4757,7 +4758,10 @@ mod tests {
         assert_eq!(action_to_op("dpct"), Some(Op::PercentChange));
 
         assert_eq!(action_to_op("0"), None);
-        assert_eq!(action_to_op("enter"), None);
+        assert_eq!(action_to_op("Enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("Clear"), Some(Op::Clear));
+        assert_eq!(action_to_op("clear"), Some(Op::Clear));
         assert_eq!(action_to_op("C"), None);
         assert_eq!(action_to_op("⌫"), None);
         assert_eq!(action_to_op("STO"), None);
@@ -4777,9 +4781,48 @@ mod tests {
 
         assert_eq!(
             orange_titles,
-            vec!["enter", "+", "−", "×", "÷"],
+            vec!["Enter", "+", "−", "×", "÷"],
             "Esattamente i 5 operatori a destra devono essere arancioni"
         );
+    }
+
+    #[test]
+    fn test_fase_9z_label_measurements_and_button_fit() {
+        let clear_w = measure_text_width("Clear", 24.0);
+        let enter_w = measure_text_width("Enter", 18.0);
+        let mod_w = measure_text_width("Mod", 21.0);
+        let clx_w = measure_text_width("CLX", 14.0);
+
+        println!("FASE_9Z_MEASUREMENTS:");
+        println!(
+            "Clear (24pt): text_w={clear_w:.2}pt, btn_w_std=92.0pt (margin={:.2}pt), btn_w_prog=76.0pt (margin={:.2}pt)",
+            92.0 - clear_w,
+            76.0 - clear_w
+        );
+        println!(
+            "Enter (18pt): text_w={enter_w:.2}pt, btn_w=160.0pt (margin={:.2}pt)",
+            160.0 - enter_w
+        );
+        println!(
+            "Mod (21pt): text_w={mod_w:.2}pt, btn_w=76.0pt (margin={:.2}pt)",
+            76.0 - mod_w
+        );
+        println!(
+            "CLX (14pt): text_w={clx_w:.2}pt, btn_w_prog=76.0pt (margin={:.2}pt)",
+            76.0 - clx_w
+        );
+
+        assert!(
+            clear_w < 76.0,
+            "Clear deve entrare nel tasto da 76pt del programmatore"
+        );
+        assert!(
+            clear_w < 92.0,
+            "Clear deve entrare nel tasto da 92pt di standard/sci"
+        );
+        assert!(enter_w < 160.0, "Enter deve entrare nel tasto da 160pt");
+        assert!(mod_w < 76.0, "Mod deve entrare nel tasto da 76pt");
+        assert!(clx_w < 76.0, "CLX deve entrare nel tasto da 76pt");
     }
 
     #[test]
@@ -4802,7 +4845,7 @@ mod tests {
         let keypad = keypad_button_specs(false);
         assert_eq!(keypad.len(), 25);
         for btn in &keypad {
-            if btn.title == "enter" {
+            if btn.title == "Enter" {
                 assert_eq!(btn.width, 160.0);
             } else if btn.y == 16.0 {
                 // Riga in basso: quattro celle da 76 piu' l'enter da due.
@@ -4919,9 +4962,9 @@ mod tests {
         }
         assert_eq!(key_to_action(","), Some(","));
         assert_eq!(key_to_action("."), Some("."));
-        assert_eq!(key_to_action("\r"), Some("enter"));
-        assert_eq!(key_to_action("\n"), Some("enter"));
-        assert_eq!(key_to_action("\u{3}"), Some("enter"));
+        assert_eq!(key_to_action("\r"), Some("Enter"));
+        assert_eq!(key_to_action("\n"), Some("Enter"));
+        assert_eq!(key_to_action("\u{3}"), Some("Enter"));
         assert_eq!(key_to_action("+"), Some("+"));
         assert_eq!(key_to_action("-"), Some("−"));
         assert_eq!(key_to_action("*"), Some("×"));
@@ -4931,7 +4974,7 @@ mod tests {
         assert_eq!(key_to_action("|"), Some("OR"));
         assert_eq!(key_to_action("^"), Some("XOR"));
         assert_eq!(key_to_action("~"), Some("NOT"));
-        assert_eq!(key_to_action("\u{1b}"), Some("C"));
+        assert_eq!(key_to_action("\u{1b}"), Some("Clear"));
         assert_eq!(key_to_action("\u{8}"), Some("⌫"));
         assert_eq!(key_to_action("\u{7f}"), Some("⌫"));
         assert_eq!(key_to_action("n"), Some("+/−"));
@@ -4942,8 +4985,8 @@ mod tests {
         assert_eq!(key_to_action("D"), Some("drop"));
         assert_eq!(key_to_action("r"), Some("R↓"));
         assert_eq!(key_to_action("R"), Some("R↑"));
-        assert_eq!(key_to_action("m"), Some("MOD"));
-        assert_eq!(key_to_action("M"), Some("MOD"));
+        assert_eq!(key_to_action("m"), Some("Mod"));
+        assert_eq!(key_to_action("M"), Some("Mod"));
         assert_eq!(key_to_action("C"), Some("nCr"));
         assert_eq!(key_to_action("P"), Some("nPr"));
 
@@ -6721,7 +6764,7 @@ mod tests {
         // Verifica posizione dei cinque tasti della quinta colonna (integrati stile RealCalc, Fase 9r)
         let expected_col5_keys = [
             (
-                "MOD",
+                "Mod",
                 268.0,
                 16.0,
                 "resto con il segno del divisore — m",

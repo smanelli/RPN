@@ -720,7 +720,7 @@ pub fn handle_action_core(
                 eprintln!("rpn: {err}");
             }
         }
-        "C" => {
+        "C" | "Clear" => {
             engine.clear();
             buffer.clear();
         }
@@ -2261,9 +2261,9 @@ fn setup_keyboard_events(window: &libadwaita::ApplicationWindow, controller: &Ap
 
         // Tasti standard senza modificatori
         let action_opt: Option<&str> = match key {
-            gdk::Key::Return | gdk::Key::KP_Enter => Some("enter"),
+            gdk::Key::Return | gdk::Key::KP_Enter => Some("Enter"),
             gdk::Key::BackSpace => Some("⌫"),
-            gdk::Key::Escape => Some("C"),
+            gdk::Key::Escape => Some("Clear"),
             gdk::Key::plus | gdk::Key::KP_Add => Some("+"),
             gdk::Key::minus | gdk::Key::KP_Subtract => Some("−"),
             gdk::Key::asterisk | gdk::Key::KP_Multiply => Some("×"),

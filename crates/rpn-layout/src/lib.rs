@@ -451,11 +451,11 @@ mod tests {
         let cell_width = KEYPAD_BOTTOM_BUTTON_WIDTH;
         let expected_double_width = cell_width * 2.0 + 8.0; // 2 celle adiacenti con spaziatura di 8 pt
 
-        // Proprietà (a): enter occupa 2 celle adiacenti, riga più bassa, colonna più a destra
+        // Proprietà (a): Enter occupa 2 celle adiacenti, riga più bassa, colonna più a destra
         let enter = kp_specs
             .iter()
-            .find(|b| b.title == "enter")
-            .expect("tasto enter deve esistere nel tastierino");
+            .find(|b| b.title == "Enter")
+            .expect("tasto Enter deve esistere nel tastierino");
         assert_eq!(
             enter.width, expected_double_width,
             "(a) enter deve occupare due celle adiacenti della stessa riga"
@@ -549,11 +549,11 @@ mod tests {
 
             let expected_double_width = KEYPAD_BOTTOM_BUTTON_WIDTH * 2.0 + 8.0;
 
-            // Proprietà (1): enter largo due tasti in basso a destra
+            // Proprietà (1): Enter largo due tasti in basso a destra
             let enter = kp_specs
                 .iter()
-                .find(|b| b.title == "enter")
-                .unwrap_or_else(|| panic!("tasto enter mancante in {:?}", mode));
+                .find(|b| b.title == "Enter")
+                .unwrap_or_else(|| panic!("tasto Enter mancante in {:?}", mode));
             assert_eq!(
                 enter.width, expected_double_width,
                 "(1) enter deve occupare due celle adiacenti in {:?}",
@@ -650,5 +650,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_programmer_clear_position_and_clx_fase_9z() {
+        // Fase 9z: il tasto Clear del programmatore sta nella cella immediatamente a sinistra di ⌫:
+        // x = 352.0 (KEYPAD_COLS_PROGRAMMER[4]), y = 436.0, w = 76.0, h = 42.0.
+        // Il tasto ⌫ sta a x = 436.0 (KEYPAD_COLS_PROGRAMMER[5]), y = 436.0.
+        let prog_specs = keypad_button_specs_for_mode(ViewMode::Programmer);
+        let clear_spec = prog_specs
+            .iter()
+            .find(|b| b.title == "Clear")
+            .expect("tasto Clear deve esistere nel programmatore");
+        let bs_spec = prog_specs
+            .iter()
+            .find(|b| b.title == "⌫")
+            .expect("tasto ⌫ deve esistere nel programmatore");
+
+        // Fissa i quattro numeri del tasto Clear del programmatore
+        assert_eq!(clear_spec.x, 352.0, "x di Clear nel programmatore");
+        assert_eq!(clear_spec.y, 436.0, "y di Clear nel programmatore");
+        assert_eq!(clear_spec.width, 76.0, "width di Clear nel programmatore");
+        assert_eq!(clear_spec.height, 76.0, "height di Clear nel programmatore");
+
+        // Verifica adiacenza a sinistra di ⌫
+        assert_eq!(bs_spec.x, 436.0, "x di ⌫ nel programmatore");
+        assert_eq!(bs_spec.y, 436.0, "y di ⌫ nel programmatore");
+        assert_eq!(
+            clear_spec.y, bs_spec.y,
+            "Clear e ⌫ devono stare sulla stessa riga"
+        );
+        assert_eq!(
+            clear_spec.x + clear_spec.width + 8.0,
+            bs_spec.x,
+            "Clear deve trovarsi immediatamente a sinistra di ⌫ con gap 8pt"
+        );
+
+        // Verifica che nel catalogo programmatore ⌫ abbia acquisito la seconda etichetta CLX
+        let prog_cat = catalog_for_view(ViewMode::Programmer);
+        let bs_entry = prog_cat
+            .iter()
+            .find(|e| e.id == "backspace")
+            .expect("backspace nel catalogo");
+        assert_eq!(bs_entry.secondary_label, Some("CLX"));
+        assert_eq!(bs_entry.secondary_action, Some(Action::ClearX));
+
+        let clear_entry = prog_cat
+            .iter()
+            .find(|e| e.id == "clear")
+            .expect("clear nel catalogo");
+        assert_eq!(clear_entry.primary_label, "Clear");
+        assert_eq!(clear_entry.primary_action, Action::Clear);
+    }
+
+    #[test]
+    fn test_action_to_op_dual_spellings_fase_9z() {
+        // Fase 9z: action_to_op deve riconoscere sia la grafia nuova che quella vecchia
+        assert_eq!(action_to_op("Clear"), Some(Op::Clear));
+        assert_eq!(action_to_op("clear"), Some(Op::Clear));
+        assert_eq!(action_to_op("Mod"), Some(Op::Mod));
+        assert_eq!(action_to_op("MOD"), Some(Op::Mod));
+        assert_eq!(action_to_op("mod"), Some(Op::Mod));
+        assert_eq!(action_to_op("Enter"), Some(Op::Enter));
+        assert_eq!(action_to_op("enter"), Some(Op::Enter));
     }
 }

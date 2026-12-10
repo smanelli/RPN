@@ -416,9 +416,9 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 3: enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0)
+        // 3: Enter in basso a destra su 2 celle adiacenti (x = 352.0, w = 160.0)
         ButtonSpec {
-            title: "enter",
+            title: "Enter",
             tooltip: "impila il numero — ↩",
             shortcut: "Return / Enter",
             is_orange: true,
@@ -588,16 +588,16 @@ fn keypad_button_specs_programmer() -> Vec<ButtonSpec> {
             width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // Riga 4 (y = 352.0)
-        // 17: C
+        // Riga 5 (y = 436.0)
+        // 17: Clear immediatamente a sinistra di ⌫
         ButtonSpec {
-            title: "C",
+            title: "Clear",
             tooltip: "azzera tutto — Esc",
             shortcut: "Esc",
             is_orange: false,
             font_size: 24.0,
-            x: KEYPAD_COLS_PROGRAMMER[3], // 268.0
-            y: 352.0,
+            x: KEYPAD_COLS_PROGRAMMER[4], // 352.0
+            y: 436.0,
             width: KEYPAD_BUTTON_WIDTH_PROGRAMMER,
             height: KEYPAD_BUTTON_HEIGHT,
         },
@@ -672,9 +672,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             width: KEYPAD_BOTTOM_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 3: enter in basso a destra su due celle adiacenti (x = 352.0, w = 160.0)
+        // 3: Enter in basso a destra su due celle adiacenti (x = 352.0, w = 160.0)
         ButtonSpec {
-            title: "enter",
+            title: "Enter",
             tooltip: "impila il numero — ↩",
             shortcut: "Return / Enter",
             is_orange: true,
@@ -844,9 +844,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 17: C
+        // 17: Clear
         ButtonSpec {
-            title: "C",
+            title: "Clear",
             tooltip: "azzera tutto — Esc",
             shortcut: "Esc",
             is_orange: false,
@@ -893,9 +893,9 @@ fn keypad_button_specs_scientific() -> Vec<ButtonSpec> {
             width: KEYPAD_BUTTON_WIDTH,
             height: KEYPAD_BUTTON_HEIGHT,
         },
-        // 21: MOD alla riga y = 16 (Col 3, x = 268.0)
+        // 21: Mod alla riga y = 16 (Col 3, x = 268.0)
         ButtonSpec {
-            title: "MOD",
+            title: "Mod",
             tooltip: "resto con il segno del divisore — m",
             shortcut: "m",
             is_orange: false,

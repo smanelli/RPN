@@ -56,7 +56,7 @@ impl PendingState {
                 "-" | "−" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Sub))),
                 "*" | "×" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Mul))),
                 "/" | "÷" => Some((PendingOutcome::Continue, PendingState::StoreOp(Op::Div))),
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
             PendingState::StoreOp(op) => match action {
@@ -67,7 +67,7 @@ impl PendingState {
                         PendingState::None,
                     ))
                 }
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
             PendingState::Recall => match action {
@@ -78,7 +78,7 @@ impl PendingState {
                         PendingState::None,
                     ))
                 }
-                "C" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
+                "C" | "Clear" => Some((PendingOutcome::CancelAndClear, PendingState::None)),
                 _ => Some((PendingOutcome::CancelAndIgnore, PendingState::None)),
             },
         }

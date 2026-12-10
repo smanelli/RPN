@@ -48,7 +48,7 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "clear",
-        primary_label: "C",
+        primary_label: "Clear",
         primary_action: Action::Clear,
         secondary_label: None,
         secondary_action: None,
@@ -192,7 +192,7 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "enter",
-        primary_label: "enter",
+        primary_label: "Enter",
         primary_action: Action::Enter,
         secondary_label: None,
         secondary_action: None,
@@ -233,7 +233,7 @@ pub const CATALOG_STANDARD: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "mod",
-        primary_label: "MOD",
+        primary_label: "Mod",
         primary_action: Action::Op(Op::Mod),
         secondary_label: None,
         secondary_action: None,
@@ -321,7 +321,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "clear",
-        primary_label: "C",
+        primary_label: "Clear",
         primary_action: Action::Clear,
         secondary_label: None,
         secondary_action: None,
@@ -465,7 +465,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "enter",
-        primary_label: "enter",
+        primary_label: "Enter",
         primary_action: Action::Enter,
         secondary_label: None,
         secondary_action: None,
@@ -506,7 +506,7 @@ pub const CATALOG_SCIENTIFIC: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "mod",
-        primary_label: "MOD",
+        primary_label: "Mod",
         primary_action: Action::Op(Op::Mod),
         secondary_label: None,
         secondary_action: None,
@@ -685,13 +685,13 @@ pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
         id: "backspace",
         primary_label: "⌫",
         primary_action: Action::Backspace,
-        secondary_label: None,
-        secondary_action: None,
+        secondary_label: Some("CLX"),
+        secondary_action: Some(Action::ClearX),
         genre: KeyGenre::Command,
     },
     KeyCatalogEntry {
         id: "clear",
-        primary_label: "C",
+        primary_label: "Clear",
         primary_action: Action::Clear,
         secondary_label: None,
         secondary_action: None,
@@ -835,7 +835,7 @@ pub const CATALOG_PROGRAMMER: &[KeyCatalogEntry] = &[
     },
     KeyCatalogEntry {
         id: "enter",
-        primary_label: "enter",
+        primary_label: "Enter",
         primary_action: Action::Enter,
         secondary_label: None,
         secondary_action: None,

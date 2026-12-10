@@ -384,6 +384,27 @@ Fase 9e (menu macOS, GTK, Win32).
   macOS; sostituirle con una lista letterale è possibile, ma si perde la garanzia «una riga di tabella → le tre
   interfacce».
 
+### D23 — Etichette dei tasti: `Clear`, `Mod`, `Enter`, e il `CLX` nel programmatore
+Fase 9z (richiesta di Stefano, scritta nel messaggio del commit `7618118`).
+
+- **Il testo sul tasto è anche la chiave dell'azione** in macOS e GTK (`handle_action` fa `match action`), quindi
+  le grafie nuove si **aggiungono** a quelle vecchie invece di sostituirle: `"C" | "Clear"`, `"MOD" | "Mod"`,
+  `"enter" | "Enter" | "ENTER↑"`. Una funzione che riconosce solo la grafia nuova spegne in silenzio il tasto,
+  e i test non se ne accorgono perché guardano le tavole, non il dispatch.
+- **I token del motore e della CLI non cambiano**: `rpn-core` continua a leggere e stampare `enter`, `MOD`,
+  `clear`. Cambia la superficie, non il linguaggio della riga di comando.
+- **La `C` esadecimale del programmatore resta `C`**: è un tasto diverso, con l'azione `C_hex`. Con il tasto di
+  azzeramento rinominato, la collisione che costringeva a distinguerli per posizione (`sender.tag`) sparisce.
+- **La lista interattiva e il catalogo sono due strade per lo stesso fatto**, e devono coincidere in **ogni**
+  vista: nel programmatore la lista scriveva `secondary_label: None` a mano, quindi il `⌫` restava senza il `CLX`
+  che il catalogo dichiara. La guardia è
+  `test_seconda_etichetta_dal_catalogo_in_ogni_vista` (crate Win32), vista **fallire** sul difetto.
+- *Come tornare indietro*: le etichette stanno in `crates/rpn-layout/src/catalog.rs` (voce `primary_label`) e in
+  `spec.rs` (`title`); le due copie vanno cambiate **insieme**, perché la ricerca della voce di catalogo avviene
+  per `primary_label == spec.title`. Le grafie accettate sono in `action.rs` (`action_to_op`, `key_to_action`) e
+  nei `handle_action` delle tre UI. La posizione del `Clear` nel programmatore è fissata dal test
+  `test_programmer_clear_position_and_clx_fase_9z` in `crates/rpn-layout/src/lib.rs`.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust
