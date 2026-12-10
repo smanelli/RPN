@@ -1603,4 +1603,124 @@ button.calc-btn.font-9 label {
 "#;
         assert_eq!(*crate::ui::CSS_DATA, historical_css);
     }
+
+    #[test]
+    fn test_programmatore_cifre_esadecimali_fase_9m2f() {
+        use crate::ui::handle_action_core;
+        use rpn_core::{Base, Engine, NumberMode, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
+            };
+        }
+
+        // 1. Base HEX: la E e' la cifra 14, non Nepero
+        engine.set_base(Base::Hex);
+        engine.set_number_mode(NumberMode::Integer);
+        handle_action!("E");
+        assert_eq!(
+            buffer.as_str(),
+            "E",
+            "in base HEX la E deve finire nel buffer come cifra"
+        );
+        assert!(
+            engine.stack().is_empty(),
+            "in base HEX la E non deve applicare Nepero: pila {:?}",
+            engine.stack()
+        );
+
+        // 1b. e con enter la E vale 14, non 2.71828
+        handle_action!("Enter");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Int(14)),
+            "in base HEX la E impilata deve valere 14"
+        );
+
+        // 2. Base DEC: le lettere A..F non devono fare nulla
+        engine.set_base(Base::Dec);
+        handle_action!("C");
+        for lettera in ["A", "B", "C_hex", "D", "E", "F"] {
+            handle_action!(lettera);
+            assert!(
+                buffer.is_empty(),
+                "in base DEC la lettera {lettera} non deve scrivere nel buffer: {:?}",
+                buffer.as_str()
+            );
+            assert!(
+                engine.stack().is_empty(),
+                "in base DEC la lettera {lettera} non deve toccare la pila"
+            );
+        }
+    }
+
+    #[test]
+    fn test_programmatore_seconda_funzione_fase_9m2f() {
+        use crate::ui::handle_action_core;
+        use rpn_core::{Base, Engine, NumberMode, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
+            };
+        }
+
+        engine.set_number_mode(NumberMode::Integer);
+        engine.set_base(Base::Dec);
+
+        // 1. Digita 42 e premi Enter: stack X = 42
+        handle_action!("4");
+        handle_action!("2");
+        handle_action!("Enter");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Int(42)),
+            "la cima della pila deve essere 42"
+        );
+
+        // 2. Arma 2º nel programmatore: deve risultare armato
+        assert!(!is_second);
+        handle_action!("2º");
+        assert!(
+            is_second,
+            "nel programmatore il tasto 2º deve risultare armato"
+        );
+
+        // 3. Con 2º armato, ⌫ deve fare CLX (azzera X a 0) e disarmare 2º
+        handle_action!("⌫");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Int(0)),
+            "con 2º armato il tasto ⌫ deve azzerare X (CLX)"
+        );
+        assert!(
+            !is_second,
+            "il tasto ⌫ deve consumare l'armamento one-shot del 2º"
+        );
+
+        // 4. Arma 2º e premi un altro tasto (es. '5'): deve disarmarsi
+        handle_action!("2º");
+        assert!(is_second);
+        handle_action!("5");
+        assert!(
+            !is_second,
+            "qualsiasi tasto deve disarmare il 2º (one-shot D24)"
+        );
+        assert_eq!(buffer.as_str(), "5");
+
+        // 5. Senza 2º armato, ⌫ cancella l'ultima cifra dal buffer
+        handle_action!("⌫");
+        assert!(buffer.is_empty());
+    }
 }

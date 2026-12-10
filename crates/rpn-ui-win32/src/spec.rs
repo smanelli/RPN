@@ -7,7 +7,9 @@
 
 pub use rpn_layout::*;
 
-use rpn_core::{AngleMode, Base, Command, DisplayStyle, Engine, NumberMode, Op, Value};
+use rpn_core::{
+    AngleMode, Base, Command, DisplayStyle, Engine, NumberMode, Op, Value, parse_int_buffer,
+};
 
 // Costanti geometriche convertite in i32 per uso nativo con l'API Win32
 pub const WINDOW_WIDTH_STANDARD_I32: i32 = WINDOW_WIDTH_STANDARD as i32;
@@ -542,11 +544,24 @@ impl Win32Controller {
         }
     }
 
-    /// Se il buffer contiene cifre, lo valuta e lo impila nell'engine azzerando il buffer.
+    /// Se il buffer contiene cifre, lo converte e lo impila nell'engine azzerando il buffer.
     pub fn push_number(&mut self) {
         if !self.buffer.is_empty() {
-            let normalized = self.buffer.replace(',', ".");
-            let _ = self.engine.eval_line(&normalized);
+            match self.engine.number_mode() {
+                NumberMode::Integer => {
+                    if let Some(val) = parse_int_buffer(&self.buffer, self.engine.base()) {
+                        self.engine.push_number(Value::Int(val as i64));
+                    }
+                }
+                NumberMode::Real => {
+                    let normalized = self.buffer.replace(',', ".");
+                    if let Ok(num) = normalized.parse::<f64>()
+                        && num.is_finite()
+                    {
+                        self.engine.push_number(Value::Real(num));
+                    }
+                }
+            }
             self.buffer.clear();
         }
     }
@@ -590,11 +605,18 @@ impl Win32Controller {
                     self.buffer.push('2');
                 }
             }
-            "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F" => {
+            "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
                 self.buffer.push_str(action_str);
             }
+            "A" | "B" | "D" | "E" | "F" => {
+                if self.engine.base() == Base::Hex {
+                    self.buffer.push_str(action_str);
+                }
+            }
             "C_hex" => {
-                self.buffer.push('C');
+                if self.engine.base() == Base::Hex {
+                    self.buffer.push('C');
+                }
             }
             "," | "." => {
                 if !self.buffer.contains('.') && !self.buffer.contains(',') {
@@ -669,9 +691,7 @@ impl Win32Controller {
                 });
             }
             "2º" => {
-                if self.view_mode != ViewMode::Programmer {
-                    self.is_second = !self.is_second;
-                }
+                self.is_second = !self.is_second;
             }
             "deg_rad_toggle" | "Deg" | "Rad" | "Grad" => {
                 self.toggle_angle_mode();
@@ -699,9 +719,7 @@ impl Win32Controller {
                 self.cycle_view();
             }
             KeyRole::Second => {
-                if self.view_mode != ViewMode::Programmer {
-                    self.is_second = !self.is_second;
-                }
+                self.is_second = !self.is_second;
             }
             KeyRole::Angle => {
                 // Il tasto dell'angolo NON consuma l'armamento del 2º: e' un tasto di modalita',
@@ -3196,7 +3214,7 @@ mod tests {
 
     #[test]
     fn test_win32_programmatore_secondo_funzione_risponde_senza_armare() {
-        // 1. Programmatore: il tasto 2º ha il lampo ma non arma lo stato
+        // 1. Programmatore: il tasto 2º ha il lampo e arma lo stato (fase 9m2f)
         let mut ctrl_prog = Win32Controller::new(
             ViewMode::Programmer,
             AngleMode::Deg,
@@ -3211,8 +3229,8 @@ mod tests {
         );
         ctrl_prog.handle_action("2º");
         assert!(
-            !ctrl_prog.is_second,
-            "nel programmatore il tasto 2º non deve armare lo stato"
+            ctrl_prog.is_second,
+            "nel programmatore il tasto 2º deve armare lo stato"
         );
 
         // 2. Standard: il tasto 2º ha il lampo e arma lo stato
@@ -3252,5 +3270,112 @@ mod tests {
             ctrl_sci.is_second,
             "nella scientifica il tasto 2º deve armare lo stato"
         );
+    }
+
+    #[test]
+    fn test_programmatore_cifre_esadecimali_fase_9m2f() {
+        // Due difetti trovati da Stefano (10/12/2026) provando l'app:
+        // - la E in base HEX deve inserire la cifra esadecimale 14, non il numero di Nepero;
+        // - le lettere A..F, quando la base non e' HEX, non devono fare nulla.
+        let mut ctrl = Win32Controller::new(
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Hex,
+            DisplayStyle::default(),
+        );
+
+        // 1. Base HEX: la E e' la cifra 14, non Nepero
+        ctrl.engine.set_base(Base::Hex);
+        ctrl.engine.set_number_mode(NumberMode::Integer);
+        ctrl.handle_action("E");
+        assert_eq!(
+            ctrl.buffer.as_str(),
+            "E",
+            "in base HEX la E deve finire nel buffer come cifra"
+        );
+        assert!(
+            ctrl.engine.stack().is_empty(),
+            "in base HEX la E non deve applicare Nepero: pila {:?}",
+            ctrl.engine.stack()
+        );
+
+        // 1b. e con enter la E vale 14, non 2.71828
+        ctrl.handle_action("Enter");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Int(14)),
+            "in base HEX la E impilata deve valere 14"
+        );
+
+        // 2. Base DEC: le lettere A..F non devono fare nulla
+        ctrl.engine.set_base(Base::Dec);
+        ctrl.handle_action("C");
+        for lettera in ["A", "B", "C_hex", "D", "E", "F"] {
+            ctrl.handle_action(lettera);
+            assert!(
+                ctrl.buffer.is_empty(),
+                "in base DEC la lettera {lettera} non deve scrivere nel buffer: {:?}",
+                ctrl.buffer.as_str()
+            );
+            assert!(
+                ctrl.engine.stack().is_empty(),
+                "in base DEC la lettera {lettera} non deve toccare la pila"
+            );
+        }
+    }
+
+    #[test]
+    fn test_programmatore_seconda_funzione_fase_9m2f() {
+        let mut ctrl = Win32Controller::new(
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+        ctrl.engine.set_number_mode(NumberMode::Integer);
+
+        // 1. Digita 42 e premi Enter: stack X = 42
+        ctrl.handle_action("4");
+        ctrl.handle_action("2");
+        ctrl.handle_action("Enter");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Int(42)),
+            "la cima della pila deve essere 42"
+        );
+
+        // 2. Arma 2º nel programmatore: deve risultare armato
+        assert!(!ctrl.is_second);
+        ctrl.handle_action("2º");
+        assert!(
+            ctrl.is_second,
+            "nel programmatore il tasto 2º deve risultare armato"
+        );
+
+        // 3. Con 2º armato, ⌫ deve fare CLX (azzera X a 0) e disarmare 2º
+        ctrl.handle_action("⌫");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Int(0)),
+            "con 2º armato il tasto ⌫ deve azzerare X (CLX)"
+        );
+        assert!(
+            !ctrl.is_second,
+            "il tasto ⌫ deve consumare l'armamento one-shot del 2º"
+        );
+
+        // 4. Arma 2º e premi un altro tasto (es. '5'): deve disarmarsi
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.handle_action("5");
+        assert!(
+            !ctrl.is_second,
+            "qualsiasi tasto deve disarmare il 2º (one-shot D24)"
+        );
+        assert_eq!(ctrl.buffer.as_str(), "5");
+
+        // 5. Senza 2º armato, ⌫ cancella l'ultima cifra dal buffer
+        ctrl.handle_action("⌫");
+        assert!(ctrl.buffer.is_empty());
     }
 }

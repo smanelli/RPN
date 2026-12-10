@@ -432,6 +432,14 @@ mod tests {
             (sci_ang.x, sci_ang.width, sci_ang.height),
             (prog_ang.x, prog_ang.width, prog_ang.height)
         );
+
+        // Verifica tooltip del tasto 2º in tutte le viste (Fase 9m2f)
+        assert_eq!(std_sec.tooltip, "seconda funzione: attiva CLX — ⌥2");
+        assert_eq!(
+            sci_sec.tooltip,
+            "seconda funzione: inverte i tasti scientifici — ⌥2"
+        );
+        assert_eq!(prog_sec.tooltip, "seconda funzione: attiva CLX — ⌥2");
     }
 
     #[test]

@@ -507,7 +507,7 @@ mod tests {
         use crate::ui::handle_action_core;
         use rpn_core::Engine;
 
-        // 1. Programmatore: il tasto 2º ha l'azione di lampo e non arma lo stato
+        // 1. Programmatore: il tasto 2º arma lo stato (fase 9m2f)
         let sec_prog = second_button_spec_for_mode(ViewMode::Programmer);
         let actions_prog = registered_actions_for_spec(&sec_prog, ViewMode::Programmer);
         assert!(
@@ -515,10 +515,20 @@ mod tests {
             "il tasto 2º deve registrare l'azione '2º' per il lampo"
         );
 
-        let is_second_prog = false;
+        let mut engine_prog = Engine::new();
+        let mut buffer_prog = String::new();
+        let mut pending_prog = PendingState::None;
+        let mut is_second_prog = false;
+        handle_action_core(
+            &mut engine_prog,
+            &mut buffer_prog,
+            &mut pending_prog,
+            &mut is_second_prog,
+            "2º",
+        );
         assert!(
-            !is_second_prog,
-            "nel programmatore il tasto 2º non deve armare lo stato"
+            is_second_prog,
+            "nel programmatore il tasto 2º deve armare lo stato"
         );
 
         // 2. Standard: il tasto 2º ha il lampo e arma lo stato

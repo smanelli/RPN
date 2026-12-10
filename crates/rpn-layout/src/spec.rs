@@ -286,9 +286,8 @@ pub fn second_button_spec(scientific: bool) -> ButtonSpec {
 pub fn second_button_spec_for_mode(mode: ViewMode) -> ButtonSpec {
     let y = mode.capsule_y();
     let tooltip = match mode {
-        ViewMode::Standard => "seconda funzione: attiva CLX — ⌥2",
+        ViewMode::Standard | ViewMode::Programmer => "seconda funzione: attiva CLX — ⌥2",
         ViewMode::Scientific => "seconda funzione: inverte i tasti scientifici — ⌥2",
-        ViewMode::Programmer => "seconda funzione: nessun effetto in modalità programmatore — ⌥2",
     };
     ButtonSpec {
         title: "2º",

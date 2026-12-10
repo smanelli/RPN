@@ -11,6 +11,7 @@ use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use rpn_core::{
     AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
+    parse_int_buffer,
 };
 
 use crate::prefs::{
@@ -659,9 +660,20 @@ pub fn bit_value_for_display(engine: &Engine, buffer: &str) -> Option<u64> {
 /// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
 pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) {
     if !buffer.is_empty() {
-        let normalized = buffer.replace(',', ".");
-        if let Err(err) = engine.eval_line(&normalized) {
-            eprintln!("rpn: {err}");
+        match engine.number_mode() {
+            NumberMode::Integer => {
+                if let Some(val) = parse_int_buffer(buffer, engine.base()) {
+                    engine.push_number(Value::Int(val as i64));
+                }
+            }
+            NumberMode::Real => {
+                let normalized = buffer.replace(',', ".");
+                if let Ok(num) = normalized.parse::<f64>()
+                    && num.is_finite()
+                {
+                    engine.push_number(Value::Real(num));
+                }
+            }
         }
         buffer.clear();
     }
@@ -738,11 +750,18 @@ pub fn handle_action_core(
                 buffer.push('2');
             }
         }
-        "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F" | "," | "." => {
+        "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "." => {
             buffer.push_str(action);
         }
+        "A" | "B" | "D" | "E" | "F" => {
+            if engine.base() == Base::Hex {
+                buffer.push_str(action);
+            }
+        }
         "C_hex" => {
-            buffer.push('C');
+            if engine.base() == Base::Hex {
+                buffer.push('C');
+            }
         }
         "enter" | "Enter" | "ENTER↑" => {
             push_number_buf(engine, buffer);
@@ -1317,10 +1336,6 @@ impl AppController {
 
     /// Commuta lo stato del modificatore 2º e scambia l'enfasi visiva delle due etichette.
     pub fn toggle_second_function(&self) {
-        if *self.0.view_mode.borrow() == ViewMode::Programmer {
-            // In modalità programmatore il tasto 2º è inerte (senza effetto)
-            return;
-        }
         let new_state = !*self.0.second_function.borrow();
         *self.0.second_function.borrow_mut() = new_state;
         self.update_second_function_appearance(new_state);

@@ -30,6 +30,12 @@ impl Value {
             Self::Int(i) => i as f64,
         }
     }
+
+    /// Effettua il parsing di un numero intero dal buffer nella base specificata.
+    #[must_use]
+    pub fn parse_int_buffer(buffer: &str, base: Base) -> Option<u64> {
+        parse_int_buffer(buffer, base)
+    }
 }
 
 impl fmt::Display for Value {

@@ -2226,12 +2226,6 @@ mod macos {
 
         /// Commuta lo stato del tasto 2º e scambia l'enfasi delle due etichette dei 12 tasti scientifici.
         fn toggle_second_function(&self) {
-            let mode = *self.ivars().view_mode.borrow();
-            if mode == ViewMode::Programmer {
-                // In modalità programmatore il tasto 2º è presente ma non ha effetto
-                return;
-            }
-
             let new_state = !*self.ivars().second_function.borrow();
             *self.ivars().second_function.borrow_mut() = new_state;
 
@@ -2394,12 +2388,23 @@ mod macos {
             x
         }
 
-        /// Se il buffer contiene cifre, lo valuta e lo impila nell'engine azzerando il buffer.
+        /// Se il buffer contiene cifre, lo converte e lo impila nell'engine azzerando il buffer.
         fn push_number(engine: &mut Engine, buffer: &mut String) {
             if !buffer.is_empty() {
-                let normalized = buffer.replace(',', ".");
-                if let Err(err) = engine.eval_line(&normalized) {
-                    eprintln!("rpn: {err}");
+                match engine.number_mode() {
+                    NumberMode::Integer => {
+                        if let Some(val) = parse_int_buffer(buffer, engine.base()) {
+                            engine.push_number(Value::Int(val as i64));
+                        }
+                    }
+                    NumberMode::Real => {
+                        let normalized = buffer.replace(',', ".");
+                        if let Ok(num) = normalized.parse::<f64>()
+                            && num.is_finite()
+                        {
+                            engine.push_number(Value::Real(num));
+                        }
+                    }
                 }
                 buffer.clear();
             }
@@ -2469,12 +2474,18 @@ mod macos {
                         buffer.push('2');
                     }
                 }
-                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "A" | "B" | "D" | "E" | "F"
-                | "," | "." => {
+                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "." => {
                     buffer.push_str(action);
                 }
+                "A" | "B" | "D" | "E" | "F" => {
+                    if engine.base() == Base::Hex {
+                        buffer.push_str(action);
+                    }
+                }
                 "C_hex" => {
-                    buffer.push('C');
+                    if engine.base() == Base::Hex {
+                        buffer.push('C');
+                    }
                 }
                 "enter" | "Enter" | "ENTER↑" => {
                     Self::push_number(&mut engine, &mut buffer);
@@ -4643,7 +4654,7 @@ mod tests {
             let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
             let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 31.0));
 
-            // 1. Programmatore: clic 2º accende il lampo e non arma lo stato
+            // 1. Programmatore: clic 2º accende il lampo e arma lo stato (fase 9m2f: ⌫ ha seconda funzione CLX)
             let controller_prog = RpnController::new(
                 [
                     create_display_row(rect, &font, mtm),
@@ -4673,8 +4684,8 @@ mod tests {
                 "nel programmatore il tasto 2º deve accendersi",
             );
             assert!(
-                !*controller_prog.ivars().second_function.borrow(),
-                "nel programmatore il tasto 2º non deve armare lo stato"
+                *controller_prog.ivars().second_function.borrow(),
+                "nel programmatore il tasto 2º deve armare lo stato (fase 9m2f)"
             );
             sec_btn_prog.release_feedback();
 
@@ -7603,6 +7614,274 @@ mod tests {
             !*controller.ivars().second_function.borrow(),
             "2º deve disarmarsi dopo l'uso del tasto 2 (e)"
         );
+    }
+
+    #[test]
+    fn test_virgola_decimale_in_standard_fase_9m2f() {
+        // Il ramo Real di push_number e' nuovo (fase 9m2f): senza questo test, se la
+        // normalizzazione della virgola regredisse non se ne accorgerebbe nessuno.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. "1,5" + enter -> 1.5
+        controller.handle_action("1");
+        controller.handle_action(",");
+        controller.handle_action("5");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "1,5");
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(1.5)),
+            "la virgola deve valere separatore decimale"
+        );
+        assert!(controller.ivars().buffer.borrow().is_empty());
+
+        // 2. Virgola da sola: non impila niente (il buffer resta ",", la conversione fallisce
+        //    e il buffer si svuota). Su Windows il buffer viene normalizzato in "0." prima:
+        //    divergenza cosmetica fra le UI, il valore che ne esce e' lo stesso (niente).
+        controller.handle_action(",");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), ",");
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(1.5)),
+            "la virgola da sola non deve impilare niente"
+        );
+        assert!(controller.ivars().buffer.borrow().is_empty());
+
+        // 3. Enter con buffer vuoto non e' un no-op: duplica X (semantica HP documentata in
+        //    rpn-core, test_hp_enter_and_lift_semantics). La pila cresce di uno e la cima resta 1.5.
+        let profondita = controller.ivars().engine.borrow().stack().len();
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack().len(),
+            profondita + 1,
+            "enter con buffer vuoto duplica X"
+        );
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(1.5)),
+            "enter con buffer vuoto duplica X, non ne inventa un altro"
+        );
+    }
+
+    #[test]
+    fn test_programmatore_cifre_esadecimali_fase_9m2f() {
+        // Due difetti trovati da Stefano (10/12/2026) provando l'app:
+        // - la E in base HEX deve inserire la cifra esadecimale 14, non il numero di Nepero;
+        // - le lettere A..F, quando la base non e' HEX, non devono fare nulla.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Hex,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Base HEX: la E e' la cifra 14, non Nepero
+        controller.ivars().engine.borrow_mut().set_base(Base::Hex);
+        controller
+            .ivars()
+            .engine
+            .borrow_mut()
+            .set_number_mode(NumberMode::Integer);
+        controller.handle_action("E");
+        assert_eq!(
+            controller.ivars().buffer.borrow().as_str(),
+            "E",
+            "in base HEX la E deve finire nel buffer come cifra"
+        );
+        assert!(
+            controller.ivars().engine.borrow().stack().is_empty(),
+            "in base HEX la E non deve applicare Nepero: pila {:?}",
+            controller.ivars().engine.borrow().stack()
+        );
+
+        // 1b. e con enter la E vale 14, non 2.71828
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Int(14)),
+            "in base HEX la E impilata deve valere 14"
+        );
+
+        // 2. Base DEC: le lettere A..F non devono fare nulla
+        controller.ivars().engine.borrow_mut().set_base(Base::Dec);
+        controller.handle_action("C");
+        for lettera in ["A", "B", "C_hex", "D", "E", "F"] {
+            controller.handle_action(lettera);
+            assert!(
+                controller.ivars().buffer.borrow().is_empty(),
+                "in base DEC la lettera {lettera} non deve scrivere nel buffer: {:?}",
+                controller.ivars().buffer.borrow().as_str()
+            );
+            assert!(
+                controller.ivars().engine.borrow().stack().is_empty(),
+                "in base DEC la lettera {lettera} non deve toccare la pila"
+            );
+        }
+    }
+
+    #[test]
+    fn test_programmatore_seconda_funzione_fase_9m2f() {
+        // Difetto 1 trovato da Stefano (10/12/2026):
+        // Nel programmatore il tasto 2º deve armare lo stato e il tasto successivo disarmarlo;
+        // con il 2º armato, il ⌫ del programmatore deve fare CLX (azzera X) invece di cancellare l'ultima cifra.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Programmer,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Digita 42 e premi Enter: stack X = 42
+        controller.handle_action("4");
+        controller.handle_action("2");
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Int(42)),
+            "la cima della pila deve essere 42"
+        );
+
+        // 2. Arma 2º nel programmatore: deve risultare armato
+        assert!(!*controller.ivars().second_function.borrow());
+        controller.handle_action("2º");
+        assert!(
+            *controller.ivars().second_function.borrow(),
+            "nel programmatore il tasto 2º deve risultare armato"
+        );
+
+        // 3. Con 2º armato, ⌫ deve fare CLX (azzera X a 0) e disarmare 2º
+        controller.handle_action("⌫");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Int(0)),
+            "con 2º armato il tasto ⌫ deve azzerare X (CLX)"
+        );
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "il tasto ⌫ deve consumare l'armamento one-shot del 2º"
+        );
+
+        // 4. Arma 2º e premi un altro tasto (es. '5'): deve disarmarsi
+        controller.handle_action("2º");
+        assert!(*controller.ivars().second_function.borrow());
+        controller.handle_action("5");
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "qualsiasi tasto deve disarmare il 2º (one-shot D24)"
+        );
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "5");
+
+        // 5. Senza 2º armato, ⌫ cancella l'ultima cifra dal buffer
+        controller.handle_action("⌫");
+        assert!(controller.ivars().buffer.borrow().is_empty());
     }
 
     #[test]
