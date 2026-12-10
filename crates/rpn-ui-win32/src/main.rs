@@ -488,8 +488,11 @@ mod tests {
             );
             assert_eq!((*state_ptr).controller.engine.stack().len(), 0);
 
-            // 7. Passaggio a vista Programmatore e digitazione 'C' (VK_C = 0x43 + WM_CHAR 'C'):
-            // In vista Programmatore 'C' inserisce la cifra esadecimale C (C_hex), NON cancella lo stack!
+            // 7. Passaggio a vista Programmatore, base HEX, e digitazione 'C' (VK_C = 0x43 +
+            // WM_CHAR 'C'): in vista Programmatore 'C' inserisce la cifra esadecimale C (C_hex),
+            // NON cancella lo stack. La base va dichiarata HEX: dalla fase 9m2f le lettere A..F
+            // (e C_hex) sono inerti quando la base non e' HEX — vedi
+            // spec::tests::test_programmatore_cifre_esadecimali_fase_9m2f.
             use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
             SendMessageW(
                 hwnd,
@@ -501,6 +504,7 @@ mod tests {
                 (*state_ptr).controller.view_mode,
                 rpn_layout::ViewMode::Programmer
             );
+            (*state_ptr).controller.set_base(rpn_core::Base::Hex);
 
             SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x43)), Some(LPARAM(0)));
             SendMessageW(hwnd, WM_CHAR, Some(WPARAM('C' as usize)), Some(LPARAM(0)));

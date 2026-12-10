@@ -4647,7 +4647,7 @@ mod tests {
     }
 
     #[test]
-    fn test_programmatore_clic_secondo_accende_lampo_senza_armare() {
+    fn test_programmatore_clic_secondo_accende_lampo_e_arma() {
         with_prefs(|| {
             let mtm = unsafe { MainThreadMarker::new_unchecked() };
             let weight = unsafe { objc2_app_kit::NSFontWeightRegular };

@@ -3213,7 +3213,7 @@ mod tests {
     }
 
     #[test]
-    fn test_win32_programmatore_secondo_funzione_risponde_senza_armare() {
+    fn test_win32_programmatore_secondo_funzione_risponde_e_arma() {
         // 1. Programmatore: il tasto 2º ha il lampo e arma lo stato (fase 9m2f)
         let mut ctrl_prog = Win32Controller::new(
             ViewMode::Programmer,

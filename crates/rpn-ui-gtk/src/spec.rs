@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn test_gtk_programmatore_secondo_funzione_risponde_senza_armare() {
+    fn test_gtk_programmatore_secondo_funzione_risponde_e_arma() {
         use crate::ui::handle_action_core;
         use rpn_core::Engine;
 
