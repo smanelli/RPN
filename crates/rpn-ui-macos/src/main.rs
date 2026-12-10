@@ -5311,7 +5311,11 @@ mod tests {
 
     #[test]
     fn test_angle_button_fits_grad_text_width() {
-        let text_w = measure_text_width("deg rad grad", 9.5);
+        // Si misura la stringa che il tasto DISEGNA con il font con cui la disegna.
+        // Prima si misurava il tooltip («deg rad grad» a 9,5pt = 59,30pt): non e' quello che
+        // deve entrare nel tasto, ed era il motivo per cui l'angolo era largo 64 punti.
+        let text_w =
+            measure_text_width(angle_button_title(AngleMode::Grad), ANGLE_BUTTON_FONT_SIZE);
         assert!(
             text_w < ANGLE_BUTTON_WIDTH,
             "Il testo dell'angolo ({text_w}) deve essere minore della larghezza del pulsante ({ANGLE_BUTTON_WIDTH})"
@@ -5482,6 +5486,12 @@ mod tests {
         let enter_w = measure_text_width("Enter", 18.0);
         let mod_w = measure_text_width("Mod", 21.0);
         let clx_w = measure_text_width("CLX", 14.0);
+        // L'angolo e' l'unico tasto della riga in alto che non aveva la sua misura qui.
+        // Si misura la stringa che il tasto DISEGNA («GRAD», il suo stato piu' lungo) con il
+        // font con cui la disegna: misurare il tooltip («deg rad grad», 59,30pt a 9,5pt) e'
+        // l'errore che aveva gonfiato il tasto a 64 punti per un testo che non ci sta sopra.
+        let angle_w =
+            measure_text_width(angle_button_title(AngleMode::Grad), ANGLE_BUTTON_FONT_SIZE);
 
         println!("FASE_9Z_MEASUREMENTS:");
         println!(
@@ -5500,6 +5510,10 @@ mod tests {
         println!(
             "CLX (14pt): text_w={clx_w:.2}pt, btn_w_prog=76.0pt (margin={:.2}pt)",
             76.0 - clx_w
+        );
+        println!(
+            "Angolo (12pt, stringa disegnata): text_w={angle_w:.2}pt, btn_w={ANGLE_BUTTON_WIDTH}pt (margin={:.2}pt)",
+            ANGLE_BUTTON_WIDTH - angle_w
         );
 
         assert!(

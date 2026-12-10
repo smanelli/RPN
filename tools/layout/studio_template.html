@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>RPN — banco di prova del layout</title>
+<style>
+  :root {
+    --bg: #121214;
+    --win: #1e1e1e;
+    --key: #3a3a3c;
+    --key-hover: #48484a;
+    --orange: #ff9f0a;
+    --second: #ffcc00;
+    --text: #ffffff;
+    --muted: #8e8e93;
+    --line: #38383a;
+    --sel: #0a84ff;
+    --guide: #0a84ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 0 220px 0;
+    background: var(--bg); color: #e8e8ea;
+    font: 13px/1.35 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 14px; border-bottom: 1px solid #2a2a2e;
+    position: sticky; top: 0; background: var(--bg); z-index: 40;
+  }
+  header h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  header .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button, .tool {
+    background: #242427; color: #d8d8dc; border: 1px solid #34343a;
+    border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer;
+  }
+  .tabs button.active { background: #2f6fd0; border-color: #2f6fd0; color: #fff; }
+  .tool:hover, .tabs button:hover { background: #2f2f34; }
+  .tool.on { background: #2f6fd0; border-color: #2f6fd0; color: #fff; }
+  .hint { color: var(--muted); font-size: 11.5px; }
+
+  #stage {
+    padding: 18px 14px; display: flex; gap: 22px;
+    align-items: flex-start; justify-content: center; flex-wrap: wrap;
+  }
+  .viewwrap { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .viewcap { font-size: 11px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  .scaler { transform-origin: top left; }
+
+  .win {
+    position: relative; background: var(--win);
+    border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.55), 0 0 0 1px #2c2c2e;
+    overflow: hidden;
+  }
+  .display {
+    position: absolute; background: #17171a;
+    border-bottom: 2px solid var(--line);
+  }
+  .displine {
+    position: absolute; left: 0; right: 0; height: 0;
+    border-top: 1px dashed rgba(255,255,255,.07);
+  }
+  .dispname {
+    position: absolute; font-size: 9px; color: #5c5c62;
+    letter-spacing: .06em;
+  }
+  .key {
+    position: absolute; border-radius: 8px; background: var(--key);
+    color: var(--text); display: flex; align-items: center; justify-content: center;
+    cursor: grab; user-select: none; touch-action: none;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+    overflow: hidden; white-space: nowrap;
+  }
+  .key:hover { background: var(--key-hover); }
+  .key.orange { background: var(--orange); color: #1e1e1e; }
+  .key.orange:hover { background: #ffb340; }
+  .key.second { background: var(--second); color: #1e1e1e; }
+  .key.bit { border-radius: 2px; box-shadow: none; }
+  .key.sel { outline: 2px solid var(--sel); outline-offset: 1px; z-index: 20; }
+  .key .t { pointer-events: none; }
+  .key .sc {
+    position: absolute; top: 2px; left: 4px; font-size: 8px;
+    color: rgba(255,255,255,.45); pointer-events: none;
+  }
+  .key.orange .sc, .key.second .sc { color: rgba(0,0,0,.45); }
+  .key .h {
+    position: absolute; z-index: 3; background: transparent;
+  }
+  .key .h.r { top: 0; right: 0; width: 7px; height: 100%; cursor: ew-resize; }
+  .key .h.b { left: 0; bottom: 0; height: 7px; width: 100%; cursor: ns-resize; }
+  .key .h.t { left: 0; top: 0; height: 7px; width: 100%; cursor: ns-resize; }
+
+  #guides { position: absolute; inset: 0; pointer-events: none; z-index: 15; }
+  .guide { position: absolute; background: var(--guide); opacity: .55; }
+  .guide.v { width: 1px; top: 0; bottom: 0; }
+  .guide.h { height: 1px; left: 0; right: 0; }
+  .gapmark {
+    position: absolute; font-size: 9px; color: var(--guide);
+    background: rgba(10,132,255,.12); padding: 0 2px; border-radius: 2px;
+    pointer-events: none; z-index: 16;
+  }
+
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 220px;
+    background: #17171a; border-top: 1px solid #2a2a2e;
+    display: grid; grid-template-columns: 320px 1fr 260px; gap: 12px;
+    padding: 10px 14px; z-index: 50;
+  }
+  footer.collapsed { height: 40px; overflow: hidden; }
+  footer h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+  .fields { display: grid; grid-template-columns: 44px 1fr 44px 1fr; gap: 4px 6px; align-items: center; }
+  .fields label { color: var(--muted); font-size: 11px; }
+  .fields input {
+    background: #202024; color: #e8e8ea; border: 1px solid #34343a; border-radius: 4px;
+    padding: 3px 5px; font: 11px ui-monospace, SFMono-Regular, monospace; width: 100%;
+  }
+  .meta { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .meta b { color: #d8d8dc; font-weight: 600; }
+  #out {
+    width: 100%; height: 172px; resize: none; background: #101012; color: #cfe3ff;
+    border: 1px solid #2c2c32; border-radius: 6px; padding: 8px;
+    font: 11px/1.45 ui-monospace, SFMono-Regular, monospace; white-space: pre;
+  }
+  .col { display: flex; flex-direction: column; min-width: 0; }
+  .btns { display: flex; flex-direction: column; gap: 6px; }
+  .btns button { text-align: left; }
+  .kbd { font: 11px ui-monospace, monospace; background: #242427; border: 1px solid #34343a; border-radius: 3px; padding: 0 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>RPN — banco di prova del layout</h1>
+  <div class="tabs" id="tabs"></div>
+  <button class="tool" id="mode" title="Cosa si muove quando trascini">Muovi: singolo</button>
+  <button class="tool" id="zoomBtn" title="Ingrandimento">1:1</button>
+  <button class="tool" id="guidesBtn" title="Guide di allineamento e spazio fra i tasti">Guide: sì</button>
+  <button class="tool" id="scBtn" title="Mostra le scorciatoie sui tasti">Scorciatoie: sì</button>
+  <div class="spacer"></div>
+  <span class="hint">trascina un tasto · maniglie per larghezza/altezza · <span class="kbd">⌘Z</span> annulla</span>
+</header>
+
+<div id="stage"></div>
+
+<footer id="foot">
+  <div class="col">
+    <h2>Selezione</h2>
+    <div class="fields" id="fields">
+      <label>x</label><input id="fx" type="number" step="0.5">
+      <label>y</label><input id="fy" type="number" step="0.5">
+      <label>w</label><input id="fw" type="number" step="0.5">
+      <label>h</label><input id="fh" type="number" step="0.5">
+    </div>
+    <div class="meta" id="meta">Nessun tasto selezionato.</div>
+  </div>
+  <div class="col">
+    <h2>Proposta — modifiche rispetto al codice</h2>
+    <textarea id="out" spellcheck="false" readonly></textarea>
+  </div>
+  <div class="col">
+    <h2>Azioni</h2>
+    <div class="btns">
+      <button class="tool" id="copyJson">Copia JSON</button>
+      <button class="tool" id="copyText">Copia testo per la chat</button>
+      <button class="tool" id="dl">Scarica proposta .json</button>
+      <button class="tool" id="undo">Annulla ultima modifica</button>
+      <button class="tool" id="reset">Azzera tutto</button>
+    </div>
+  </div>
+</footer>
+
+<script>
+const DUMP = /*__INJECT__*/ null;
+
+const BASE = JSON.parse(JSON.stringify(DUMP));
+const state = JSON.parse(JSON.stringify(DUMP));
+
+let viewIx = 0;
+let moveMode = 'single';           // 'single' | 'column' | 'row'
+let zoom = 1;
+let showGuides = true;
+let showShortcuts = true;
+let sel = null;                    // { g, i }
+let history = [];
+const els = new Map();             // "g:i" -> elemento, per aggiornare i tasti senza ricostruire il DOM
+
+// ---------- utilità ----------
+const clone = o => JSON.parse(JSON.stringify(o));
+function pushHistory(label) {
+  history.push({ snap: clone(state), label });
+  if (history.length > 80) history.shift();
+}
+function view() { return state.views[viewIx]; }
+function allButtons(v) {
+  const out = [];
+  v.groups.forEach((g, gi) => g.buttons.forEach((b, bi) => out.push({ g: gi, i: bi, b })));
+  return out;
+}
+function btn(v, g, i) { return v.groups[g].buttons[i]; }
+function fmt(n) { return Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : n.toFixed(1); }
+function topOf(b, winH) { return winH - b.y - b.h; }
+
+// ---------- rendering ----------
+function render() {
+  const stage = document.getElementById('stage');
+  stage.innerHTML = '';
+  const v = view();
+  const wrap = document.createElement('div');
+  wrap.className = 'viewwrap';
+
+  const cap = document.createElement('div');
+  cap.className = 'viewcap';
+  cap.textContent = `${v.label} · ${v.window.w}×${v.window.h}`;
+  wrap.appendChild(cap);
+
+  const scaler = document.createElement('div');
+  scaler.className = 'scaler';
+  scaler.style.width = (v.window.w * zoom) + 'px';
+  scaler.style.height = (v.window.h * zoom) + 'px';
+
+  const win = document.createElement('div');
+  win.className = 'win';
+  win.style.width = v.window.w + 'px';
+  win.style.height = v.window.h + 'px';
+  win.style.transform = `scale(${zoom})`;
+  win.style.transformOrigin = 'top left';
+
+  // display
+  const d = v.display;
+  const dispTop = 0;
+  const dispBottom = topOf({ y: v.display.base_y, h: 0 }, v.window.h);
+  const disp = document.createElement('div');
+  disp.className = 'display';
+  disp.style.left = d.x + 'px';
+  disp.style.width = d.w + 'px';
+  disp.style.top = dispTop + 'px';
+  disp.style.height = dispBottom + 'px';
+  win.appendChild(disp);
+  d.rows.forEach((ry, ix) => {
+    const ln = document.createElement('div');
+    ln.className = 'displine';
+    ln.style.top = topOf({ y: ry, h: 0 }, v.window.h) + 'px';
+    ln.style.left = d.x + 'px';
+    ln.style.width = d.w + 'px';
+    win.appendChild(ln);
+    const nm = document.createElement('div');
+    nm.className = 'dispname';
+    nm.textContent = ['X', 'Y', 'Z', 'T'][ix];
+    nm.style.left = (d.x + 6) + 'px';
+    nm.style.top = (topOf({ y: ry, h: 0 }, v.window.h) - 11) + 'px';
+    win.appendChild(nm);
+  });
+
+  // tasti
+  v.groups.forEach((g, gi) => g.buttons.forEach((b, bi) => {
+    const el = document.createElement('div');
+    el.className = 'key' + (b.orange ? ' orange' : '')
+      + (g.name === 'second' ? ' second' : '')
+      + (g.name === 'bit_row' ? ' bit' : '')
+      + (sel && sel.g === gi && sel.i === bi ? ' sel' : '');
+    el.style.left = b.x + 'px';
+    el.style.top = topOf(b, v.window.h) + 'px';
+    el.style.width = b.w + 'px';
+    el.style.height = b.h + 'px';
+    el.dataset.g = gi; el.dataset.i = bi; el.dataset.group = g.name;
+
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = b.title;
+    t.style.fontSize = Math.min(b.font, Math.max(7, b.h * 0.42)) + 'px';
+    el.appendChild(t);
+
+    if (showShortcuts && b.shortcut && g.name !== 'bit_row') {
+      const s = document.createElement('span');
+      s.className = 'sc';
+      s.textContent = b.shortcut;
+      el.appendChild(s);
+    }
+    if (g.name !== 'bit_row') {
+      for (const h of ['r', 't', 'b']) {
+        const hd = document.createElement('div');
+        hd.className = 'h ' + h;
+        hd.dataset.handle = h;
+        el.appendChild(hd);
+      }
+    }
+    el.addEventListener('pointerdown', onPointerDown);
+    els.set(gi + ':' + bi, el);
+    win.appendChild(el);
+  }));
+
+  if (showGuides) {
+    const gl = document.createElement('div');
+    gl.id = 'guides';
+    win.appendChild(gl);
+  }
+  scaler.appendChild(win);
+  wrap.appendChild(scaler);
+  stage.appendChild(wrap);
+  renderInspector();
+}
+
+function renderInspector() {
+  const v = view();
+  const f = id => document.getElementById(id);
+  const meta = document.getElementById('meta');
+  if (!sel) {
+    ['fx','fy','fw','fh'].forEach(id => f(id).value = '');
+    meta.textContent = 'Nessun tasto selezionato.';
+    return;
+  }
+  const b = btn(v, sel.g, sel.i);
+  f('fx').value = fmt(b.x); f('fy').value = fmt(b.y);
+  f('fw').value = fmt(b.w); f('fh').value = fmt(b.h);
+
+  const g = v.groups[sel.g];
+  // vicini nel gruppo: spazio a destra e sopra
+  let right = null, above = null;
+  g.buttons.forEach((o, i) => {
+    if (i === sel.i) return;
+    if (Math.abs(o.y - b.y) < 0.5 && o.x > b.x) {
+      const gap = o.x - (b.x + b.w);
+      if (gap >= -0.5 && (right === null || gap < right.gap)) right = { gap, title: o.title };
+    }
+    if (Math.abs(o.x - b.x) < 0.5 && o.y > b.y) {
+      const gap = o.y - (b.y + b.h);
+      if (gap >= -0.5 && (above === null || gap < above.gap)) above = { gap, title: o.title };
+    }
+  });
+  meta.innerHTML =
+    `<b>${b.title}</b> · gruppo <b>${g.name}</b> (${g.source})<br>` +
+    `bordo destro ${fmt(b.x + b.w)} · cima ${fmt(b.y + b.h)}` +
+    (right ? ` · spazio a destra <b>${fmt(right.gap)}</b> (→ ${right.title})` : '') +
+    (above ? ` · spazio sopra <b>${fmt(above.gap)}</b> (→ ${above.title})` : '');
+}
+
+// ---------- trascinamento ----------
+let drag = null;
+
+function targetsFor(v, gi, bi, mode) {
+  const b = btn(v, gi, bi);
+  if (mode === 'single') return [[gi, bi]];
+  // Colonna e riga valgono dentro il gruppo: fuori dal gruppo le stesse coordinate
+  // sono coincidenze (una capsula a x=184, una barra dei bit a x=184) e non vanno trascinate.
+  const ids = [];
+  v.groups[gi].buttons.forEach((o, i2) => {
+    const same = mode === 'column'
+      ? Math.abs(o.x - b.x) < 0.5
+      : Math.abs(o.y - b.y) < 0.5;
+    if (same) ids.push([gi, i2]);
+  });
+  return ids;
+}
+
+function onPointerDown(ev) {
+  const el = ev.currentTarget;
+  const gi = +el.dataset.g, bi = +el.dataset.i;
+  const handle = ev.target.dataset && ev.target.dataset.handle;
+  const b = btn(view(), gi, bi);
+  sel = { g: gi, i: bi };
+  drag = {
+    before: clone(state.views),
+    gi, bi, handle,
+    startX: ev.clientX, startY: ev.clientY,
+    orig: { x: b.x, y: b.y, w: b.w, h: b.h },
+    // ogni bersaglio ha la sua copia di partenza: la colonna si muove tutta insieme
+    targets: targetsFor(view(), gi, bi, moveMode)
+      .map(([g2, i2]) => { const o = btn(view(), g2, i2); return { g: g2, i: i2, x: o.x, y: o.y, w: o.w, h: o.h }; }),
+  };
+  el.setPointerCapture(ev.pointerId);
+  el.addEventListener('pointermove', onPointerMove);
+  el.addEventListener('pointerup', onPointerUp);
+  el.addEventListener('pointercancel', onPointerUp);
+  ev.preventDefault();
+  document.querySelectorAll('.key.sel').forEach(e2 => e2.classList.remove('sel'));
+  el.classList.add('sel');
+  document.getElementById('guides').innerHTML = '';
+  renderInspector();
+}
+
+function onPointerMove(ev) {
+  if (!drag) return;
+  const v = view();
+  const dxRaw = (ev.clientX - drag.startX) / zoom;
+  const dyRaw = -(ev.clientY - drag.startY) / zoom;   // canoniche: y cresce verso l'alto
+  const o = drag.orig;
+
+  // guida di aggancio: bordi degli altri tasti, esclusi quelli che si stanno muovendo
+  const moving = new Set(drag.targets.map(t => t.g + ':' + t.i));
+  // L'aggancio guarda solo i tasti che si sovrappongono davvero all'area trascinata:
+  // senza questo filtro il bordo di un tasto lontano in verticale "tira" il trascinamento.
+  const othersX = [];   // per allineamenti orizzontali: sovrapposti in verticale
+  const othersY = [];   // per allineamenti verticali: sovrapposti in orizzontale
+  v.groups.forEach((g, gi) => g.buttons.forEach((b, bi) => {
+    if (moving.has(gi + ':' + bi)) return;
+    if (b.y < o.y + o.h && b.y + b.h > o.y) othersX.push(b);
+    if (b.x < o.x + o.w && b.x + b.w > o.x) othersY.push(b);
+  }));
+  const snapTol = 2.5;
+
+  let dx = dxRaw, dy = dyRaw;
+  let gx = null, gy = null;
+
+  if (!drag.handle) {
+    // aggancio orizzontale: bordo sinistro/destro/centro contro ogni bordo/centro
+    const cand = [];
+    othersX.forEach(q => { cand.push(q.x); cand.push(q.x + q.w / 2 - o.w / 2); cand.push(q.x + q.w - o.w); });
+    let best = null;
+    cand.forEach(c => { const d = c - (o.x + dxRaw); if (Math.abs(d) < snapTol && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, at: c }; });
+    if (best) { dx = best.d + dxRaw; gx = o.x + dx; }
+    else dx = Math.round(dxRaw * 2) / 2;
+
+    const candY = [];
+    othersY.forEach(q => { candY.push(q.y); candY.push(q.y + q.h / 2 - o.h / 2); candY.push(q.y + q.h - o.h); });
+    let bestY = null;
+    candY.forEach(c => { const d = c - (o.y + dyRaw); if (Math.abs(d) < snapTol && (!bestY || Math.abs(d) < Math.abs(bestY.d))) bestY = { d, at: c }; });
+    if (bestY) { dy = bestY.d + dyRaw; gy = o.y + dy; }
+    else dy = Math.round(dyRaw * 2) / 2;
+  } else if (drag.handle === 'r') {
+    const nw = Math.max(8, Math.round((o.w + dxRaw) * 2) / 2);
+    drag.targets.forEach(t => { t.w = nw; });
+  } else if (drag.handle === 't') {
+    // bordo alto: cambia l'altezza, la base (y) resta
+    const nh = Math.max(4, Math.round((o.h + dyRaw) * 2) / 2);
+    drag.targets.forEach(t => { t.h = nh; });
+  } else if (drag.handle === 'b') {
+    // bordo basso: cambia y e altezza insieme, la cima resta
+    const ny = Math.max(0, Math.round((o.y + dyRaw) * 2) / 2);
+    const dY = ny - o.y;
+    drag.targets.forEach(t => { t.y = Math.round((t.y + dY) * 2) / 2; t.h = Math.max(4, Math.round((t.h - dY) * 2) / 2); });
+  }
+
+  if (!drag.handle) {
+    drag.targets.forEach(t => {
+      t.x = Math.round((t.x + dx) * 2) / 2;
+      t.y = Math.round((t.y + dy) * 2) / 2;
+    });
+  }
+
+  // applica al modello
+  drag.targets.forEach(t => {
+    const b = btn(v, t.g, t.i);
+    b.x = t.x; b.y = t.y; b.w = t.w; b.h = t.h;
+  });
+
+  drag.targets.forEach(t => {
+    const e2 = els.get(t.g + ':' + t.i);
+    if (!e2) return;
+    e2.style.left = t.x + 'px';
+    e2.style.top = topOf(t, v.window.h) + 'px';
+    e2.style.width = t.w + 'px';
+    e2.style.height = t.h + 'px';
+    const tEl = e2.querySelector('.t');
+    if (tEl) tEl.style.fontSize = Math.min(btn(v, t.g, t.i).font, Math.max(7, t.h * 0.42)) + 'px';
+  });
+  drawDragOverlay(gx, gy, dx, dy);
+  renderInspector();
+}
+
+function drawDragOverlay(gx, gy, dx, dy) {
+  const gl = document.getElementById('guides');
+  if (!gl || !drag) return;
+  const v = view();
+  const o = drag.orig;
+  gl.innerHTML = '';
+  if (gx !== null) {
+    const l = document.createElement('div');
+    l.className = 'guide v'; l.style.left = gx + 'px'; gl.appendChild(l);
+    const l2 = document.createElement('div');
+    l2.className = 'guide v'; l2.style.left = (gx + o.w) + 'px'; gl.appendChild(l2);
+  }
+  if (gy !== null) {
+    const top = topOf({ y: o.y + dy, h: o.h }, v.window.h);
+    const l = document.createElement('div');
+    l.className = 'guide h'; l.style.top = top + 'px'; gl.appendChild(l);
+    const l2 = document.createElement('div');
+    l2.className = 'guide h'; l2.style.top = (top + o.h) + 'px'; gl.appendChild(l2);
+  }
+  // scarto in punti, accanto al tasto trascinato
+  const b = btn(v, drag.gi, drag.bi);
+  const tag = document.createElement('div');
+  tag.className = 'gapmark';
+  tag.textContent = `x ${fmt(b.x)}  y ${fmt(b.y)}  w ${fmt(b.w)}  h ${fmt(b.h)}`;
+  tag.style.left = Math.max(2, b.x) + 'px';
+  tag.style.top = Math.max(2, topOf(b, v.window.h) - 14) + 'px';
+  gl.appendChild(tag);
+}
+
+function onPointerUp(ev) {
+  if (!drag) return;
+  const el = ev.currentTarget;
+  el.removeEventListener('pointermove', onPointerMove);
+  el.removeEventListener('pointerup', onPointerUp);
+  el.removeEventListener('pointercancel', onPointerUp);
+  if (JSON.stringify(state.views) !== JSON.stringify(drag.before)) {
+    history.push({ snap: { views: drag.before }, label: 'trascinamento' });
+    if (history.length > 80) history.shift();
+  }
+  drag = null;
+  render();
+  renderProposal();
+}
+
+// ---------- proposta ----------
+function changes() {
+  const out = [];
+  state.views.forEach((v, vi) => {
+    const base = BASE.views[vi];
+    v.groups.forEach((g, gi) => g.buttons.forEach((b, bi) => {
+      const o = base.groups[gi].buttons[bi];
+      const fields = ['x', 'y', 'w', 'h'].filter(k => Math.abs(b[k] - o[k]) > 1e-9);
+      if (fields.length) out.push({ view: v.mode, group: g.name, source: g.source, index: bi, title: b.title, fields, from: { x: o.x, y: o.y, w: o.w, h: o.h }, to: { x: b.x, y: b.y, w: b.w, h: b.h } });
+    }));
+  });
+  return out;
+}
+
+function renderProposal() {
+  const ch = changes();
+  const total = state.views.reduce((n, v) => n + v.groups.reduce((m, g) => m + g.buttons.length, 0), 0);
+  const out = document.getElementById('out');
+  if (!ch.length) {
+    out.value = `nessuna modifica (${total} tasti letti dal codice)`;
+    return;
+  }
+  const lines = ch.map(c => {
+    const fr = c.fields.map(k => `${k} ${fmt(c.from[k])}→${fmt(c.to[k])}`).join(', ');
+    return `${c.view}/${c.group}/${c.index} «${c.title}»  ${fr}`;
+  });
+  out.value = `${ch.length} tasti modificati\n\n` + lines.join('\n');
+}
+
+document.getElementById('copyJson').onclick = () => {
+  const txt = JSON.stringify({ base: 'tools/layout/dump.json', changes: changes() }, null, 1);
+  navigator.clipboard.writeText(txt);
+};
+document.getElementById('copyText').onclick = () => {
+  navigator.clipboard.writeText(document.getElementById('out').value);
+};
+document.getElementById('dl').onclick = () => {
+  const txt = JSON.stringify({ base: 'tools/layout/dump.json', changes: changes() }, null, 1);
+  const a = document.createElement('a');
+  a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(txt);
+  a.download = 'proposta-layout.json';
+  a.click();
+};
+document.getElementById('undo').onclick = () => {
+  const h = history.pop();
+  if (!h) return;
+  state.views = clone(h.snap.views);
+  render();
+};
+document.getElementById('reset').onclick = () => {
+  pushHistory('azzera');
+  state.views = clone(BASE.views);
+  sel = null;
+  render();
+};
+
+// ---------- comandi ----------
+const tabs = document.getElementById('tabs');
+DUMP.views.forEach((v, i) => {
+  const b = document.createElement('button');
+  b.textContent = v.label;
+  b.onclick = () => { viewIx = i; sel = null; syncTabs(); render(); };
+  tabs.appendChild(b);
+});
+function syncTabs() {
+  [...tabs.children].forEach((b, i) => b.classList.toggle('active', i === viewIx));
+}
+
+document.getElementById('mode').onclick = e => {
+  moveMode = moveMode === 'single' ? 'column' : moveMode === 'column' ? 'row' : 'single';
+  e.target.textContent = 'Muovi: ' + (moveMode === 'single' ? 'singolo' : moveMode === 'column' ? 'colonna' : 'riga');
+};
+document.getElementById('zoomBtn').onclick = e => {
+  zoom = zoom >= 1 ? 0.75 : zoom >= 0.75 ? 0.5 : 1;
+  e.target.textContent = zoom === 1 ? '1:1' : zoom === 0.75 ? '75%' : '50%';
+  render();
+};
+document.getElementById('guidesBtn').onclick = e => {
+  showGuides = !showGuides;
+  e.target.textContent = 'Guide: ' + (showGuides ? 'sì' : 'no');
+  render();
+};
+document.getElementById('scBtn').onclick = e => {
+  showShortcuts = !showShortcuts;
+  e.target.textContent = 'Scorciatoie: ' + (showShortcuts ? 'sì' : 'no');
+  render();
+};
+
+['fx','fy','fw','fh'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    if (!sel) return;
+    const key = { fx: 'x', fy: 'y', fw: 'w', fh: 'h' }[id];
+    const val = parseFloat(e.target.value);
+    if (Number.isNaN(val)) return;
+    pushHistory('campo ' + key);
+    const b = btn(view(), sel.g, sel.i);
+    b[key] = Math.round(val * 2) / 2;
+    render();
+  });
+});
+
+window.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    document.getElementById('undo').click();
+  }
+});
+
+// ridisegna la proposta a ogni cambio del DOM dei tasti
+const obs = new MutationObserver(renderProposal);
+obs.observe(document.getElementById('stage'), { childList: true });
+
+syncTabs();
+render();
+renderProposal();
+</script>
+</body>
+</html>
