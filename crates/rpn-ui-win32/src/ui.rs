@@ -486,8 +486,42 @@ pub mod win {
         }
 
         pub fn handle_action(&mut self, hwnd: HWND, action_str: &str) {
+            // Il lampo vale per tutte le sorgenti: clic, scorciatoia di tastiera, menu.
+            // Sul clic il tasto e' gia' acceso dalla WM_LBUTTONDOWN; qui si accende per chi
+            // non ha un pulsante sotto le dita (la tastiera, appunto).
+            self.flash_press_for_action(hwnd, action_str);
             self.controller.handle_action(action_str);
             unsafe {
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }
+
+        /// L'id del tasto che esegue questa azione nella vista corrente, se ce n'e' uno.
+        fn key_id_for_action(&self, action_str: &str) -> Option<&'static str> {
+            interactive_keys_for_view(
+                self.controller.view_mode,
+                self.controller.engine.angle_mode(),
+            )
+            .into_iter()
+            .find(|key| key.spec.title == action_str || key.secondary_label == Some(action_str))
+            .map(|key| key.id)
+        }
+
+        /// Accende il lampo sul tasto che esegue l'azione e lo programma per lo spegnimento:
+        /// e' la stessa risposta del clic, senza il clic.
+        fn flash_press_for_action(&mut self, hwnd: HWND, action_str: &str) {
+            let Some(id) = self.key_id_for_action(action_str) else {
+                return;
+            };
+            self.pressed_key_id = Some(id.to_string());
+            unsafe {
+                let _ = KillTimer(Some(hwnd), KEY_FLASH_TIMER_ID);
+                let _ = SetTimer(
+                    Some(hwnd),
+                    KEY_FLASH_TIMER_ID,
+                    KEY_PRESS_FLASH_MS as u32,
+                    None,
+                );
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }

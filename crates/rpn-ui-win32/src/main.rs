@@ -673,6 +673,56 @@ mod tests {
         }
     }
 
+    /// La scorciatoia di tastiera accende lo stesso lampo del clic.
+    ///
+    /// Gira solo sulla gamba Windows della CI (come il test del lampo col mouse).
+    #[cfg(windows)]
+    #[test]
+    fn test_scorciatoia_accende_il_lampo_del_tasto() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, SendMessageW, WM_CHAR, WM_KEYDOWN,
+            WM_TIMER,
+        };
+
+        let prefs = crate::prefs::Preferences::default();
+        let hwnd =
+            crate::ui::win::create_main_window(&prefs).expect("creazione finestra principale");
+
+        unsafe {
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::ui::win::AppState;
+            assert!(!state_ptr.is_null());
+            let state = &mut *state_ptr;
+
+            // La coppia reale della tastiera: WM_KEYDOWN (VK_5) + WM_CHAR '5'.
+            SendMessageW(hwnd, WM_KEYDOWN, Some(WPARAM(0x35)), Some(LPARAM(0)));
+            SendMessageW(hwnd, WM_CHAR, Some(WPARAM('5' as usize)), Some(LPARAM(0)));
+
+            assert_eq!(
+                state.controller.buffer, "5",
+                "la scorciatoia 5 deve arrivare al motore"
+            );
+            assert_eq!(
+                state.pressed_key_id.as_deref(),
+                Some("5"),
+                "la scorciatoia 5 deve accendere il tasto 5, come farebbe il clic"
+            );
+
+            SendMessageW(
+                hwnd,
+                WM_TIMER,
+                Some(WPARAM(crate::ui::win::KEY_FLASH_TIMER_ID)),
+                Some(LPARAM(0)),
+            );
+            assert!(
+                state.pressed_key_id.is_none(),
+                "scaduto il timer il tasto acceso dalla scorciatoia deve tornare a riposo"
+            );
+
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn test_dpi_awareness_is_active_and_not_unaware() {
