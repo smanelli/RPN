@@ -310,6 +310,17 @@ impl Engine {
         self.registers.get(index).copied()
     }
 
+    /// Ripristina tutti i dieci registri di memoria (Fase 9m1).
+    ///
+    /// Salva uno snapshot dello stato attuale nella storia dell'undo (un solo passo
+    /// per tutti e dieci i registri) e scrive i nuovi valori nei registri.
+    /// Non tocca lo stack, `last_x` né `lift_enabled`.
+    pub fn restore_registers(&mut self, registers: [Value; REGISTERS]) {
+        let prev = self.snapshot();
+        self.push_history(prev);
+        self.registers = registers;
+    }
+
     /// Ultimo valore di X prima dell'ultima funzione numerica (LAST X).
     #[must_use]
     pub fn last_x(&self) -> Value {
@@ -6429,5 +6440,117 @@ mod tests {
         let err = engine.apply(Op::Const(9999)).unwrap_err();
         assert_eq!(err, RpnError::BadConstantIndex(9999));
         assert_eq!(err.to_string(), "indice di costante non valido: 9999");
+    }
+
+    #[test]
+    fn test_fase_9m1_restore_registers_values_readable() {
+        let mut engine = Engine::new();
+        let new_regs = [
+            Value::Int(42),
+            Value::Real(1.5),
+            Value::Int(-7),
+            Value::Real(-0.5),
+            Value::Int(i64::MAX),
+            Value::Real(0.0),
+            Value::Real(2.5),
+            Value::Int(100),
+            Value::Real(-7.25),
+            Value::Int(-1),
+        ];
+
+        engine.restore_registers(new_regs);
+
+        assert_eq!(engine.registers(), &new_regs);
+        for (i, val) in new_regs.iter().enumerate() {
+            assert_eq!(engine.register(i), Some(*val));
+        }
+        assert_eq!(engine.register(10), None);
+    }
+
+    #[test]
+    fn test_fase_9m1_restore_registers_preserves_stack_lift_and_lastx() {
+        // Caso 1: Engine all'avvio (stack vuoto, last_x 0.0, lift_enabled true)
+        let mut engine = Engine::new();
+        assert!(engine.stack().is_empty());
+        assert_eq!(engine.last_x(), Value::Real(0.0));
+        assert!(engine.lift_enabled());
+
+        let new_regs = [Value::Real(1.0); REGISTERS];
+        engine.restore_registers(new_regs);
+
+        // La pila è vuota come prima, nessun valore aggiunto
+        assert!(engine.stack().is_empty());
+        // last_x è quello di prima
+        assert_eq!(engine.last_x(), Value::Real(0.0));
+        // lift_enabled non viene toccato (resta true)
+        assert!(engine.lift_enabled());
+
+        // Caso 2: Engine con sollevamento disattivato e last_x impostato (es. dopo enter)
+        // Dimostra che restore_registers NON riabilita il sollevamento (a differenza di Command::Store)
+        let mut engine_dis = Engine::new();
+        engine_dis.eval_line("5 3 +").expect("5 3 +");
+        assert_eq!(engine_dis.last_x(), Value::Real(3.0));
+        engine_dis.apply(Op::Enter).expect("enter");
+        assert!(!engine_dis.lift_enabled());
+        let stack_before = engine_dis.stack().to_vec();
+        let last_x_before = engine_dis.last_x();
+
+        engine_dis.restore_registers(new_regs);
+
+        assert_eq!(engine_dis.stack(), &stack_before);
+        assert_eq!(engine_dis.last_x(), last_x_before);
+        assert!(!engine_dis.lift_enabled());
+    }
+
+    #[test]
+    fn test_fase_9m1_restore_registers_undo_depth_grows_by_one() {
+        let mut engine = Engine::new();
+        assert_eq!(engine.undo_depth(), 0);
+
+        engine.restore_registers([Value::Int(10); REGISTERS]);
+        assert_eq!(engine.undo_depth(), 1);
+
+        engine.restore_registers([Value::Int(20); REGISTERS]);
+        assert_eq!(engine.undo_depth(), 2);
+    }
+
+    #[test]
+    fn test_fase_9m1_restore_registers_single_undo_reverts() {
+        let mut engine = Engine::new();
+        // Scriviamo un registro con valore diverso da zero prima del ripristino
+        engine.eval_line("42 sto 0").expect("42 sto 0");
+        let initial_regs = *engine.registers();
+        assert_eq!(engine.register(0), Some(Value::Real(42.0)));
+        let depth_before = engine.undo_depth();
+
+        let new_regs = [Value::Int(99); REGISTERS];
+        engine.restore_registers(new_regs);
+        assert_eq!(engine.registers(), &new_regs);
+        assert_eq!(engine.undo_depth(), depth_before + 1);
+
+        // Un solo undo riporta tutti e dieci i registri ai valori precedenti
+        assert!(engine.undo());
+        assert_eq!(engine.registers(), &initial_regs);
+        assert_eq!(engine.register(0), Some(Value::Real(42.0)));
+        assert_eq!(engine.undo_depth(), depth_before);
+    }
+
+    #[test]
+    fn test_fase_9m1_restore_registers_respects_max_undo_depth() {
+        let mut engine = Engine::new();
+        // Riempiamo la storia fino al limite MAX_UNDO_DEPTH
+        for i in 0..MAX_UNDO_DEPTH {
+            engine.push_number(Value::Int(i as i64));
+        }
+        assert_eq!(engine.undo_depth(), MAX_UNDO_DEPTH);
+
+        // Il ripristino inserisce lo snapshot senza superare il tetto massimo
+        engine.restore_registers([Value::Int(777); REGISTERS]);
+        assert_eq!(engine.undo_depth(), MAX_UNDO_DEPTH);
+        assert_eq!(engine.register(0), Some(Value::Int(777)));
+
+        // Un undo ripristina comunque lo stato precedente
+        assert!(engine.undo());
+        assert_eq!(engine.register(0), Some(Value::Real(0.0)));
     }
 }

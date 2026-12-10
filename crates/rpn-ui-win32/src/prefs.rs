@@ -71,6 +71,7 @@ mod tests {
                 decimals: 5,
                 max_denominator: 1000,
             },
+            registers: [Value::Real(0.0); 10],
         };
 
         save_to_path(&file_path, &prefs).expect("salvataggio riuscito");
@@ -206,6 +207,7 @@ mod tests {
                 decimals: 3,
                 max_denominator: 1000,
             },
+            registers: [Value::Real(0.0); 10],
         };
 
         save_preferences(&test_prefs).expect("salvataggio in temp_dir");

@@ -427,6 +427,32 @@ Fase 9z3 (decisione di Stefano, 10/12/2026).
   Trappola: la GTK passa `is_second` **per riferimento** e riscrive lo stato solo se è cambiato
   (`was_second != is_second`); un chiamante nuovo deve leggere quel valore, non una copia locale.
 
+### D25 — I tasti di memoria sono il registro 0, e i registri si salvano
+Fase 9m (specifica: `docs/memory-keys.md`, decisa con Stefano l'8/12/2026; implementazione 9m1–9m3).
+
+- **`MS`/`MR`/`M+`/`M−` non aggiungono niente al motore**: sono `Command::Store(0)`, `Recall(0)`,
+  `StoreOp { Add, 0 }` e `StoreOp { Sub, 0 }`. `STO 0` e `MS` scrivono la stessa cella, e questa
+  coincidenza si tiene. I registri restano **dieci**, e `STO`/`RCL` restano «tasto, poi una cifra».
+- **Il vuoto non esiste** (scelta di Stefano, 10/12/2026: «se mai scritto consideralo 0»): un registro mai
+  scritto vale `Real(0.0)`, i registri restano `[Value; REGISTERS]` senza `Option`, e la `M` sul display
+  si accende quando il registro 0 è **diverso da zero**.
+- **I registri si salvano con le preferenze** e si rileggono all'avvio. Formato: una chiave per registro
+  (`register_0 … register_9`) col tipo davanti al valore (`int:42`, `real:1.5`), perché `Value::Int(42)` e
+  `Value::Real(42.0)` devono tornare **diversi**: un registro torna uguale, non «uguale a meno della
+  formattazione». Un valore corrotto o assente riporta quel registro a `Real(0.0)` senza toccare gli altri,
+  e un file scritto prima di questa fase continua a leggersi.
+- **Il ripristino è UN SOLO passo di undo** (`Engine::restore_registers`). Stefano aveva scelto che il
+  primo `⌘Z` dopo l'avvio annulli la rilettura, il che esclude il metodo muto; ma nemmeno `Command::Store`
+  va bene per dieci registri: scrive X, quindi servirebbero dieci `push` più dieci `store` e l'app si
+  aprirebbe con dieci valori sulla pila e venti passi di undo. Il metodo prende uno snapshot e lo mette in
+  storia una volta sola, e **non tocca pila, `last_x` né sollevamento**.
+- *Come tornare indietro*: il metodo sta in `crates/rpn-core/src/engine.rs` (`restore_registers`), il
+  formato in `crates/rpn-prefs/src/lib.rs` (`format_register_value`/`parse_register_value`, chiavi
+  `register_N`). Per tornare al ripristino muto basta togliere le due righe dello snapshot; per far
+  accendere la `M` su «mai scritto» servirebbe `Option<Value>` nei registri, cioè la modifica che questa
+  decisione **scarta**. I test sono in `engine.rs` (5 casi, compreso il tetto della storia) e in
+  `rpn-prefs` (giro completo con varianti miste, corrotto, file vecchio).
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust

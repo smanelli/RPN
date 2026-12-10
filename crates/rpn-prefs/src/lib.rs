@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-pub use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle};
+pub use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle, REGISTERS, Value};
 pub use rpn_layout::ViewMode;
 
 pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
@@ -24,6 +24,8 @@ pub const PREF_KEY_APPEARANCE: &str = "appearance";
 pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
 pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
 pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
+pub const PREF_KEY_REGISTER_PREFIX: &str = "register_";
+pub const PREF_KEY_REGISTERS: &str = "registers";
 
 /// Modalità di aspetto dell'applicazione: Sistema, Chiaro, Scuro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,13 +90,14 @@ impl AppearanceMode {
 }
 
 /// Insieme delle preferenze persistite dell'applicazione.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
     pub view_mode: ViewMode,
     pub angle_mode: AngleMode,
     pub programmer_base: Base,
     pub appearance: AppearanceMode,
     pub display_style: DisplayStyle,
+    pub registers: [Value; 10],
 }
 
 impl Default for Preferences {
@@ -105,8 +108,39 @@ impl Default for Preferences {
             programmer_base: Base::Dec,
             appearance: AppearanceMode::System,
             display_style: DisplayStyle::default(),
+            registers: [Value::Real(0.0); 10],
         }
     }
+}
+
+/// Serializza un singolo valore di un registro per il file INI con distinzione esplicita di tipo.
+/// Formato: `int:<i64>` per interi e `real:<f64>` per i numeri reali.
+#[must_use]
+pub fn format_register_value(val: &Value) -> String {
+    match val {
+        Value::Int(i) => format!("int:{i}"),
+        Value::Real(r) => format!("real:{r}"),
+    }
+}
+
+/// Esegue il parsing di un valore di registro da stringa tollerante a prefissi `int:` e `real:`.
+/// Qualsiasi valore mancante, vuoto o non conforme ripiega silenziosamente su `Value::Real(0.0)`.
+#[must_use]
+pub fn parse_register_value(s: &str) -> Value {
+    let trimmed = s.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("int:") {
+        let raw = &trimmed[trimmed.len() - rest.len()..];
+        if let Ok(i) = raw.trim().parse::<i64>() {
+            return Value::Int(i);
+        }
+    } else if let Some(rest) = lower.strip_prefix("real:") {
+        let raw = &trimmed[trimmed.len() - rest.len()..];
+        if let Ok(r) = raw.trim().parse::<f64>() {
+            return Value::Real(r);
+        }
+    }
+    Value::Real(0.0)
 }
 
 #[must_use]
@@ -309,6 +343,22 @@ pub fn parse_ini(content: &str) -> Preferences {
                     prefs.display_style.max_denominator = 1000;
                 }
             }
+            PREF_KEY_REGISTERS => {
+                // Supporto facoltativo per formato lista con prefisso per elemento:
+                // registers = int:42 real:1.5 ...
+                for (i, token) in val.split_whitespace().enumerate() {
+                    if i < prefs.registers.len() {
+                        prefs.registers[i] = parse_register_value(token);
+                    }
+                }
+            }
+            k if k.starts_with(PREF_KEY_REGISTER_PREFIX) => {
+                if let Ok(idx) = k[PREF_KEY_REGISTER_PREFIX.len()..].parse::<usize>()
+                    && idx < prefs.registers.len()
+                {
+                    prefs.registers[idx] = parse_register_value(val);
+                }
+            }
             _ => {}
         }
     }
@@ -347,6 +397,12 @@ pub fn format_ini(prefs: &Preferences) -> String {
         "{PREF_KEY_DISPLAY_MAX_DENOMINATOR} = {}\n",
         prefs.display_style.max_denominator
     ));
+    for (i, val) in prefs.registers.iter().enumerate() {
+        out.push_str(&format!(
+            "{PREF_KEY_REGISTER_PREFIX}{i} = {}\n",
+            format_register_value(val)
+        ));
+    }
     out
 }
 
@@ -433,6 +489,19 @@ pub fn load_pref_display_style() -> DisplayStyle {
     load_preferences().display_style
 }
 
+/// Salva i dieci registri nelle preferenze.
+pub fn save_pref_registers(registers: [Value; 10]) {
+    let mut prefs = load_preferences();
+    prefs.registers = registers;
+    let _ = save_preferences(&prefs);
+}
+
+/// Rilegge i dieci registri dalle preferenze.
+#[must_use]
+pub fn load_pref_registers() -> [Value; 10] {
+    load_preferences().registers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +577,7 @@ mod tests {
                 decimals: 5,
                 max_denominator: 1000,
             },
+            registers: [Value::Real(0.0); 10],
         };
 
         save_to_path(&file_path, &prefs).expect("salvataggio riuscito");
@@ -684,6 +754,7 @@ mod tests {
                     decimals: 3,
                     max_denominator: 1000,
                 },
+                registers: [Value::Real(0.0); 10],
             };
 
             save_preferences(&test_prefs).expect("salvataggio in directory iniettata");
@@ -744,5 +815,119 @@ mod tests {
             _ => None,
         });
         assert_eq!(dir_override, PathBuf::from("/explicit/override"));
+    }
+
+    #[test]
+    fn test_fase_9m1_registers_roundtrip_mixed_battery() {
+        let mut prefs = Preferences::default();
+        prefs.registers[0] = Value::Int(42);
+        prefs.registers[1] = Value::Real(1.5);
+        prefs.registers[2] = Value::Int(-7);
+        prefs.registers[3] = Value::Real(-0.5);
+        prefs.registers[4] = Value::Int(i64::MAX);
+        prefs.registers[5] = Value::Real(0.0);
+        // registers[6] non toccato: resta Real(0.0) di riposo
+        prefs.registers[7] = Value::Int(0);
+        prefs.registers[8] = Value::Real(1234567.89);
+        prefs.registers[9] = Value::Int(-9223372036854775808);
+
+        let ini_text = format_ini(&prefs);
+        let parsed = parse_ini(&ini_text);
+
+        // Ogni valore torna identico e con la stessa variante
+        assert_eq!(parsed.registers, prefs.registers);
+        assert_eq!(parsed.registers[0], Value::Int(42));
+        assert_eq!(parsed.registers[1], Value::Real(1.5));
+        assert_eq!(parsed.registers[2], Value::Int(-7));
+        assert_eq!(parsed.registers[3], Value::Real(-0.5));
+        assert_eq!(parsed.registers[4], Value::Int(i64::MAX));
+        assert_eq!(parsed.registers[5], Value::Real(0.0));
+        assert_eq!(parsed.registers[6], Value::Real(0.0));
+        assert_eq!(parsed.registers[7], Value::Int(0));
+        assert_eq!(parsed.registers[8], Value::Real(1234567.89));
+        assert_eq!(parsed.registers[9], Value::Int(i64::MIN));
+    }
+
+    #[test]
+    fn test_fase_9m1_registers_missing_keys_defaults_to_ten_zeros() {
+        let ini_without_registers = "
+            [preferences]
+            view_mode = standard
+            angle_mode = deg
+            programmer_base = dec
+            appearance = system
+            display_format = norm
+            display_decimals = 4
+            display_max_denominator = 1000
+        ";
+        let parsed = parse_ini(ini_without_registers);
+        assert_eq!(parsed.registers, [Value::Real(0.0); 10]);
+    }
+
+    #[test]
+    fn test_fase_9m1_registers_corrupt_value_fallback_to_zero_and_others_survive() {
+        let ini_with_corruption = "
+            [preferences]
+            register_0 = int:42
+            register_1 = corrupt_alien_value
+            register_2 = int:not_a_number
+            register_3 = real:1.5
+            register_4 = real:broken_float
+            register_5 =
+            register_6 = int:
+            register_7 = real:
+            register_8 = real:100.25
+            register_9 = int:-99
+        ";
+        let parsed = parse_ini(ini_with_corruption);
+
+        assert_eq!(parsed.registers[0], Value::Int(42));
+        assert_eq!(parsed.registers[1], Value::Real(0.0));
+        assert_eq!(parsed.registers[2], Value::Real(0.0));
+        assert_eq!(parsed.registers[3], Value::Real(1.5));
+        assert_eq!(parsed.registers[4], Value::Real(0.0));
+        assert_eq!(parsed.registers[5], Value::Real(0.0));
+        assert_eq!(parsed.registers[6], Value::Real(0.0));
+        assert_eq!(parsed.registers[7], Value::Real(0.0));
+        assert_eq!(parsed.registers[8], Value::Real(100.25));
+        assert_eq!(parsed.registers[9], Value::Int(-99));
+    }
+
+    #[test]
+    fn test_fase_9m1_legacy_ini_without_registers_still_readable() {
+        let legacy_ini = "
+            [preferences]
+            view_mode = scientific
+            angle_mode = rad
+            programmer_base = hex
+            appearance = dark
+            display_format = fix 2
+            display_decimals = 2
+            display_max_denominator = 1000
+        ";
+        let parsed = parse_ini(legacy_ini);
+        assert_eq!(parsed.view_mode, ViewMode::Scientific);
+        assert_eq!(parsed.angle_mode, AngleMode::Rad);
+        assert_eq!(parsed.programmer_base, Base::Hex);
+        assert_eq!(parsed.appearance, AppearanceMode::Dark);
+        assert_eq!(parsed.display_style.format, DisplayFormat::Fix);
+        assert_eq!(parsed.display_style.decimals, 2);
+        assert_eq!(parsed.display_style.max_denominator, 1000);
+        assert_eq!(parsed.registers, [Value::Real(0.0); 10]);
+    }
+
+    #[test]
+    fn test_fase_9m1_registers_list_format_support() {
+        let ini_list = "
+            [preferences]
+            registers = int:10 real:20.5 int:-30 real:40.0
+        ";
+        let parsed = parse_ini(ini_list);
+        assert_eq!(parsed.registers[0], Value::Int(10));
+        assert_eq!(parsed.registers[1], Value::Real(20.5));
+        assert_eq!(parsed.registers[2], Value::Int(-30));
+        assert_eq!(parsed.registers[3], Value::Real(40.0));
+        assert_eq!(parsed.registers[4], Value::Real(0.0));
+        assert_eq!(parsed.registers[9], Value::Real(0.0));
     }
 }
