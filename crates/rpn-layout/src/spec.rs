@@ -1300,7 +1300,7 @@ pub fn base_button_specs() -> [ButtonSpec; 4] {
     specs
 }
 
-/// Specifiche dei 64 elementi della parola a 64 bit (y = 564.0, altezza 44.0).
+/// Specifiche dei 64 elementi della parola a 64 bit (y = 564.0, altezza 22.0).
 #[must_use]
 pub fn bit_row_specs() -> [ButtonSpec; 64] {
     let mut specs = [ButtonSpec {

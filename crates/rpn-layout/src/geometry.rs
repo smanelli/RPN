@@ -162,4 +162,8 @@ pub const BIT_ROW_Y: f64 = 564.0;
 // Più sottili su richiesta di Stefano (8/12/2026): 5 punti invece di 6. Il passo resta 7,
 // quindi la disposizione a byte non cambia e la finestra del programmatore non si allarga.
 pub const BIT_BUTTON_WIDTH: f64 = 5.0;
-pub const BIT_BUTTON_HEIGHT: f64 = 44.0;
+/// Altezza delle barre dei bit. Dimezzata da 44 a 22 su richiesta di Stefano (10/12/2026):
+/// «la riga dei bit è troppo alta, falla la metà». Le barre restano appoggiate a y = 564, quindi
+/// la loro cima scende da 608 a 586 e i 22 punti liberi restano fra la riga dei bit e la riga dei
+/// tasti base + memoria (612..640).
+pub const BIT_BUTTON_HEIGHT: f64 = 22.0;

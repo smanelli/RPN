@@ -18,6 +18,7 @@ use crate::prefs::{
     save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
 };
 use crate::spec::{
+    BASE_BUTTON_HEIGHT, BASE_BUTTON_WIDTH, BIT_BUTTON_HEIGHT, BIT_BUTTON_WIDTH,
     BORDER_WIDTH_BUTTON, ButtonSpec, CAPSULES, COLOR_BLACK, COLOR_WHITE, CORNER_RADIUS_ANGLE,
     CORNER_RADIUS_BASE, CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE, CORNER_RADIUS_DISPLAY_ROW_X,
     CORNER_RADIUS_MENU, CORNER_RADIUS_SECOND, CORNER_RADIUS_STANDARD, CORNER_RADIUS_TOGGLE,
@@ -223,22 +224,23 @@ button.calc-btn.angle-btn.angle-muted label {{
     color: {dark_disp_pfx};
 }}
 
-/* Tasti basi numeriche (118x28, 13px font) */
+/* Tasti basi numeriche ({base_w:.0}x{base_h:.0}, 13px font). Le misure vengono dalla tavola: un
+   minimo scritto qui vince sul set_size_request e copre il tasto di memoria accanto (9m2b). */
 button.calc-btn.base-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_base:.0}px;
-    min-width: 118px;
-    min-height: 28px;
+    min-width: {base_w:.0}px;
+    min-height: {base_h:.0}px;
 }}
 
-/* Pulsanti parola a 64 bit (6x44, 9px font) */
+/* Pulsanti parola a 64 bit ({bit_w:.0}x{bit_h:.0}, 9px font), misure dalla tavola (9m2b) */
 button.calc-btn.bit-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_bit:.0}px;
-    min-width: 6px;
-    min-height: 44px;
+    min-width: {bit_w:.0}px;
+    min-height: {bit_h:.0}px;
     padding: 0;
     margin: 0;
 }}
@@ -520,6 +522,10 @@ button.calc-btn.font-9 label {{
         radius_ang = CORNER_RADIUS_ANGLE,
         radius_sec = CORNER_RADIUS_SECOND,
         radius_bit = CORNER_RADIUS_BIT,
+        base_w = BASE_BUTTON_WIDTH,
+        base_h = BASE_BUTTON_HEIGHT,
+        bit_w = BIT_BUTTON_WIDTH,
+        bit_h = BIT_BUTTON_HEIGHT,
         btn_border_w = BORDER_WIDTH_BUTTON,
         sep_thick = SEPARATOR_THICKNESS,
         weight_reg = FONT_WEIGHT_REGULAR,

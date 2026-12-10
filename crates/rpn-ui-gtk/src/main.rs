@@ -1349,22 +1349,23 @@ button.calc-btn.angle-btn.angle-muted label {
     color: #8e8e93;
 }
 
-/* Tasti basi numeriche (118x28, 13px font) */
+/* Tasti basi numeriche (76x28, 13px font). Le misure vengono dalla tavola: un
+   minimo scritto qui vince sul set_size_request e copre il tasto di memoria accanto (9m2b). */
 button.calc-btn.base-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 10px;
-    min-width: 118px;
+    min-width: 76px;
     min-height: 28px;
 }
 
-/* Pulsanti parola a 64 bit (6x44, 9px font) */
+/* Pulsanti parola a 64 bit (5x22, 9px font), misure dalla tavola (9m2b) */
 button.calc-btn.bit-btn {
     background-color: #3a3a3c;
     color: #ffffff;
     border-radius: 2px;
-    min-width: 6px;
-    min-height: 44px;
+    min-width: 5px;
+    min-height: 22px;
     padding: 0;
     margin: 0;
 }
