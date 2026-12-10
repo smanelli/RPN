@@ -500,6 +500,22 @@ impl Default for Win32Controller {
     }
 }
 
+/// Verifica se un'azione proviene da una voce di menu e quindi non deve consumare l'armamento
+/// one-shot del tasto 2º (fase 9z3).
+///
+/// Le sole voci di menu che passano dall'imbuto dei tasti sono le conversioni gradi/ore del menu
+/// *Formato* (`→HMS`, `→H`) e l'*Annulla*: **Aspetto, Formato, Conversioni, Costanti e Angolo hanno
+/// metodi propri** (`set_angle_mode`, `toggle_appearance`, `handle_conversion`…) e non arrivano qui,
+/// quindi non serve escluderli. Il tasto `2º` e' escluso a parte, e il cambio di vista disarma per
+/// conto suo.
+#[must_use]
+pub fn is_menu_action(action: &str) -> bool {
+    matches!(
+        action,
+        "→HMS" | "->HMS" | "hms" | "HMS" | "→H" | "->H" | "undo" | "Annulla"
+    )
+}
+
 impl Win32Controller {
     #[must_use]
     pub fn new(
@@ -549,6 +565,9 @@ impl Win32Controller {
                     self.buffer.clear();
                 }
                 PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
+            }
+            if action_str != "2º" && !is_menu_action(action_str) {
+                self.is_second = false;
             }
             return;
         }
@@ -645,6 +664,10 @@ impl Win32Controller {
                 }
             }
         }
+
+        if action_str != "2º" && !is_menu_action(action_str) {
+            self.is_second = false;
+        }
     }
 
     /// Esecuzione dell'azione di un tasto interattivo (`InteractiveKey`).
@@ -659,6 +682,9 @@ impl Win32Controller {
                 }
             }
             KeyRole::Angle => {
+                // Il tasto dell'angolo NON consuma l'armamento del 2º: e' un tasto di modalita',
+                // come il commutatore di vista, e su macOS e GTK e' cablato a `toggle_angle_mode`
+                // diretto, fuori dall'imbuto dei tasti (verificato: 9z3).
                 self.toggle_angle_mode();
             }
             KeyRole::ProgrammerBase => {
@@ -2189,9 +2215,11 @@ mod tests {
         assert!(ctrl.buffer.is_empty());
         assert_eq!(ctrl.current_display_text(), "0");
         assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
-        // Disarma 2º (rimane attivo finché non disarmato o cambio vista)
-        ctrl.handle_action("2º");
-        assert!(!ctrl.is_second);
+        // Con 2º one-shot (Fase 9z3), 2º si disarma subito dopo l'azione
+        assert!(
+            !ctrl.is_second,
+            "2º deve disarmarsi dopo un solo uso (Fase 9z3)"
+        );
 
         // Riga 3: nessun numero in corso (buffer vuoto)
         // Caso C: tasto ⌫ normale su cima esistente (es. "42") -> X = 0 (ClearX), NON un drop
@@ -2536,7 +2564,13 @@ mod tests {
         } else {
             panic!("Atteso Pi");
         }
+        assert!(
+            !ctrl.is_second,
+            "2º deve disarmarsi dopo l'uso del tasto 1 (π)"
+        );
 
+        // Con 2º one-shot (Fase 9z3), per ottenere E dalla cifra 2 bisogna riarmare 2º
+        ctrl.handle_action("2º");
         ctrl.handle_action("2");
         assert_eq!(ctrl.buffer, "");
         if let Some(Value::Real(v)) = ctrl.engine.top() {
@@ -2544,6 +2578,10 @@ mod tests {
         } else {
             panic!("Atteso E");
         }
+        assert!(
+            !ctrl.is_second,
+            "2º deve disarmarsi dopo l'uso del tasto 2 (e)"
+        );
     }
 
     #[test]
@@ -2736,6 +2774,104 @@ mod tests {
         assert_eq!(ctrl.engine.angle_mode(), AngleMode::Grad);
         assert_eq!(ctrl.toggle_angle_mode(), AngleMode::Deg);
         assert_eq!(ctrl.engine.angle_mode(), AngleMode::Deg);
+    }
+
+    #[test]
+    fn test_win32_second_function_one_shot_semantics() {
+        let mut ctrl = Win32Controller::default();
+
+        // 1. Arma 2º ed esegui un tasto con seconda funzione (⌫ → CLX):
+        // (a) effetto della seconda funzione (CLX: azzera X a 0.0 e svuota buffer)
+        // (b) 2º disarmato
+        ctrl.handle_action("4");
+        ctrl.handle_action("2");
+        assert_eq!(ctrl.buffer, "42");
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second, "2º deve risultare armato");
+        ctrl.handle_action("⌫");
+        assert!(ctrl.buffer.is_empty(), "buffer svuotato da CLX");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Real(0.0)),
+            "CLX imposta il registro X a 0.0"
+        );
+        assert!(
+            !ctrl.is_second,
+            "2º deve disarmarsi dopo l'azione con seconda funzione"
+        );
+
+        // 2. Arma 2º ed esegui un tasto SENZA seconda funzione (+):
+        // (a) effetto della funzione primaria (+: somma 3 e 4 dando 7)
+        // (b) 2º disarmato
+        ctrl.handle_action("C");
+        ctrl.handle_action("3");
+        ctrl.handle_action("enter");
+        ctrl.handle_action("4");
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second, "2º deve risultare armato");
+        ctrl.handle_action("+");
+        assert_eq!(
+            ctrl.engine.top(),
+            Some(Value::Real(7.0)),
+            "Il tasto '+' deve eseguire la funzione primaria"
+        );
+        assert!(!ctrl.is_second, "2º deve disarmarsi dopo un tasto primario");
+
+        // 3. Premere 2º due volte non deve lasciare l'armamento acceso
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second, "primo clic arma 2º");
+        ctrl.handle_action("2º");
+        assert!(!ctrl.is_second, "secondo clic disarma 2º");
+
+        // 4. Verifica tramite execute_key (interfaccia della superficie)
+        let keys = interactive_keys_for_view(ViewMode::Standard, AngleMode::Deg);
+        let bs_key = keys.iter().find(|k| k.spec.title == "⌫").expect("tasto ⌫");
+        let plus_key = keys.iter().find(|k| k.spec.title == "+").expect("tasto +");
+
+        ctrl.handle_action("9");
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.execute_key(bs_key);
+        assert!(ctrl.buffer.is_empty());
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(0.0)));
+        assert!(
+            !ctrl.is_second,
+            "execute_key con seconda funzione deve disarmare 2º"
+        );
+
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.execute_key(plus_key);
+        assert!(
+            !ctrl.is_second,
+            "execute_key con funzione primaria deve disarmare 2º"
+        );
+
+        // 5. Voci di menu non consumano l'armamento (→HMS / →H / undo)
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second);
+        ctrl.handle_action("→HMS");
+        assert!(
+            ctrl.is_second,
+            "Le conversioni/voci di menu non devono disarmare 2º"
+        );
+        ctrl.handle_action("C");
+        assert!(!ctrl.is_second, "Il tasto C consuma l'armamento di 2º");
+
+        // 6. Il tasto dell'ANGOLO non consuma l'armamento: e' un tasto di modalita', come il
+        //    commutatore di vista, e su macOS e GTK e' cablato a `toggle_angle_mode` diretto,
+        //    fuori dall'imbuto dei tasti. Le tre UI devono comportarsi allo stesso modo.
+        let angle_key = keys
+            .iter()
+            .find(|k| k.role == rpn_layout::KeyRole::Angle)
+            .expect("tasto dell'angolo in vista Standard");
+        ctrl.handle_action("2º");
+        assert!(ctrl.is_second, "2º armato prima del tasto angolo");
+        ctrl.execute_key(angle_key);
+        assert!(
+            ctrl.is_second,
+            "il tasto dell'angolo non deve consumare l'armamento del 2º"
+        );
     }
 
     #[test]

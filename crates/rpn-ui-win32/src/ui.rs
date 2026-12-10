@@ -541,6 +541,7 @@ pub mod win {
                     }
                 }
                 KeyRole::Angle => unsafe {
+                    // Non consuma l'armamento del 2º: tasto di modalita', fuori dall'imbuto (9z3).
                     toggle_angle_mode(hwnd, self);
                 },
                 KeyRole::ProgrammerBase => {

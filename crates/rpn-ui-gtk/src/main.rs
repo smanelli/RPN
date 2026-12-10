@@ -910,10 +910,11 @@ mod tests {
         engine.set_base(Base::Dec);
         let mut buffer = String::new();
         let mut pending = PendingState::None;
+        let mut is_second = false;
 
         macro_rules! handle_action {
             ($act:expr) => {
-                handle_action_core(&mut engine, &mut buffer, &mut pending, false, $act);
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
             };
         }
 
@@ -996,6 +997,87 @@ mod tests {
             AppearanceMode::from_str_lossy("alien_theme"),
             AppearanceMode::System
         );
+    }
+
+    #[test]
+    fn test_gtk_second_function_one_shot_semantics() {
+        use crate::ui::handle_action_core;
+        use rpn_core::{Engine, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        // 1. Arma 2º ed esegui un tasto con seconda funzione (⌫ → CLX):
+        // (a) effetto della seconda funzione (CLX: azzera X a 0.0 e svuota buffer)
+        // (b) 2º disarmato
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "4");
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2");
+        assert_eq!(buffer, "42");
+
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2º");
+        assert!(is_second, "2º deve risultare armato");
+
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "⌫");
+        assert!(buffer.is_empty(), "buffer svuotato da CLX");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Real(0.0)),
+            "CLX imposta il registro X a 0.0"
+        );
+        assert!(
+            !is_second,
+            "2º deve disarmarsi dopo l'azione con seconda funzione"
+        );
+
+        // 2. Arma 2º ed esegui un tasto SENZA seconda funzione (+):
+        // (a) effetto della funzione primaria (+: somma 3 e 4 dando 7)
+        // (b) 2º disarmato
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "C");
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "3");
+        handle_action_core(
+            &mut engine,
+            &mut buffer,
+            &mut pending,
+            &mut is_second,
+            "enter",
+        );
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "4");
+
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2º");
+        assert!(is_second, "2º deve risultare armato");
+
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "+");
+        assert_eq!(
+            engine.top(),
+            Some(Value::Real(7.0)),
+            "Il tasto '+' deve eseguire la funzione primaria"
+        );
+        assert!(!is_second, "2º deve disarmarsi dopo un tasto primario");
+
+        // 3. Premere 2º due volte non deve lasciare l'armamento acceso
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2º");
+        assert!(is_second, "primo clic arma 2º");
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2º");
+        assert!(!is_second, "secondo clic disarma 2º");
+
+        // 4. Voci di menu non consumano l'armamento (→HMS / →H)
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "2º");
+        assert!(is_second);
+        handle_action_core(
+            &mut engine,
+            &mut buffer,
+            &mut pending,
+            &mut is_second,
+            "→HMS",
+        );
+        assert!(
+            is_second,
+            "Le conversioni/voci di menu non devono disarmare 2º"
+        );
+        handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, "C");
+        assert!(!is_second, "Il tasto C consuma l'armamento di 2º");
     }
 
     #[test]

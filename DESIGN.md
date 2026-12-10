@@ -405,6 +405,28 @@ Fase 9z (richiesta di Stefano, scritta nel messaggio del commit `7618118`).
   nei `handle_action` delle tre UI. La posizione del `Clear` nel programmatore è fissata dal test
   `test_programmer_clear_position_and_clx_fase_9z` in `crates/rpn-layout/src/lib.rs`.
 
+### D24 — Il `2º` è one-shot: si disarma dopo un solo uso
+Fase 9z3 (decisione di Stefano, 10/12/2026).
+
+- **Un tasto premuto consuma l'armamento**, sia che abbia eseguito la funzione *seconda* sia la *primaria*:
+  è uno *shift*, vale per il tasto successivo (`2º` poi `+` esegue `+` e il `2º` si spegne). Il tasto `2º`
+  stesso non consuma, e il **cambio di vista continua a disarmare** come prima.
+- **I tasti di modalità e le voci di menu non consumano**: l'angolo (Deg/Rad/Grad), le basi, i 64 bit, il
+  commutatore di vista, e le voci di menu (Formato, Aspetto, Conversioni, Costanti, Annulla) hanno metodi
+  propri e non passano dall'imbuto dei tasti. Nel codice l'imbuto è `handle_action` nelle tre UI, e il
+  disarmo sta in coda a **ogni sua uscita**, escludendo `"2º"` e le pochissime voci di menu che ci
+  arrivano davvero (`→HMS`, `→H`, Annulla: vedi `is_menu_action`).
+- **Sostituisce la scelta della fase 9k**, che teneva il `2º` armato finché non lo si disarmava a mano.
+- *Come tornare indietro*: il disarmo è in coda a `handle_action` — `crates/rpn-ui-macos/src/main.rs`
+  (`disarm_second_function`, chiamata nei due punti di uscita), `crates/rpn-ui-gtk/src/ui.rs`
+  (`handle_action_core`, che riceve `is_second: &mut bool`, più `disarm_second_function`),
+  `crates/rpn-ui-win32/src/spec.rs` (`handle_action`). Togliere quei due richiami per UI riporta al
+  comportamento precedente. Le attese sono in `test_second_function_one_shot_dispatch` (macOS),
+  `test_gtk_second_function_one_shot_semantics` (GTK) e `test_win32_second_function_one_shot_semantics`
+  (Win32, che copre anche il caso dell'angolo), tutte viste **fallire** sul comportamento vecchio.
+  Trappola: la GTK passa `is_second` **per riferimento** e riscrive lo stato solo se è cambiato
+  (`was_second != is_second`); un chiamante nuovo deve leggere quel valore, non una copia locale.
+
 ## 4. API proposta — crate `rpn-core` (fase 2)
 
 ```rust

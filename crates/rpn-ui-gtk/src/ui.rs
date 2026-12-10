@@ -660,14 +660,34 @@ pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) {
     }
 }
 
+/// Verifica se un'azione proviene da una voce di menu e quindi non deve consumare l'armamento
+/// one-shot del tasto 2º (fase 9z3).
+///
+/// Le sole voci di menu che passano dall'imbuto dei tasti sono le conversioni gradi/ore del menu
+/// *Formato* (`→HMS`, `→H`) e l'*Annulla*: **Angolo, Aspetto, Formato, Conversioni e Costanti hanno
+/// metodi propri** e non arrivano qui, quindi non serve escluderli. Il tasto `2º` e' escluso a parte,
+/// e il cambio di vista disarma per conto suo.
+#[must_use]
+pub fn is_menu_action(action: &str) -> bool {
+    matches!(
+        action,
+        "→HMS" | "->HMS" | "hms" | "HMS" | "→H" | "->H" | "undo" | "Annulla"
+    )
+}
+
 /// Gestione logica dell'input su engine, buffer e pending state, senza dipendere dai widget GTK.
 pub fn handle_action_core(
     engine: &mut Engine,
     buffer: &mut String,
     pending: &mut PendingState,
-    is_second: bool,
+    is_second: &mut bool,
     action: &str,
 ) {
+    if action == "2º" {
+        *is_second = !*is_second;
+        return;
+    }
+
     // 1. Se siamo in attesa (STO, STO+op o RCL), gestisci l'esito della macchina a stati
     if let Some((outcome, next_state)) = pending.handle_key(action) {
         *pending = next_state;
@@ -683,13 +703,16 @@ pub fn handle_action_core(
             }
             PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
         }
+        if !is_menu_action(action) {
+            *is_second = false;
+        }
         return;
     }
 
     // 2. Azioni standard a riposo
     match action {
         "1" => {
-            if is_second {
+            if *is_second {
                 push_number_buf(engine, buffer);
                 if let Err(err) = engine.apply(Op::Pi) {
                     eprintln!("rpn: {err}");
@@ -699,7 +722,7 @@ pub fn handle_action_core(
             }
         }
         "2" => {
-            if is_second {
+            if *is_second {
                 push_number_buf(engine, buffer);
                 if let Err(err) = engine.apply(Op::E) {
                     eprintln!("rpn: {err}");
@@ -725,7 +748,7 @@ pub fn handle_action_core(
             buffer.clear();
         }
         "⌫" | "Backspace" => {
-            if is_second {
+            if *is_second {
                 buffer.clear();
                 if let Err(err) = engine.apply(Op::ClearX) {
                     eprintln!("rpn: {err}");
@@ -760,6 +783,10 @@ pub fn handle_action_core(
                 eprintln!("rpn: tasto non riconosciuto: '{action}'");
             }
         }
+    }
+
+    if !is_menu_action(action) {
+        *is_second = false;
     }
 }
 
@@ -1014,10 +1041,7 @@ impl AppController {
         *self.0.view_mode.borrow_mut() = new_mode;
 
         // Se attivo, disarma il tasto 2º al cambio di vista
-        if *self.0.second_function.borrow() {
-            *self.0.second_function.borrow_mut() = false;
-            self.update_second_function_appearance(false);
-        }
+        self.disarm_second_function();
 
         let is_sci = new_mode == ViewMode::Scientific;
         let is_prog = new_mode == ViewMode::Programmer;
@@ -1257,6 +1281,14 @@ impl AppController {
         self.update_second_function_appearance(new_state);
     }
 
+    /// Riporta il tasto 2º a riposo (one-shot: Fase 9z3) e aggiorna la resa grafica.
+    pub fn disarm_second_function(&self) {
+        if *self.0.second_function.borrow() {
+            *self.0.second_function.borrow_mut() = false;
+            self.update_second_function_appearance(false);
+        }
+    }
+
     /// Aggiorna l'aspetto visivo di 2º, dei 12 tasti scientifici e dei 3 tasti bivalenti del tastierino.
     pub fn update_second_function_appearance(&self, is_second: bool) {
         if is_second {
@@ -1345,7 +1377,8 @@ impl AppController {
         // Il lampo vale per tutte le sorgenti: clic del mouse, scorciatoia di tastiera, menu.
         self.flash_press_for_action(action);
 
-        let is_second = *self.0.second_function.borrow();
+        let mut is_second = *self.0.second_function.borrow();
+        let was_second = is_second;
         let mut pending = self.0.pending.borrow_mut();
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
@@ -1363,6 +1396,7 @@ impl AppController {
                 drop(engine);
                 drop(buffer);
                 self.toggle_angle_mode();
+                self.disarm_second_function();
                 return;
             }
             "view_toggle" | "toggle_view" => {
@@ -1373,7 +1407,13 @@ impl AppController {
                 return;
             }
             _ => {
-                handle_action_core(&mut engine, &mut buffer, &mut pending, is_second, action);
+                handle_action_core(
+                    &mut engine,
+                    &mut buffer,
+                    &mut pending,
+                    &mut is_second,
+                    action,
+                );
             }
         }
 
@@ -1381,6 +1421,11 @@ impl AppController {
         drop(engine);
         drop(buffer);
         self.update_display();
+
+        if is_second != was_second {
+            *self.0.second_function.borrow_mut() = is_second;
+            self.update_second_function_appearance(is_second);
+        }
     }
 
     /// Se l'utente digita un tasto non valido durante l'attesa di un registro, annulla l'attesa.

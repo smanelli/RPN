@@ -1782,13 +1782,7 @@ mod macos {
             *self.ivars().view_mode.borrow_mut() = new_mode;
 
             // Se attivo, disarma il tasto 2º al cambio di vista
-            if *self.ivars().second_function.borrow() {
-                *self.ivars().second_function.borrow_mut() = false;
-                if let Some(ref btn) = *self.ivars().second_button.borrow() {
-                    btn.setState(NSControlStateValueOff);
-                    update_second_button_appearance(btn, false);
-                }
-            }
+            self.disarm_second_function();
             if new_mode == ViewMode::Scientific {
                 self.update_scientific_titles(*self.ivars().second_function.borrow());
             }
@@ -2150,6 +2144,23 @@ mod macos {
             self.update_digit2_title(new_state);
         }
 
+        /// Riporta il tasto 2º a riposo (one-shot: Fase 9z3) e aggiorna la resa visiva dei tasti bivalenti.
+        fn disarm_second_function(&self) {
+            if *self.ivars().second_function.borrow() {
+                *self.ivars().second_function.borrow_mut() = false;
+
+                if let Some(ref btn) = *self.ivars().second_button.borrow() {
+                    btn.setState(NSControlStateValueOff);
+                    update_second_button_appearance(btn, false);
+                }
+
+                self.update_scientific_titles(false);
+                self.update_backspace_title(false);
+                self.update_digit1_title(false);
+                self.update_digit2_title(false);
+            }
+        }
+
         /// Commuta ciclicamente tra Deg, Rad e Grad nel motore, memorizza la scelta e aggiorna l'etichetta del tasto.
         fn toggle_angle_mode(&self) {
             let next_mode = {
@@ -2314,6 +2325,12 @@ mod macos {
                     }
                 }
                 self.update_display_with(&engine, &buffer, *pending);
+                drop(pending);
+                drop(engine);
+                drop(buffer);
+                if action != "2º" && !Self::is_menu_action(action) {
+                    self.disarm_second_function();
+                }
                 return;
             }
 
@@ -2404,6 +2421,26 @@ mod macos {
             }
 
             self.update_display_with(&engine, &buffer, *pending);
+            drop(pending);
+            drop(engine);
+            drop(buffer);
+            if action != "2º" && !Self::is_menu_action(action) {
+                self.disarm_second_function();
+            }
+        }
+
+        /// Verifica se un'azione proviene da una voce di menu e quindi non deve consumare l'armamento
+        /// one-shot del tasto 2º (fase 9z3).
+        ///
+        /// Le sole voci di menu che passano dall'imbuto dei tasti sono le conversioni gradi/ore del menu
+        /// *Formato* (`→HMS`, `→H`) e l'*Annulla*: **Angolo, Aspetto, Conversioni e Costanti hanno metodi
+        /// propri** e non arrivano qui, quindi non serve escluderli. Il tasto `2º` e' escluso a parte, e il
+        /// cambio di vista disarma per conto suo.
+        fn is_menu_action(action: &str) -> bool {
+            matches!(
+                action,
+                "→HMS" | "->HMS" | "hms" | "HMS" | "→H" | "->H" | "undo" | "Annulla"
+            )
         }
 
         /// Chiamata quando un tasto premuto non è mappato; se in attesa (STO/RCL), annulla l'attesa.
@@ -6418,7 +6455,7 @@ mod tests {
         assert_eq!(controller.ivars().buffer.borrow().as_str(), "1");
         assert_eq!(display_x.stringValue().to_string(), "1");
 
-        // Caso B: con 2º armato (CLX) -> X = 0 e cancella il numero
+        // Caso B: con 2º armato (CLX) -> X = 0 e cancella il numero, disarmando 2º (one-shot: Fase 9z3)
         controller.handle_action("2º");
         assert!(*controller.ivars().second_function.borrow());
         controller.handle_action("⌫");
@@ -6428,9 +6465,10 @@ mod tests {
             controller.ivars().engine.borrow().top(),
             Some(Value::Real(0.0))
         );
-        // Disarma 2º
-        controller.handle_action("2º");
-        assert!(!*controller.ivars().second_function.borrow());
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "2º deve disarmarsi dopo un solo uso (Fase 9z3)"
+        );
 
         // Riga 2 e 3: nessun numero in corso / senza cifre (buffer vuoto)
         // Caso C: stack con valore [42.0], ⌫ normale -> X = 0
@@ -6877,9 +6915,12 @@ mod tests {
             .expect("top pi")
             .as_f64();
         assert!((top_pi - std::f64::consts::PI).abs() < tol);
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "2º deve disarmarsi dopo l'uso del tasto 1 (π)"
+        );
 
-        // Disarma 2º e azzera
-        controller.handle_action("2º");
+        // Azzera per il caso successivo (2º è già disarmato)
         controller.handle_action("C");
 
         // Caso 3: cifra 2 senza 2º inserisce "2" nel buffer
@@ -6900,6 +6941,134 @@ mod tests {
             .expect("top e")
             .as_f64();
         assert!((top_e - std::f64::consts::E).abs() < tol);
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "2º deve disarmarsi dopo l'uso del tasto 2 (e)"
+        );
+    }
+
+    #[test]
+    fn test_second_function_one_shot_dispatch() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Arma 2º ed esegui un tasto con seconda funzione (⌫ → CLX):
+        // (a) effetto della seconda funzione (CLX: azzera X a 0.0 e svuota buffer)
+        // (b) 2º disarmato
+        controller.handle_action("4");
+        controller.handle_action("2");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "42");
+        controller.handle_action("2º");
+        assert!(
+            *controller.ivars().second_function.borrow(),
+            "2º deve essere armato"
+        );
+        controller.handle_action("⌫");
+        assert!(
+            controller.ivars().buffer.borrow().is_empty(),
+            "buffer svuotato da CLX"
+        );
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(0.0)),
+            "CLX deve impostare il registro X a 0.0"
+        );
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "2º deve essere disarmato dopo l'azione con seconda funzione"
+        );
+
+        // 2. Arma 2º ed esegui un tasto SENZA seconda funzione (+):
+        // (a) effetto della funzione primaria (+: somma 3 e 4 dando 7)
+        // (b) 2º disarmato
+        controller.handle_action("C");
+        controller.handle_action("3");
+        controller.handle_action("enter");
+        controller.handle_action("4");
+        controller.handle_action("2º");
+        assert!(
+            *controller.ivars().second_function.borrow(),
+            "2º deve essere armato"
+        );
+        controller.handle_action("+");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(7.0)),
+            "Il tasto '+' deve eseguire la funzione primaria"
+        );
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "2º deve essere disarmato dopo un tasto primario"
+        );
+
+        // 3. Premere 2º due volte non deve lasciare l'armamento acceso
+        controller.handle_action("2º");
+        assert!(
+            *controller.ivars().second_function.borrow(),
+            "primo clic arma 2º"
+        );
+        controller.handle_action("2º");
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "secondo clic disarma 2º"
+        );
+
+        // 4. Voci di menu non consumano l'armamento (→HMS / →H)
+        controller.handle_action("2º");
+        assert!(*controller.ivars().second_function.borrow());
+        controller.convert_to_hms();
+        assert!(
+            *controller.ivars().second_function.borrow(),
+            "Le voci di menu non devono consumare l'armamento di 2º"
+        );
+        controller.handle_action("C");
+        assert!(
+            !*controller.ivars().second_function.borrow(),
+            "Il tasto C consuma l'armamento di 2º"
+        );
+
+        // 5. Il tasto dell'ANGOLO non consuma l'armamento su macOS: e' cablato a `toggleAngleMode:`
+        //    -> `toggle_angle_mode()`, fuori dall'imbuto dei tasti (come GTK, e come Win32 dopo la
+        //    correzione della 9z3). Non e' asseribile da qui: il metodo vive dentro `define_class!`
+        //    ed e' privato (E0624), quindi la proprieta' e' bloccata su Win32 da
+        //    `test_win32_second_function_one_shot_semantics` (sezione 6) e qui resta la lettura.
     }
 
     #[test]
