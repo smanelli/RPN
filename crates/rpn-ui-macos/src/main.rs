@@ -228,6 +228,10 @@ mod macos {
                 KeyVisualState::Rest
             };
             key.ivars().style.set(role_style(key.role(), app, state));
+            // NON si ridipinge qui lo sfondo: chi arma il 2º lo fa passando dal lampo, e
+            // ridipingere adesso cancellerebbe il lampo stesso (difeso da
+            // test_tutte_le_scorciatoie_accendono_il_lampo_in_tutte_le_viste). Il disarmo ha il
+            // suo ridipinto in disarm_second_function (fase 9m2h).
             if let Some(layer) = key.layer() {
                 let style = key.style();
                 if let Some(bordo) = style.border {
@@ -2257,6 +2261,15 @@ mod macos {
                 if let Some(ref btn) = *self.ivars().second_button.borrow() {
                     btn.setState(NSControlStateValueOff);
                     update_second_button_appearance(btn, false);
+                    // Fase 9m2h: qui lo sfondo va ridipinto davvero. `update_second_button_appearance`
+                    // aggiorna stile, bordo e titolo ma non il colore del layer (farlo li'
+                    // cancellerebbe il lampo): al disarmo nessun timer sta per ridipingere, quindi
+                    // senza questa riga il tasto restava nero con l'etichetta scura sopra.
+                    if let Some(key) = btn.downcast_ref::<RpnKeyButton>() {
+                        // release_feedback ridipinge lo sfondo dello stile corrente: e' lo stesso
+                        // gesto che fa scadere il lampo, ma qui lo stile e' gia' quello di riposo.
+                        key.release_feedback();
+                    }
                 }
 
                 self.update_scientific_titles(false);
@@ -8102,6 +8115,81 @@ mod tests {
             controller.ivars().engine.borrow().stack(),
             &[Value::Real(10.0), Value::Real(7.0)]
         );
+    }
+
+    /// Fase 9m2h — il difetto riferito da Stefano: dopo aver cliccato il `2º` e aver usato la
+    /// seconda funzione di un tasto, il tasto restava NERO con l'etichetta invisibile (sfondo
+    /// ancora armato, stile gia' tornato a riposo). L'invariante e' che lo sfondo dipinto
+    /// corrisponda sempre allo stile del tasto, in tutte le viste.
+    #[test]
+    fn test_il_2o_torna_a_riposo_dopo_la_seconda_funzione_fase_9m2h() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let controller = RpnController::new(
+                    [
+                        create_display_row(NSRect::ZERO, &font, mtm),
+                        create_display_row(NSRect::ZERO, &font, mtm),
+                        create_display_row(NSRect::ZERO, &font, mtm),
+                        create_display_row(NSRect::ZERO, &font, mtm),
+                    ],
+                    mode,
+                    AngleMode::Deg,
+                    Base::Dec,
+                    AppearanceMode::System,
+                    DisplayStyle::default(),
+                    mtm,
+                );
+                let buttons = setup_all_buttons_for_mode(&controller, mode, mtm);
+                let sec = buttons
+                    .iter()
+                    .find(|b| b.action() == "2º")
+                    .expect("tasto 2º presente");
+
+                // 1. A riposo lo sfondo dipinto e' quello dello stile del tasto.
+                assert_color(
+                    layer_background(sec),
+                    sec.style().background,
+                    "in {mode:?} a riposo lo sfondo deve corrispondere allo stile",
+                );
+
+                // 2. Armato: lo STILE passa ad attivo. Lo sfondo lo ridipinge il lampo quando
+                //    scade il suo timer (e' il suo mestiere, non quello di questo codice):
+                //    qui si verifica lo stile, che e' la sorgente di verita'.
+                let stile_riposo = sec.style();
+                controller.handle_action("2º");
+                assert!(
+                    *controller.ivars().second_function.borrow(),
+                    "in {mode:?} il 2º deve armarsi"
+                );
+                assert_ne!(
+                    sec.style().background,
+                    stile_riposo.background,
+                    "in {mode:?} armato lo stile del 2º deve differire da quello di riposo"
+                );
+
+                // 3. Si usa la seconda funzione di un tasto (CLX su ⌫: il caso della segnalazione).
+                controller.handle_action("⌫");
+                assert!(
+                    !*controller.ivars().second_function.borrow(),
+                    "in {mode:?} l'armamento deve essere consumato"
+                );
+
+                // 4. Ed e' QUI il difetto: lo stile torna a riposo ma lo sfondo restava nero.
+                assert_color(
+                    layer_background(sec),
+                    sec.style().background,
+                    "in {mode:?} dopo la seconda funzione lo sfondo del 2º deve tornare a riposo",
+                );
+            }
+        });
     }
 
     #[test]
