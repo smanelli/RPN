@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use crate::command::{Command, REGISTERS};
+use crate::entry::NumberEntry;
 use crate::error::RpnError;
 use crate::op::Op;
 use crate::value::{DisplayFormat, DisplayStyle, Num, Value};
@@ -145,6 +146,7 @@ pub struct Engine {
     display_style: DisplayStyle,
     last_x: Value,
     lift_enabled: bool,
+    digit_entry: NumberEntry,
 }
 
 impl Default for Engine {
@@ -166,6 +168,7 @@ impl Engine {
             display_style: DisplayStyle::default(),
             last_x: Value::Real(0.0),
             lift_enabled: true,
+            digit_entry: NumberEntry::new(),
         }
     }
 
@@ -398,6 +401,76 @@ impl Engine {
         let prev = self.snapshot();
         self.push_history(prev);
         self.stack.clear();
+        self.digit_entry.clear();
+    }
+
+    /// Stato di digitazione corrente del numero (mantissa, esponente EE).
+    #[must_use]
+    pub fn digit_entry(&self) -> &NumberEntry {
+        &self.digit_entry
+    }
+
+    /// Riferimento mutabile allo stato di digitazione del numero.
+    pub fn digit_entry_mut(&mut self) -> &mut NumberEntry {
+        &mut self.digit_entry
+    }
+
+    /// Inserisce una cifra nello stato di digitazione del numero.
+    pub fn entry_digit(&mut self, digit: char) {
+        self.digit_entry.push_digit(digit);
+    }
+
+    /// Inserisce un punto / virgola decimale nello stato di digitazione.
+    pub fn entry_comma(&mut self) {
+        self.digit_entry.push_comma();
+    }
+
+    /// Inverte il segno del campo correntemente attivo (mantissa fuori dall'esponente, esponente dentro).
+    pub fn entry_toggle_sign(&mut self) {
+        self.digit_entry.toggle_sign();
+    }
+
+    /// Cancella l'ultimo carattere digitato (⌫).
+    pub fn entry_backspace(&mut self) {
+        self.digit_entry.backspace();
+    }
+
+    /// Attiva la digitazione dell'esponente (EE).
+    pub fn entry_ee(&mut self) {
+        self.digit_entry.push_ee();
+    }
+
+    /// Testo da mostrare a display durante la digitazione, o `None` se non si sta digitando.
+    #[must_use]
+    pub fn entry_display(&self) -> Option<String> {
+        if self.digit_entry.is_empty() {
+            None
+        } else {
+            Some(self.digit_entry.display_text())
+        }
+    }
+
+    /// Annulla e azzera lo stato di digitazione corrente senza modificare la pila.
+    pub fn clear_entry(&mut self) {
+        self.digit_entry.clear();
+    }
+
+    /// Finalizza il numero in corso di digitazione, lo impila nel registro X e ne restituisce il valore.
+    ///
+    /// Se non vi è alcun numero in corso di digitazione, restituisce `Ok(None)` e non altera lo stack.
+    /// Se il numero calcolato eccede i limiti di un `f64` (overflow verso `inf` o underflow verso `0`),
+    /// restituisce un errore esplicito `Err(RpnError::BadNumber)` e non altera lo stack.
+    pub fn finalize_entry(&mut self) -> Result<Option<Value>, RpnError> {
+        if self.digit_entry.is_empty() {
+            return Ok(None);
+        }
+        let res = self.digit_entry.finalize(self.number_mode, self.base)?;
+        if let Some(val) = res {
+            self.push_number(val);
+            Ok(Some(val))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Applica una sola operazione, mutando lo stack.
@@ -6552,5 +6625,142 @@ mod tests {
         // Un undo ripristina comunque lo stato precedente
         assert!(engine.undo());
         assert_eq!(engine.register(0), Some(Value::Real(0.0)));
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_workflow_digitazione_e_finalizzazione() {
+        let mut engine = Engine::new();
+        // 1.23 EE 5 -> valore 123000 messo in X
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        assert_eq!(engine.entry_display(), Some("1.23".to_string()));
+
+        engine.entry_ee();
+        assert_eq!(engine.entry_display(), Some("1.23e".to_string()));
+
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e5".to_string()));
+
+        // Finalizzazione: mette il valore in X
+        let val = engine.finalize_entry().expect("finalizzazione riuscita");
+        assert_eq!(val, Some(Value::Real(123000.0)));
+        assert_eq!(engine.top(), Some(Value::Real(123000.0)));
+        assert_eq!(engine.entry_display(), None);
+
+        // Un'operazione successiva opera sul valore finalizzato
+        engine.apply(Op::Square).expect("square");
+        assert_eq!(engine.top(), Some(Value::Real(15129000000.0)));
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_ee_campo_vuoto_nessun_effetto() {
+        let mut engine = Engine::new();
+        // EE su campo vuoto: né display né pila cambiano
+        engine.entry_ee();
+        assert_eq!(engine.entry_display(), None);
+        assert!(engine.stack().is_empty());
+
+        // Anche con elementi già presenti nello stack
+        engine.push_number(Value::Real(42.0));
+        engine.entry_ee();
+        assert_eq!(engine.entry_display(), None);
+        assert_eq!(engine.stack(), &[Value::Real(42.0)]);
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_esponente_negativo_e_segni_indipendenti() {
+        let mut engine = Engine::new();
+        // 1.23 EE +/- 5 -> 0.0000123
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        engine.entry_ee();
+        engine.entry_toggle_sign();
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e-5".to_string()));
+
+        let val = engine.finalize_entry().expect("finalizzazione");
+        assert_eq!(val, Some(Value::Real(0.0000123)));
+        assert_eq!(engine.top(), Some(Value::Real(0.0000123)));
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_backspace_esponente_vuoto_torna_alla_mantissa() {
+        let mut engine = Engine::new();
+        // 1.23 EE 5 -> toglie 5 -> esponente vuoto -> torna a mantissa -> toglie 3
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        engine.entry_ee();
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e5".to_string()));
+
+        // Toglie cifra
+        engine.entry_backspace();
+        assert_eq!(engine.entry_display(), Some("1.23e".to_string()));
+
+        // Con esponente vuoto torna alla mantissa
+        engine.entry_backspace();
+        assert_eq!(engine.entry_display(), Some("1.23".to_string()));
+
+        // Cancella mantissa
+        engine.entry_backspace();
+        assert_eq!(engine.entry_display(), Some("1.2".to_string()));
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_overflow_e_underflow_errore_esplicito() {
+        let mut engine = Engine::new();
+        // Overflow: 1e500 produce errore BadNumber, non inf
+        engine.entry_digit('1');
+        engine.entry_ee();
+        engine.entry_digit('5');
+        engine.entry_digit('0');
+        engine.entry_digit('0');
+
+        let res = engine.finalize_entry();
+        assert_eq!(
+            res,
+            Err(RpnError::BadNumber {
+                token: "1e500".to_string()
+            })
+        );
+        assert!(engine.stack().is_empty(), "Stack intatto, mai inf");
+        assert_eq!(engine.entry_display(), None);
+
+        // Underflow: 1e-500 produce errore BadNumber, non 0
+        engine.entry_digit('1');
+        engine.entry_ee();
+        engine.entry_toggle_sign();
+        engine.entry_digit('5');
+        engine.entry_digit('0');
+        engine.entry_digit('0');
+
+        let res2 = engine.finalize_entry();
+        assert_eq!(
+            res2,
+            Err(RpnError::BadNumber {
+                token: "1e-500".to_string()
+            })
+        );
+        assert!(engine.stack().is_empty(), "Stack intatto, mai 0 silenzioso");
+        assert_eq!(engine.entry_display(), None);
+    }
+
+    #[test]
+    fn test_fase_9n1_engine_clear_azzera_digit_entry() {
+        let mut engine = Engine::new();
+        engine.entry_digit('9');
+        engine.entry_ee();
+        engine.entry_digit('2');
+        assert!(engine.entry_display().is_some());
+
+        engine.clear();
+        assert_eq!(engine.entry_display(), None);
+        assert!(engine.digit_entry().is_empty());
     }
 }

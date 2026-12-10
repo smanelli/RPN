@@ -4,12 +4,14 @@
 
 pub mod command;
 pub mod engine;
+pub mod entry;
 pub mod error;
 pub mod op;
 pub mod value;
 
 pub use command::{Command, REGISTERS};
 pub use engine::{AngleMode, Base, Engine, MAX_UNDO_DEPTH, NumberMode, Outcome};
+pub use entry::{ExponentEntry, NumberEntry};
 pub use error::RpnError;
 pub use op::Op;
 pub use rpn_catalog;
