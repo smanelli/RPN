@@ -106,6 +106,7 @@ fn main() {
         .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
         .unwrap_or(prefs.angle_mode);
     let initial_style = prefs.display_style;
+    let initial_registers = prefs.registers;
     let initial_appearance = if let Some(ref app_str) = appearance_str_opt {
         prefs::AppearanceMode::from_str_lossy(app_str)
     } else {
@@ -123,6 +124,7 @@ fn main() {
             initial_angle,
             initial_style,
             initial_appearance,
+            initial_registers,
         );
         window.present();
 
@@ -1229,6 +1231,12 @@ window, .background {
     color: #8e8e93;
 }
 
+.memory-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8e8e93;
+}
+
 .format-indicator-label {
     font-size: 11px;
     font-weight: 600;
@@ -1416,6 +1424,10 @@ window.theme-light, .theme-light .main-container, .theme-light.background {
 }
 
 .theme-light .stack-label {
+    color: #6e6e73;
+}
+
+.theme-light .memory-label {
     color: #6e6e73;
 }
 
@@ -1725,5 +1737,88 @@ button.calc-btn.font-9 label {
         // 5. Senza 2º armato, ⌫ cancella l'ultima cifra dal buffer
         handle_action!("⌫");
         assert!(buffer.is_empty());
+    }
+
+    #[test]
+    fn test_fase_9m3_memory_indicator_gtk_logic() {
+        use crate::ui::handle_action_core;
+        use rpn_core::{Engine, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
+            };
+        }
+
+        // 1. All'avvio il registro 0 vale Real(0.0): l'indicatore M è spento
+        assert!(!engine.register(0).is_some_and(|v| !v.is_zero()));
+
+        // 2. 42 MS -> registro 0 = 42 != 0: l'indicatore M è acceso
+        handle_action!("4");
+        handle_action!("2");
+        handle_action!("MS");
+        assert!(engine.register(0).is_some_and(|v| !v.is_zero()));
+        assert_eq!(engine.register(0), Some(Value::Real(42.0)));
+
+        // 3. Clear ('C') pulisce lo stack ma preserva i registri: M resta acceso
+        handle_action!("C");
+        assert!(engine.register(0).is_some_and(|v| !v.is_zero()));
+
+        // 4. Azzeramento del registro 0 (0 MS) -> M si spegne
+        handle_action!("0");
+        handle_action!("MS");
+        assert!(!engine.register(0).is_some_and(|v| !v.is_zero()));
+
+        // 5. Verifica con Undo: imposta 99 in MS, poi annulla
+        handle_action!("9");
+        handle_action!("9");
+        handle_action!("MS");
+        assert!(engine.register(0).is_some_and(|v| !v.is_zero()));
+        assert!(engine.undo());
+        assert!(!engine.register(0).is_some_and(|v| !v.is_zero()));
+    }
+
+    #[test]
+    fn test_fase_9m3_gtk_registers_persistence_roundtrip() {
+        use crate::prefs::{load_preferences, save_pref_registers, with_injected_config_dir};
+        use rpn_core::{Engine, Value};
+        use std::path::PathBuf;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(100);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_dir = PathBuf::from("target/dumps").join(format!("test_gtk_pers_{n}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            let mut test_regs = [Value::Real(0.0); 10];
+            test_regs[0] = Value::Real(42.0);
+            test_regs[7] = Value::Real(15.0);
+
+            // Salvataggio
+            save_pref_registers(test_regs);
+
+            // Rilettura preferenze
+            let loaded = load_preferences();
+            assert_eq!(loaded.registers[0], Value::Real(42.0));
+            assert_eq!(loaded.registers[7], Value::Real(15.0));
+            for i in [1, 2, 3, 4, 5, 6, 8, 9] {
+                assert_eq!(loaded.registers[i], Value::Real(0.0));
+            }
+
+            // Ripristino all'avvio in un nuovo motore (restore_registers)
+            let mut engine = Engine::new();
+            engine.restore_registers(loaded.registers);
+            assert_eq!(engine.register(0), Some(Value::Real(42.0)));
+            assert_eq!(engine.register(7), Some(Value::Real(15.0)));
+            assert!(engine.register(0).is_some_and(|v| !v.is_zero()));
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

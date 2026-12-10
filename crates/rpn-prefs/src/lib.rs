@@ -14,7 +14,10 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-pub use rpn_core::{AngleMode, Base, DisplayFormat, DisplayStyle, REGISTERS, Value};
+pub use rpn_core::{
+    AngleMode, Base, DisplayFormat, DisplayStyle, REGISTERS, Value, format_register_value,
+    parse_register_value,
+};
 pub use rpn_layout::ViewMode;
 
 pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
@@ -111,36 +114,6 @@ impl Default for Preferences {
             registers: [Value::Real(0.0); 10],
         }
     }
-}
-
-/// Serializza un singolo valore di un registro per il file INI con distinzione esplicita di tipo.
-/// Formato: `int:<i64>` per interi e `real:<f64>` per i numeri reali.
-#[must_use]
-pub fn format_register_value(val: &Value) -> String {
-    match val {
-        Value::Int(i) => format!("int:{i}"),
-        Value::Real(r) => format!("real:{r}"),
-    }
-}
-
-/// Esegue il parsing di un valore di registro da stringa tollerante a prefissi `int:` e `real:`.
-/// Qualsiasi valore mancante, vuoto o non conforme ripiega silenziosamente su `Value::Real(0.0)`.
-#[must_use]
-pub fn parse_register_value(s: &str) -> Value {
-    let trimmed = s.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("int:") {
-        let raw = &trimmed[trimmed.len() - rest.len()..];
-        if let Ok(i) = raw.trim().parse::<i64>() {
-            return Value::Int(i);
-        }
-    } else if let Some(rest) = lower.strip_prefix("real:") {
-        let raw = &trimmed[trimmed.len() - rest.len()..];
-        if let Ok(r) = raw.trim().parse::<f64>() {
-            return Value::Real(r);
-        }
-    }
-    Value::Real(0.0)
 }
 
 #[must_use]

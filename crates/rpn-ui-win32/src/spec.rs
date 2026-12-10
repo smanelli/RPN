@@ -489,6 +489,7 @@ pub struct Win32Controller {
     pub pending: PendingState,
     pub view_mode: ViewMode,
     pub is_second: bool,
+    pub auto_save_registers: bool,
 }
 
 impl Default for Win32Controller {
@@ -541,7 +542,14 @@ impl Win32Controller {
             pending: PendingState::None,
             view_mode,
             is_second: false,
+            auto_save_registers: false,
         }
+    }
+
+    /// Indica se l'indicatore di memoria M deve essere visualizzato sul display (quando il registro 0 non è zero).
+    #[must_use]
+    pub fn is_memory_indicator_visible(&self) -> bool {
+        self.engine.register(0).is_some_and(|v| !v.is_zero())
     }
 
     /// Se il buffer contiene cifre, lo converte e lo impila nell'engine azzerando il buffer.
@@ -568,6 +576,14 @@ impl Win32Controller {
 
     /// Gestione centralizzata dell'input per stringa di azione.
     pub fn handle_action(&mut self, action_str: &str) {
+        let regs_before = *self.engine.registers();
+        self.handle_action_internal(action_str);
+        if self.auto_save_registers && regs_before != *self.engine.registers() {
+            crate::prefs::save_pref_registers(*self.engine.registers());
+        }
+    }
+
+    fn handle_action_internal(&mut self, action_str: &str) {
         // 1. Pending state (STO / RCL)
         if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
             self.pending = next_state;
@@ -816,7 +832,12 @@ impl Win32Controller {
     pub fn undo(&mut self) -> bool {
         self.pending = PendingState::None;
         self.buffer.clear();
-        self.engine.undo()
+        let regs_before = *self.engine.registers();
+        let ok = self.engine.undo();
+        if self.auto_save_registers && regs_before != *self.engine.registers() {
+            crate::prefs::save_pref_registers(*self.engine.registers());
+        }
+        ok
     }
 
     #[must_use]
@@ -3386,5 +3407,130 @@ mod tests {
         // 5. Senza 2º armato, ⌫ cancella l'ultima cifra dal buffer
         ctrl.handle_action("⌫");
         assert!(ctrl.buffer.is_empty());
+    }
+
+    #[test]
+    fn test_fase_9m3_win32_memory_indicator_visibility_and_behavior() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let mut ctrl =
+                Win32Controller::new(mode, AngleMode::Deg, Base::Dec, DisplayStyle::default());
+
+            // 1. All'avvio registro 0 = 0 -> M non è visibile
+            assert!(
+                !ctrl.is_memory_indicator_visible(),
+                "All'avvio M deve essere nascosto nella vista {mode:?}"
+            );
+
+            // 2. 42 MS -> registro 0 = 42 != 0 -> M visibile
+            ctrl.handle_action("4");
+            ctrl.handle_action("2");
+            ctrl.handle_action("MS");
+            assert!(
+                ctrl.is_memory_indicator_visible(),
+                "M deve essere visibile dopo MS con 42 nella vista {mode:?}"
+            );
+
+            // 3. Clear ('C') pulisce lo stack ma preserva i registri: M resta visibile
+            ctrl.handle_action("C");
+            assert!(
+                ctrl.is_memory_indicator_visible(),
+                "M deve rimanere visibile dopo Clear (C) nella vista {mode:?}"
+            );
+
+            // 4. Azzeramento del registro 0 (0 MS) -> M si nasconde
+            ctrl.handle_action("0");
+            ctrl.handle_action("MS");
+            assert!(
+                !ctrl.is_memory_indicator_visible(),
+                "M deve tornare nascosto dopo azzeramento del registro 0 nella vista {mode:?}"
+            );
+
+            // 5. Verifica con Undo: salva 99 in MS, poi annulla
+            ctrl.handle_action("9");
+            ctrl.handle_action("9");
+            ctrl.handle_action("MS");
+            assert!(
+                ctrl.is_memory_indicator_visible(),
+                "M deve essere visibile dopo 99 MS nella vista {mode:?}"
+            );
+            assert!(ctrl.undo());
+            assert!(
+                !ctrl.is_memory_indicator_visible(),
+                "M deve tornare nascosto dopo annullamento con Undo nella vista {mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_fase_9m3_win32_registers_persistence_roundtrip() {
+        use crate::prefs::{load_preferences, with_injected_config_dir};
+        use std::path::PathBuf;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(200);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_dir = PathBuf::from("target/dumps").join(format!("test_win32_pers_{n}"));
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            let mut ctrl = Win32Controller {
+                auto_save_registers: true,
+                ..Default::default()
+            };
+
+            // 1. MS con X = 42
+            ctrl.handle_action("4");
+            ctrl.handle_action("2");
+            ctrl.handle_action("MS");
+
+            // 2. STO 7 con X = 15
+            ctrl.handle_action("1");
+            ctrl.handle_action("5");
+            ctrl.handle_action("STO");
+            ctrl.handle_action("7");
+
+            // Rilettura dalle preferenze salvate
+            let loaded = load_preferences();
+            assert_eq!(
+                loaded.registers[0],
+                Value::Real(42.0),
+                "Registro 0 deve valere Real(42.0)"
+            );
+            assert_eq!(
+                loaded.registers[7],
+                Value::Real(15.0),
+                "Registro 7 deve valere Real(15.0)"
+            );
+            for i in [1, 2, 3, 4, 5, 6, 8, 9] {
+                assert_eq!(
+                    loaded.registers[i],
+                    Value::Real(0.0),
+                    "Registro {i} deve valere Real(0.0)"
+                );
+            }
+
+            // 3. Nuova istanza ripristinata con i registri caricati
+            let mut ctrl2 = Win32Controller::default();
+            ctrl2.engine.restore_registers(loaded.registers);
+            assert!(
+                ctrl2.is_memory_indicator_visible(),
+                "All'avvio con registro 0 ripristinato a 42, M deve essere visibile"
+            );
+
+            // MR richiama 42
+            ctrl2.handle_action("MR");
+            assert_eq!(ctrl2.current_display_text(), "42");
+
+            // RCL 7 richiama 15
+            ctrl2.handle_action("RCL");
+            ctrl2.handle_action("7");
+            assert_eq!(ctrl2.current_display_text(), "15");
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

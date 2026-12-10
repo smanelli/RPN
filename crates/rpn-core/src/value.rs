@@ -31,11 +31,50 @@ impl Value {
         }
     }
 
+    /// Verifica se il valore numerico è zero (intero 0 o reale 0.0).
+    #[must_use]
+    pub const fn is_zero(&self) -> bool {
+        match *self {
+            Self::Real(v) => v == 0.0,
+            Self::Int(i) => i == 0,
+        }
+    }
+
     /// Effettua il parsing di un numero intero dal buffer nella base specificata.
     #[must_use]
     pub fn parse_int_buffer(buffer: &str, base: Base) -> Option<u64> {
         parse_int_buffer(buffer, base)
     }
+}
+
+/// Serializza un singolo valore di un registro con distinzione esplicita di tipo.
+/// Formato: `int:<i64>` per interi e `real:<f64>` per i numeri reali.
+#[must_use]
+pub fn format_register_value(val: &Value) -> String {
+    match val {
+        Value::Int(i) => format!("int:{i}"),
+        Value::Real(r) => format!("real:{r}"),
+    }
+}
+
+/// Esegue il parsing di un valore di registro da stringa tollerante a prefissi `int:` e `real:`.
+/// Qualsiasi valore mancante, vuoto o non conforme ripiega silenziosamente su `Value::Real(0.0)`.
+#[must_use]
+pub fn parse_register_value(s: &str) -> Value {
+    let trimmed = s.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("int:") {
+        let raw = &trimmed[trimmed.len() - rest.len()..];
+        if let Ok(i) = raw.trim().parse::<i64>() {
+            return Value::Int(i);
+        }
+    } else if let Some(rest) = lower.strip_prefix("real:") {
+        let raw = &trimmed[trimmed.len() - rest.len()..];
+        if let Ok(r) = raw.trim().parse::<f64>() {
+            return Value::Real(r);
+        }
+    }
+    Value::Real(0.0)
 }
 
 impl fmt::Display for Value {
@@ -710,5 +749,22 @@ mod tests {
             .indicator_label(),
             Some("FRAC 1000".to_string())
         );
+    }
+
+    #[test]
+    fn test_value_is_zero_and_register_serialization() {
+        assert!(Value::Real(0.0).is_zero());
+        assert!(Value::Real(-0.0).is_zero());
+        assert!(Value::Int(0).is_zero());
+        assert!(!Value::Real(42.0).is_zero());
+        assert!(!Value::Real(-0.001).is_zero());
+        assert!(!Value::Int(42).is_zero());
+        assert!(!Value::Int(-1).is_zero());
+
+        assert_eq!(format_register_value(&Value::Int(42)), "int:42");
+        assert_eq!(format_register_value(&Value::Real(1.5)), "real:1.5");
+        assert_eq!(parse_register_value("int:42"), Value::Int(42));
+        assert_eq!(parse_register_value("real:1.5"), Value::Real(1.5));
+        assert_eq!(parse_register_value("invalid"), Value::Real(0.0));
     }
 }

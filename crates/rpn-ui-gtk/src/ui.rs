@@ -103,6 +103,12 @@ window, .background {{
     color: {dark_disp_pfx};
 }}
 
+.memory-label {{
+    font-size: {font_stack:.0}px;
+    font-weight: {weight_med};
+    color: {dark_disp_pfx};
+}}
+
 .format-indicator-label {{
     font-size: {font_format:.0}px;
     font-weight: {weight_semi};
@@ -290,6 +296,10 @@ window.theme-light, .theme-light .main-container, .theme-light.background {{
 }}
 
 .theme-light .stack-label {{
+    color: {light_disp_pfx};
+}}
+
+.theme-light .memory-label {{
     color: {light_disp_pfx};
 }}
 
@@ -605,6 +615,7 @@ pub struct UiWidgets {
     pub display_label_x: gtk4::Label,
     pub stack_label: gtk4::Label,
     pub format_indicator_label: gtk4::Label,
+    pub memory_label: gtk4::Label,
     pub menu_button: gtk4::MenuButton,
     pub format_action: gio::SimpleAction,
     pub decimals_action: gio::SimpleAction,
@@ -856,10 +867,12 @@ impl AppController {
         initial_angle: AngleMode,
         initial_style: DisplayStyle,
         initial_appearance: AppearanceMode,
+        initial_registers: [Value; 10],
         widgets: UiWidgets,
         window: libadwaita::ApplicationWindow,
     ) -> Self {
         let mut engine = Engine::new();
+        engine.restore_registers(initial_registers);
         engine.set_angle_mode(initial_angle);
         engine.set_display_style(initial_style);
 
@@ -936,6 +949,13 @@ impl AppController {
     #[must_use]
     pub fn format_indicator_label(&self) -> &gtk4::Label {
         &self.0.widgets.format_indicator_label
+    }
+
+    /// Restituisce l'indicatore di memoria (`M`).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn memory_label(&self) -> &gtk4::Label {
+        &self.0.widgets.memory_label
     }
 
     /// Restituisce lo stile di visualizzazione corrente del motore.
@@ -1054,6 +1074,10 @@ impl AppController {
             .widgets
             .format_indicator_label
             .set_visible(!indicator.is_empty());
+
+        // Indicatore di memoria M accanto a STACK: n, visibile quando il registro 0 non è zero
+        let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
+        self.0.widgets.memory_label.set_visible(has_m);
 
         // Se in modalità programmatore, sincronizza i pulsanti base e i 64 bit
         let view_mode = *self.0.view_mode.borrow();
@@ -1446,6 +1470,7 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
 
+        let regs_before = *engine.registers();
         match action {
             "2º" => {
                 drop(pending);
@@ -1485,6 +1510,11 @@ impl AppController {
                     action,
                 );
             }
+        }
+
+        let regs_after = *engine.registers();
+        if regs_before != regs_after {
+            crate::prefs::save_pref_registers(regs_after);
         }
 
         drop(pending);
@@ -1546,7 +1576,12 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
         buffer.clear();
-        let _ = engine.undo();
+        let regs_before = *engine.registers();
+        let ok = engine.undo();
+        let regs_after = *engine.registers();
+        if ok && regs_before != regs_after {
+            crate::prefs::save_pref_registers(regs_after);
+        }
         drop(engine);
         drop(buffer);
         self.update_display();
@@ -1676,6 +1711,7 @@ pub fn build_ui(
     initial_angle: AngleMode,
     initial_style: DisplayStyle,
     initial_appearance: AppearanceMode,
+    initial_registers: [Value; 10],
 ) -> (libadwaita::ApplicationWindow, AppController) {
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
@@ -1855,6 +1891,13 @@ pub fn build_ui(
     stack_label.set_valign(gtk4::Align::Center);
     top_box.append(&stack_label);
 
+    let memory_label = gtk4::Label::new(Some("M"));
+    memory_label.add_css_class("memory-label");
+    memory_label.set_valign(gtk4::Align::Center);
+    let has_m = !initial_registers[0].is_zero();
+    memory_label.set_visible(has_m);
+    top_box.append(&memory_label);
+
     display_box.append(&top_box);
 
     // 4 righe del display (T, Z, Y, X dall'alto in basso con etichette identiche a macOS)
@@ -1972,6 +2015,7 @@ pub fn build_ui(
         display_label_x,
         stack_label,
         format_indicator_label,
+        memory_label,
         menu_button: menu_btn,
         format_action: format_action.clone(),
         decimals_action: decimals_action.clone(),
@@ -2010,6 +2054,7 @@ pub fn build_ui(
         initial_angle,
         initial_style,
         initial_appearance,
+        initial_registers,
         widgets,
         window.clone(),
     );

@@ -459,12 +459,14 @@ pub mod win {
 
     impl AppState {
         pub fn new(prefs: &Preferences) -> Self {
-            let controller = Win32Controller::new(
+            let mut controller = Win32Controller::new(
                 prefs.view_mode,
                 prefs.angle_mode,
                 prefs.programmer_base,
                 prefs.display_style,
             );
+            controller.engine.restore_registers(prefs.registers);
+            controller.auto_save_registers = true;
 
             let is_dark = resolve_is_dark(prefs.appearance);
             let palette = ThemePalette::new(is_dark);
@@ -672,12 +674,13 @@ pub mod win {
         let top_header_y = y + scale_dip_f32(6.0, state.dpi);
         let top_header_h = scale_dip_f32(18.0, state.dpi);
 
-        // Contatore STACK: n a destra
+        // Contatore STACK: n a destra, riservando 20 DIP per l'indicatore M
+        let m_pad = scale_dip_f32(20.0, state.dpi);
         let stack_text = format!("STACK: {}", state.controller.engine.stack().len());
         let stack_rect = RectF {
             x: x + pad,
             y: top_header_y,
-            width: w - pad * 2.0,
+            width: w - pad * 2.0 - m_pad,
             height: top_header_h,
         };
         draw_string_aligned(
@@ -692,12 +695,33 @@ pub mod win {
             1, // Centro V
         );
 
+        // Indicatore di memoria M immediatamente a destra del contatore della pila
+        if state.controller.is_memory_indicator_visible() {
+            let m_rect = RectF {
+                x: x + pad,
+                y: top_header_y,
+                width: w - pad * 2.0,
+                height: top_header_h,
+            };
+            draw_string_aligned(
+                graphics,
+                "M",
+                "Segoe UI",
+                scale_dip_f32(11.0, state.dpi),
+                0,
+                to_gdiplus_argb(state.palette.display.text_secondary, 255),
+                &m_rect,
+                2, // Destra
+                1, // Centro V
+            );
+        }
+
         // Indicatore di formato a sinistra o prima dello stack
         if let Some(indicator) = state.controller.engine.display_style().indicator_label() {
             let ind_rect = RectF {
                 x: x + pad,
                 y: top_header_y,
-                width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi),
+                width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi) - m_pad,
                 height: top_header_h,
             };
             let accent_col = if state.palette.is_dark {

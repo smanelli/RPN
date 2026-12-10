@@ -50,7 +50,7 @@ mod macos {
     pub use rpn_core::parse_int_buffer;
     pub use rpn_core::{
         AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
-        int_value_for_bits,
+        format_register_value, int_value_for_bits, parse_register_value,
     };
     pub use rpn_layout::*;
 
@@ -311,6 +311,8 @@ mod macos {
     pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
     pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
     pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
+    pub const PREF_KEY_REGISTERS: &str = "registers";
+    pub const PREF_KEY_REGISTER_PREFIX: &str = "register_";
 
     #[must_use]
     pub const fn display_format_as_str(format: DisplayFormat) -> &'static str {
@@ -584,6 +586,38 @@ mod macos {
         }
     }
 
+    /// Salva i dieci registri di memoria in `NSUserDefaults`.
+    pub fn save_pref_registers(registers: [Value; 10]) {
+        let defaults = prefs_store();
+        for (i, val) in registers.iter().enumerate() {
+            let key = NSString::from_str(&format!("{PREF_KEY_REGISTER_PREFIX}{i}"));
+            let val_str = NSString::from_str(&format_register_value(val));
+            unsafe { defaults.setObject_forKey(Some(&val_str), &key) };
+        }
+    }
+
+    /// Rilegge i dieci registri di memoria da `NSUserDefaults` con fallback sicuro a `Real(0.0)`.
+    #[must_use]
+    pub fn load_pref_registers() -> [Value; 10] {
+        let defaults = prefs_store();
+        let mut registers = [Value::Real(0.0); 10];
+        let key_all = NSString::from_str(PREF_KEY_REGISTERS);
+        if let Some(all_str) = defaults.stringForKey(&key_all) {
+            for (i, token) in all_str.to_string().split_whitespace().enumerate() {
+                if i < registers.len() {
+                    registers[i] = parse_register_value(token);
+                }
+            }
+        }
+        for (i, reg) in registers.iter_mut().enumerate() {
+            let key = NSString::from_str(&format!("{PREF_KEY_REGISTER_PREFIX}{i}"));
+            if let Some(ns_str) = defaults.stringForKey(&key) {
+                *reg = parse_register_value(&ns_str.to_string());
+            }
+        }
+        registers
+    }
+
     /// Modalità di aspetto dell'applicazione (Sistema -> Chiaro -> Scuro).
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
     pub enum AppearanceMode {
@@ -850,6 +884,7 @@ mod macos {
         pub(crate) display_label_t: Retained<NSTextField>,
         pub(crate) stack_label: Retained<NSTextField>,
         pub(crate) format_indicator_label: Retained<NSTextField>,
+        pub(crate) memory_label: Retained<NSTextField>,
         pub(crate) format_menu_items: RefCell<Option<FormatMenuItems>>,
         pub(crate) window: RefCell<Option<Retained<NSWindow>>>,
         pub(crate) toggle_button: RefCell<Option<Retained<NSButton>>>,
@@ -1474,6 +1509,8 @@ mod macos {
         ) -> Retained<Self> {
             let [display_x, display_y, display_z, display_t] = display_rows;
             let mut engine = Engine::new();
+            let initial_registers = load_pref_registers();
+            engine.restore_registers(initial_registers);
             engine.set_angle_mode(initial_angle);
             engine.set_display_style(initial_style);
             if initial_mode == ViewMode::Programmer {
@@ -1531,15 +1568,26 @@ mod macos {
             let stack_label = create_stack_label(
                 NSRect::new(
                     NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
+                    NSSize::new(display_width - 20.0, 18.0),
+                ),
+                &stack_font,
+                mtm,
+            );
+            let memory_label = create_memory_label(
+                NSRect::new(
+                    NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
                     NSSize::new(display_width, 18.0),
                 ),
                 &stack_font,
                 mtm,
             );
+            let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
+            memory_label.setHidden(!has_m);
+
             let format_indicator_label = create_format_label(
                 NSRect::new(
                     NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
-                    NSSize::new(display_width - 80.0, 18.0),
+                    NSSize::new(display_width - 100.0, 18.0),
                 ),
                 &stack_font,
                 mtm,
@@ -1564,6 +1612,7 @@ mod macos {
                 display_label_t,
                 stack_label,
                 format_indicator_label,
+                memory_label,
                 format_menu_items: RefCell::new(None),
                 window: RefCell::new(None),
                 toggle_button: RefCell::new(None),
@@ -1605,6 +1654,11 @@ mod macos {
         /// Restituisce il campo indicatore del formato numerico (visibile quando non è Norm).
         pub fn format_indicator_label(&self) -> &Retained<NSTextField> {
             &self.ivars().format_indicator_label
+        }
+
+        /// Restituisce il campo indicatore di memoria M (visibile quando il registro 0 non è zero).
+        pub fn memory_label(&self) -> &Retained<NSTextField> {
+            &self.ivars().memory_label
         }
 
         /// Collega i riferimenti alle voci del menu Formato numerico.
@@ -2042,11 +2096,15 @@ mod macos {
             ));
             self.ivars().stack_label.setFrame(NSRect::new(
                 NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
+                NSSize::new(display_width - 20.0, 18.0),
+            ));
+            self.ivars().memory_label.setFrame(NSRect::new(
+                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
                 NSSize::new(display_width, 18.0),
             ));
             self.ivars().format_indicator_label.setFrame(NSRect::new(
                 NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
-                NSSize::new(display_width - 80.0, 18.0),
+                NSSize::new(display_width - 100.0, 18.0),
             ));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
@@ -2339,6 +2397,9 @@ mod macos {
                 .format_indicator_label
                 .setHidden(indicator.is_empty());
 
+            let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
+            self.ivars().memory_label.setHidden(!has_m);
+
             // Aggiorna evidenziazione dei 4 tasti delle basi: lo stato attivo del ruolo,
             // non un colore scelto qui (la tavolozza decide, come per gli operatori).
             let appearance = self.key_appearance();
@@ -2440,8 +2501,13 @@ mod macos {
                 *pending = next_state;
                 match outcome {
                     PendingOutcome::Execute(cmd) => {
+                        let regs_before = *engine.registers();
                         if let Err(err) = engine.apply_command(cmd) {
                             eprintln!("rpn: {err}");
+                        } else if matches!(cmd, Command::Store(_) | Command::StoreOp { .. })
+                            || regs_before != *engine.registers()
+                        {
+                            save_pref_registers(*engine.registers());
                         }
                     }
                     PendingOutcome::CancelAndClear => {
@@ -2543,6 +2609,8 @@ mod macos {
                     Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
                         eprintln!("rpn: {err}");
+                    } else {
+                        save_pref_registers(*engine.registers());
                     }
                 }
                 "MR" => {
@@ -2558,6 +2626,8 @@ mod macos {
                         register: 0,
                     }) {
                         eprintln!("rpn: {err}");
+                    } else {
+                        save_pref_registers(*engine.registers());
                     }
                 }
                 "M\u{2212}" | "M-" => {
@@ -2567,6 +2637,8 @@ mod macos {
                         register: 0,
                     }) {
                         eprintln!("rpn: {err}");
+                    } else {
+                        save_pref_registers(*engine.registers());
                     }
                 }
                 "2º" => {
@@ -2660,14 +2732,17 @@ mod macos {
 
         /// Annulla l'ultima operazione effettuata nel motore.
         /// Se la storia è vuota, scrive "niente da annullare" su stderr.
-        fn undo(&self) {
+        pub(crate) fn undo(&self) {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
             let mut pending = self.ivars().pending.borrow_mut();
             *pending = PendingState::None;
             buffer.clear();
+            let regs_before = *engine.registers();
             if !engine.undo() {
                 eprintln!("niente da annullare");
+            } else if regs_before != *engine.registers() {
+                save_pref_registers(*engine.registers());
             }
             self.update_display_with(&engine, &buffer, *pending);
         }
@@ -2940,6 +3015,24 @@ mod macos {
         field.setTextColor(Some(&NSColor::secondaryLabelColor()));
         field.setFont(Some(font));
         field.setStringValue(ns_string!(""));
+        field
+    }
+
+    /// Crea un campo `NSTextField` in alto a destra per l'indicatore di memoria (`M`).
+    pub fn create_memory_label(
+        frame: NSRect,
+        font: &NSFont,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSTextField> {
+        let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+        field.setEditable(false);
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setAlignment(NSTextAlignment::Right);
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setFont(Some(font));
+        field.setStringValue(ns_string!("M"));
         field
     }
 
@@ -3534,6 +3627,7 @@ mod macos {
             content_view.addSubview(lbl);
         }
         content_view.addSubview(controller.stack_label());
+        content_view.addSubview(controller.memory_label());
         content_view.addSubview(controller.format_indicator_label());
 
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
@@ -8527,6 +8621,175 @@ mod tests {
                 .to_string(),
             ""
         );
+    }
+
+    #[test]
+    fn test_fase_9m3_memory_indicator_visibility_and_behavior() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+                let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+                let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+                let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+                let controller = RpnController::new(
+                    [display_x, display_y, display_z, display_t],
+                    mode,
+                    AngleMode::Deg,
+                    Base::Dec,
+                    AppearanceMode::System,
+                    DisplayStyle::default(),
+                    mtm,
+                );
+
+                // 1. All'avvio con registri a zero: indicatore M nascosto
+                assert!(
+                    controller.memory_label().isHidden(),
+                    "M deve essere nascosto all'avvio nella vista {mode:?}"
+                );
+                assert_eq!(controller.memory_label().stringValue().to_string(), "M");
+
+                // 2. Digita 42 e premi MS (registro 0 = 42 != 0) -> M diventa visibile
+                controller.handle_action("4");
+                controller.handle_action("2");
+                controller.handle_action("MS");
+                assert!(
+                    !controller.memory_label().isHidden(),
+                    "M deve essere visibile dopo MS con X=42 nella vista {mode:?}"
+                );
+
+                // 3. Clear ('C') pulisce lo stack ma non tocca i registri: M resta visibile
+                controller.handle_action("C");
+                assert!(
+                    !controller.memory_label().isHidden(),
+                    "M deve rimanere visibile dopo Clear (C) perché il registro 0 vale ancora 42 nella vista {mode:?}"
+                );
+
+                // 4. Azzeramento del registro 0 (0 MS) -> M torna nascosto
+                controller.handle_action("0");
+                controller.handle_action("MS");
+                assert!(
+                    controller.memory_label().isHidden(),
+                    "M deve tornare nascosto dopo l'azzeramento del registro 0 nella vista {mode:?}"
+                );
+
+                // 5. Verifica con Undo (⌘Z): salva 99 in MS, poi annulla
+                controller.handle_action("9");
+                controller.handle_action("9");
+                controller.handle_action("MS");
+                assert!(
+                    !controller.memory_label().isHidden(),
+                    "M deve essere visibile dopo 99 MS nella vista {mode:?}"
+                );
+                controller.undo();
+                assert!(
+                    controller.memory_label().isHidden(),
+                    "M deve tornare nascosto dopo l'annullamento della MS tramite Undo nella vista {mode:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn test_fase_9m3_registers_nsuserdefaults_persistence_roundtrip() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            // 1. Scritto MS con X = 42
+            controller.handle_action("4");
+            controller.handle_action("2");
+            controller.handle_action("MS");
+
+            // 2. STO 7 con X = 15
+            controller.handle_action("1");
+            controller.handle_action("5");
+            controller.handle_action("STO");
+            controller.handle_action("7");
+
+            // Rilettura dalle preferenze
+            let loaded_regs = load_pref_registers();
+            assert_eq!(
+                loaded_regs[0],
+                Value::Real(42.0),
+                "Registro 0 deve valere Real(42.0) nelle preferenze"
+            );
+            assert_eq!(
+                loaded_regs[7],
+                Value::Real(15.0),
+                "Registro 7 deve valere Real(15.0) nelle preferenze"
+            );
+            // Gli altri registri non scritti restano Real(0.0)
+            for idx in [1, 2, 3, 4, 5, 6, 8, 9] {
+                assert_eq!(
+                    loaded_regs[idx],
+                    Value::Real(0.0),
+                    "Registro {idx} deve valere Real(0.0) di riposo"
+                );
+            }
+
+            // 3. Nuova istanza di controller all'avvio (che rilegge le preferenze salvate)
+            let display_x2 = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y2 = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z2 = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t2 = create_display_row(NSRect::ZERO, &font, mtm);
+            let controller2 = RpnController::new(
+                [display_x2, display_y2, display_z2, display_t2],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+
+            // All'avvio con registro 0 = 42, l'indicatore M deve essere subito visibile!
+            assert!(
+                !controller2.memory_label().isHidden(),
+                "All'avvio con registro 0 ripristinato a 42.0, M deve essere visibile"
+            );
+
+            // MR richiama 42 in X
+            controller2.handle_action("MR");
+            assert_eq!(
+                controller2.current_display_text(),
+                "42",
+                "MR deve richiamare il valore 42 dal registro 0"
+            );
+
+            // RCL 7 richiama 15 in X
+            controller2.handle_action("RCL");
+            controller2.handle_action("7");
+            assert_eq!(
+                controller2.current_display_text(),
+                "15",
+                "RCL 7 deve richiamare il valore 15 dal registro 7"
+            );
+        });
     }
 
     #[test]
