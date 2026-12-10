@@ -161,8 +161,10 @@ pub fn compute_display_rows(
             (x, y, z, t)
         }
         PendingState::None => {
-            if !buffer.is_empty() {
-                let x = buffer.to_string();
+            let entry_disp = engine.entry_display();
+            let effective_buf = entry_disp.as_deref().unwrap_or(buffer);
+            if !effective_buf.is_empty() {
+                let x = effective_buf.to_string();
                 let (y, z, t) = if engine.lift_enabled() {
                     let y = if len >= 1 {
                         engine.format_value(&stack[len - 1])

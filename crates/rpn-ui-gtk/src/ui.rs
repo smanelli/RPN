@@ -11,7 +11,6 @@ use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use rpn_core::{
     AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
-    parse_int_buffer,
 };
 
 use crate::prefs::{
@@ -668,29 +667,15 @@ pub struct AppController(pub Rc<AppState>);
 /// se il buffer è vuoto ricade sul valore intero in cima alla pila.
 #[must_use]
 pub fn bit_value_for_display(engine: &Engine, buffer: &str) -> Option<u64> {
-    rpn_core::int_value_for_bits(buffer, engine.base(), engine.top().as_ref())
+    engine
+        .programmer_bit_value()
+        .or_else(|| rpn_core::int_value_for_bits(buffer, engine.base(), engine.top().as_ref()))
 }
 
 /// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
 pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) {
-    if !buffer.is_empty() {
-        match engine.number_mode() {
-            NumberMode::Integer => {
-                if let Some(val) = parse_int_buffer(buffer, engine.base()) {
-                    engine.push_number(Value::Int(val as i64));
-                }
-            }
-            NumberMode::Real => {
-                let normalized = buffer.replace(',', ".");
-                if let Ok(num) = normalized.parse::<f64>()
-                    && num.is_finite()
-                {
-                    engine.push_number(Value::Real(num));
-                }
-            }
-        }
-        buffer.clear();
-    }
+    let _ = engine.finalize_entry();
+    *buffer = engine.entry_display().unwrap_or_default();
 }
 
 /// Verifica se un'azione proviene da una voce di menu e quindi non deve consumare l'armamento
@@ -718,6 +703,7 @@ pub fn handle_action_core(
 ) {
     if action == "2º" {
         *is_second = !*is_second;
+        *buffer = engine.entry_display().unwrap_or_default();
         return;
     }
 
@@ -732,10 +718,10 @@ pub fn handle_action_core(
             }
             PendingOutcome::CancelAndClear => {
                 engine.clear();
-                buffer.clear();
             }
             PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
         }
+        *buffer = engine.entry_display().unwrap_or_default();
         if !is_menu_action(action) {
             *is_second = false;
         }
@@ -746,87 +732,97 @@ pub fn handle_action_core(
     match action {
         "1" => {
             if *is_second {
-                push_number_buf(engine, buffer);
                 if let Err(err) = engine.apply(Op::Pi) {
                     eprintln!("rpn: {err}");
                 }
             } else {
-                buffer.push('1');
+                engine.entry_digit('1');
             }
         }
         "2" => {
             if *is_second {
-                push_number_buf(engine, buffer);
                 if let Err(err) = engine.apply(Op::E) {
                     eprintln!("rpn: {err}");
                 }
             } else {
-                buffer.push('2');
+                engine.entry_digit('2');
             }
         }
-        "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "." => {
-            buffer.push_str(action);
+        "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+            if let Some(ch) = action.chars().next() {
+                engine.entry_digit(ch);
+            }
         }
         "A" | "B" | "D" | "E" | "F" => {
-            if engine.base() == Base::Hex {
-                buffer.push_str(action);
+            if engine.base() == Base::Hex
+                && let Some(ch) = action.chars().next()
+            {
+                engine.entry_digit(ch);
             }
         }
         "C_hex" => {
             if engine.base() == Base::Hex {
-                buffer.push('C');
+                engine.entry_digit('C');
             }
         }
+        "," | "." => {
+            engine.entry_comma();
+        }
+        "+/−" | "neg" => {
+            if engine.digit_entry().is_empty() {
+                if let Err(err) = engine.apply(Op::Neg) {
+                    eprintln!("rpn: {err}");
+                }
+            } else {
+                engine.entry_toggle_sign();
+            }
+        }
+        "EE" | "ee" => {
+            engine.entry_ee();
+        }
         "enter" | "Enter" | "ENTER↑" => {
-            push_number_buf(engine, buffer);
             if let Err(err) = engine.apply(Op::Enter) {
                 eprintln!("rpn: {err}");
             }
         }
         "C" | "Clear" => {
             engine.clear();
-            buffer.clear();
         }
         "⌫" | "Backspace" => {
             if *is_second {
-                buffer.clear();
                 if let Err(err) = engine.apply(Op::ClearX) {
                     eprintln!("rpn: {err}");
                 }
-            } else if !buffer.is_empty() {
-                buffer.pop();
+            } else if !engine.digit_entry().is_empty() {
+                engine.entry_backspace();
             } else if let Err(err) = engine.apply(Op::ClearX) {
                 eprintln!("rpn: {err}");
             }
         }
         "CLX" | "clx" | "CLx" => {
-            buffer.clear();
             if let Err(err) = engine.apply(Op::ClearX) {
                 eprintln!("rpn: {err}");
             }
         }
         "STO" => {
-            push_number_buf(engine, buffer);
+            let _ = engine.finalize_entry();
             *pending = PendingState::Store;
         }
         "RCL" => {
-            push_number_buf(engine, buffer);
+            let _ = engine.finalize_entry();
             *pending = PendingState::Recall;
         }
         "MS" => {
-            push_number_buf(engine, buffer);
             if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
                 eprintln!("rpn: {err}");
             }
         }
         "MR" => {
-            push_number_buf(engine, buffer);
             if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
                 eprintln!("rpn: {err}");
             }
         }
         "M+" => {
-            push_number_buf(engine, buffer);
             if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
                 op: Op::Add,
                 register: 0,
@@ -835,7 +831,6 @@ pub fn handle_action_core(
             }
         }
         "M\u{2212}" | "M-" => {
-            push_number_buf(engine, buffer);
             if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
                 op: Op::Sub,
                 register: 0,
@@ -845,7 +840,6 @@ pub fn handle_action_core(
         }
         _ => {
             if let Some(op) = action_to_op(action) {
-                push_number_buf(engine, buffer);
                 if let Err(err) = engine.apply(op) {
                     eprintln!("rpn: {err}");
                 }
@@ -854,6 +848,8 @@ pub fn handle_action_core(
             }
         }
     }
+
+    *buffer = engine.entry_display().unwrap_or_default();
 
     if !is_menu_action(action) {
         *is_second = false;

@@ -1821,4 +1821,90 @@ button.calc-btn.font-9 label {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_fase_9n2_gtk_esponente_ee_nelle_ui() {
+        use crate::spec::compute_display_rows;
+        use crate::ui::handle_action_core;
+        use rpn_core::{Engine, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core(&mut engine, &mut buffer, &mut pending, &mut is_second, $act);
+            };
+        }
+
+        // 1. Digitando 1, ., 2, 3, EE, 5 il display mostra 1.23e5
+        handle_action!("1");
+        handle_action!(".");
+        handle_action!("2");
+        handle_action!("3");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23");
+
+        handle_action!("EE");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e");
+
+        handle_action!("5");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e5");
+
+        // 2. +/- dentro l'esponente mostra 1.23e-5
+        handle_action!("+/−");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e-5");
+
+        // 3. ⌫ nell'esponente torna alla mantissa
+        handle_action!("⌫");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e-");
+        handle_action!("⌫");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e");
+        handle_action!("⌫");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23");
+        handle_action!("⌫");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.2");
+
+        // 4. EE su campo vuoto non cambia niente
+        handle_action!("Clear");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "0");
+        assert!(engine.stack().is_empty());
+        handle_action!("EE");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "0");
+        assert!(engine.stack().is_empty());
+        assert!(engine.digit_entry().is_empty());
+
+        // 5. Nello standard 1.23EE5 × 2 fa 246000
+        handle_action!("1");
+        handle_action!(".");
+        handle_action!("2");
+        handle_action!("3");
+        handle_action!("EE");
+        handle_action!("5");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1.23e5");
+
+        handle_action!("enter");
+        assert_eq!(engine.top(), Some(Value::Real(123000.0)));
+
+        handle_action!("2");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "2");
+
+        handle_action!("×");
+        assert_eq!(engine.top(), Some(Value::Real(246000.0)));
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "246000");
+    }
 }

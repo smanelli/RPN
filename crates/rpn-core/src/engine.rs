@@ -355,6 +355,7 @@ impl Engine {
     /// Un passo annullabile. Granularità: una azione, cioè un `Outcome` (un token applicato).
     /// Ritorna `true` se ha annullato qualcosa, `false` se la storia è vuota.
     pub fn undo(&mut self) -> bool {
+        self.digit_entry.clear();
         if let Some(prev) = self.history.pop_back() {
             self.stack = prev.stack;
             self.registers = prev.registers;
@@ -379,13 +380,15 @@ impl Engine {
     }
 
     pub fn push(&mut self, value: Value) {
+        if !self.digit_entry.is_empty() {
+            let _ = self.finalize_entry();
+        }
         let prev = self.snapshot();
         self.push_history(prev);
         self.stack.push(value);
     }
 
-    /// Impila se `lift_enabled`, altrimenti sostituisce la cima. Dopo, `lift_enabled = true`.
-    pub fn push_number(&mut self, value: Value) {
+    fn push_number_internal(&mut self, value: Value) {
         let prev = self.snapshot();
         if self.lift_enabled || self.stack.is_empty() {
             self.stack.push(value);
@@ -395,6 +398,17 @@ impl Engine {
         }
         self.lift_enabled = true;
         self.push_history(prev);
+    }
+
+    /// Impila se `lift_enabled`, altrimenti sostituisce la cima. Dopo, `lift_enabled = true`.
+    ///
+    /// Se vi è un numero in corso di battitura, lo finalizza automaticamente prima di inserire
+    /// il nuovo numero nello stack (regola 8 di docs/enter-exponent.md).
+    pub fn push_number(&mut self, value: Value) {
+        if !self.digit_entry.is_empty() {
+            let _ = self.finalize_entry();
+        }
+        self.push_number_internal(value);
     }
 
     pub fn clear(&mut self) {
@@ -466,10 +480,26 @@ impl Engine {
         }
         let res = self.digit_entry.finalize(self.number_mode, self.base)?;
         if let Some(val) = res {
-            self.push_number(val);
+            self.push_number_internal(val);
             Ok(Some(val))
         } else {
             Ok(None)
+        }
+    }
+
+    /// Valore a 64 bit da mostrare nei bit del programmatore.
+    ///
+    /// Se vi è un numero in corso di battitura, interpreta la mantissa nella base corrente.
+    /// Altrimenti ricade sulla cima dello stack se intero.
+    #[must_use]
+    pub fn programmer_bit_value(&self) -> Option<u64> {
+        if !self.digit_entry.is_empty() {
+            self.digit_entry.int_value(self.base)
+        } else {
+            match self.top() {
+                Some(Value::Int(i)) => Some(i as u64),
+                _ => None,
+            }
         }
     }
 
@@ -481,6 +511,11 @@ impl Engine {
 
     /// Applica un comando (operazione senza parametri o comando con argomento), mutando lo stato.
     pub fn apply_command(&mut self, command: Command) -> Result<Outcome, RpnError> {
+        if matches!(command, Command::Op(Op::Clear | Op::ClearX)) {
+            self.digit_entry.clear();
+        } else {
+            self.finalize_entry()?;
+        }
         let outcome = match command {
             Command::Op(op) => {
                 let needed = op.arity();
@@ -1400,6 +1435,7 @@ impl Engine {
     pub fn eval_line(&mut self, line: &str) -> Result<Vec<Outcome>, RpnError> {
         let tokens: Vec<&str> = line.split_whitespace().collect();
         let mut working = self.clone();
+        working.finalize_entry()?;
         let mut outcomes = Vec::new();
         let mut idx = 0;
 
@@ -6762,5 +6798,127 @@ mod tests {
         engine.clear();
         assert_eq!(engine.entry_display(), None);
         assert!(engine.digit_entry().is_empty());
+    }
+
+    #[test]
+    fn test_fase_9n2_core_operatore_chiude_valore_in_battitura() {
+        let mut engine = Engine::new();
+        // Stack con 1000 iniziale
+        engine.push_number(Value::Real(1000.0));
+
+        // Digita 1.23 EE 5
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        assert_eq!(engine.entry_display(), Some("1.23".to_string()));
+
+        engine.entry_ee();
+        assert_eq!(engine.entry_display(), Some("1.23e".to_string()));
+
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e5".to_string()));
+
+        // Operatore + chiude 1.23e5 (123000) e calcola 1000 + 123000 = 124000
+        engine.apply(Op::Add).expect("+ applicato con successo");
+
+        assert_eq!(engine.entry_display(), None);
+        assert_eq!(engine.top(), Some(Value::Real(124000.0)));
+        assert_eq!(engine.stack(), &[Value::Real(124000.0)]);
+        assert_eq!(engine.last_x(), Value::Real(123000.0));
+    }
+
+    #[test]
+    fn test_fase_9n2_core_enter_chiude_valore_in_battitura() {
+        let mut engine = Engine::new();
+
+        // Digita 1.23 EE 5
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        engine.entry_ee();
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e5".to_string()));
+
+        // ENTER chiude 1.23e5 (123000) e duplica il registro X
+        engine
+            .apply(Op::Enter)
+            .expect("Enter applicato con successo");
+
+        assert_eq!(engine.entry_display(), None);
+        assert_eq!(engine.top(), Some(Value::Real(123000.0)));
+        assert_eq!(
+            engine.stack(),
+            &[Value::Real(123000.0), Value::Real(123000.0)]
+        );
+        assert!(!engine.lift_enabled());
+    }
+
+    #[test]
+    fn test_fase_9n2_core_nuovo_numero_chiude_precedente() {
+        let mut engine = Engine::new();
+
+        // Digita 1.23 EE 5
+        engine.entry_digit('1');
+        engine.entry_comma();
+        engine.entry_digit('2');
+        engine.entry_digit('3');
+        engine.entry_ee();
+        engine.entry_digit('5');
+        assert_eq!(engine.entry_display(), Some("1.23e5".to_string()));
+
+        // Nuovo numero inserito via push_number: chiude il precedente 123000 e impila 2
+        engine.push_number(Value::Real(2.0));
+
+        assert_eq!(engine.entry_display(), None);
+        assert_eq!(engine.stack(), &[Value::Real(123000.0), Value::Real(2.0)]);
+        assert_eq!(engine.top(), Some(Value::Real(2.0)));
+    }
+
+    #[test]
+    fn test_fase_9n2_core_errore_fuori_portata_transazionale() {
+        let mut engine = Engine::new();
+        engine.push_number(Value::Real(42.0));
+
+        // Digita 1e999 (fuori portata f64)
+        engine.entry_digit('1');
+        engine.entry_ee();
+        engine.entry_digit('9');
+        engine.entry_digit('9');
+        engine.entry_digit('9');
+        assert_eq!(engine.entry_display(), Some("1e999".to_string()));
+
+        // Operatore + tenta di finalizzare ed esce con errore
+        let res = engine.apply(Op::Add);
+        assert!(matches!(res, Err(RpnError::BadNumber { .. })));
+
+        // Pila non alterata (transazionale), stato di digitazione azzerato
+        assert_eq!(engine.entry_display(), None);
+        assert_eq!(engine.stack(), &[Value::Real(42.0)]);
+        assert_eq!(engine.top(), Some(Value::Real(42.0)));
+    }
+
+    #[test]
+    fn test_fase_9n2_core_programmer_bit_value_lettura_digitazione() {
+        let mut engine = Engine::new();
+        engine.set_number_mode(NumberMode::Integer);
+        engine.set_base(Base::Dec);
+
+        // A pila vuota, digitando 42 la funzione legge 42
+        assert_eq!(engine.programmer_bit_value(), None);
+        engine.entry_digit('4');
+        engine.entry_digit('2');
+        assert_eq!(engine.programmer_bit_value(), Some(42));
+
+        // Finalizza con Enter: ora è in pila, la funzione legge ancora 42
+        engine.apply(Op::Enter).unwrap();
+        assert_eq!(engine.programmer_bit_value(), Some(42));
+
+        // In HEX digita FF: legge 255 prioritariamente rispetto alla pila
+        engine.set_base(Base::Hex);
+        engine.entry_digit('F');
+        engine.entry_digit('F');
+        assert_eq!(engine.programmer_bit_value(), Some(255));
     }
 }

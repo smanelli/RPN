@@ -7,9 +7,7 @@
 
 pub use rpn_layout::*;
 
-use rpn_core::{
-    AngleMode, Base, Command, DisplayStyle, Engine, NumberMode, Op, Value, parse_int_buffer,
-};
+use rpn_core::{AngleMode, Base, Command, DisplayStyle, Engine, NumberMode, Op, Value};
 
 // Costanti geometriche convertite in i32 per uso nativo con l'API Win32
 pub const WINDOW_WIDTH_STANDARD_I32: i32 = WINDOW_WIDTH_STANDARD as i32;
@@ -295,8 +293,10 @@ pub fn compute_display_rows(
             (x, y, z, t)
         }
         PendingState::None => {
-            if !buffer.is_empty() {
-                let x = buffer.to_string();
+            let entry_disp = engine.entry_display();
+            let effective_buf = entry_disp.as_deref().unwrap_or(buffer);
+            if !effective_buf.is_empty() {
+                let x = effective_buf.to_string();
                 let (y, z, t) = if engine.lift_enabled() {
                     let y = if len >= 1 {
                         engine.format_value(&stack[len - 1])
@@ -552,26 +552,10 @@ impl Win32Controller {
         self.engine.register(0).is_some_and(|v| !v.is_zero())
     }
 
-    /// Se il buffer contiene cifre, lo converte e lo impila nell'engine azzerando il buffer.
+    /// Se il buffer contiene cifre o il motore ha una digitazione attiva, finalizza il valore nell'engine.
     pub fn push_number(&mut self) {
-        if !self.buffer.is_empty() {
-            match self.engine.number_mode() {
-                NumberMode::Integer => {
-                    if let Some(val) = parse_int_buffer(&self.buffer, self.engine.base()) {
-                        self.engine.push_number(Value::Int(val as i64));
-                    }
-                }
-                NumberMode::Real => {
-                    let normalized = self.buffer.replace(',', ".");
-                    if let Ok(num) = normalized.parse::<f64>()
-                        && num.is_finite()
-                    {
-                        self.engine.push_number(Value::Real(num));
-                    }
-                }
-            }
-            self.buffer.clear();
-        }
+        let _ = self.engine.finalize_entry();
+        self.buffer = self.engine.entry_display().unwrap_or_default();
     }
 
     /// Gestione centralizzata dell'input per stringa di azione.
@@ -593,10 +577,10 @@ impl Win32Controller {
                 }
                 PendingOutcome::CancelAndClear => {
                     self.engine.clear();
-                    self.buffer.clear();
                 }
                 PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
             }
+            self.buffer = self.engine.entry_display().unwrap_or_default();
             if action_str != "2º" && !is_menu_action(action_str) {
                 self.is_second = false;
             }
@@ -607,100 +591,88 @@ impl Win32Controller {
         match action_str {
             "1" => {
                 if self.is_second {
-                    self.push_number();
                     let _ = self.engine.apply(Op::Pi);
                 } else {
-                    self.buffer.push('1');
+                    self.engine.entry_digit('1');
                 }
             }
             "2" => {
                 if self.is_second {
-                    self.push_number();
                     let _ = self.engine.apply(Op::E);
                 } else {
-                    self.buffer.push('2');
+                    self.engine.entry_digit('2');
                 }
             }
             "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
-                self.buffer.push_str(action_str);
+                if let Some(ch) = action_str.chars().next() {
+                    self.engine.entry_digit(ch);
+                }
             }
             "A" | "B" | "D" | "E" | "F" => {
-                if self.engine.base() == Base::Hex {
-                    self.buffer.push_str(action_str);
+                if self.engine.base() == Base::Hex
+                    && let Some(ch) = action_str.chars().next()
+                {
+                    self.engine.entry_digit(ch);
                 }
             }
             "C_hex" => {
                 if self.engine.base() == Base::Hex {
-                    self.buffer.push('C');
+                    self.engine.entry_digit('C');
                 }
             }
             "," | "." => {
-                if !self.buffer.contains('.') && !self.buffer.contains(',') {
-                    if self.buffer.is_empty() {
-                        self.buffer.push('0');
-                    }
-                    self.buffer.push('.');
-                }
+                self.engine.entry_comma();
             }
             "+/−" | "neg" => {
-                if !self.buffer.is_empty() {
-                    if self.buffer.starts_with('-') {
-                        self.buffer.remove(0);
-                    } else {
-                        self.buffer.insert(0, '-');
-                    }
-                } else {
+                if self.engine.digit_entry().is_empty() {
                     let _ = self.engine.apply(Op::Neg);
+                } else {
+                    self.engine.entry_toggle_sign();
                 }
             }
+            "EE" | "ee" => {
+                self.engine.entry_ee();
+            }
             "enter" | "Enter" | "ENTER↑" => {
-                self.push_number();
                 let _ = self.engine.apply(Op::Enter);
             }
             "C" | "Clear" => {
                 // Un colpo solo: svuota cifre digitate e pila.
-                self.buffer.clear();
                 self.engine.clear();
             }
             "⌫" | "Backspace" => {
                 if self.is_second {
-                    self.buffer.clear();
                     let _ = self.engine.apply(Op::ClearX);
-                } else if !self.buffer.is_empty() {
-                    self.buffer.pop();
+                } else if !self.engine.digit_entry().is_empty() {
+                    self.engine.entry_backspace();
                 } else {
                     let _ = self.engine.apply(Op::ClearX);
                 }
             }
             "CLX" | "clx" | "CLx" => {
-                self.buffer.clear();
                 let _ = self.engine.apply(Op::ClearX);
             }
             "STO" => {
-                self.push_number();
+                let _ = self.engine.finalize_entry();
                 self.pending = PendingState::Store;
             }
             "RCL" => {
-                self.push_number();
+                let _ = self.engine.finalize_entry();
                 self.pending = PendingState::Recall;
             }
             "MS" => {
-                self.push_number();
                 let _ = self.engine.apply_command(rpn_core::Command::Store(0));
             }
             "MR" => {
-                self.push_number();
                 let _ = self.engine.apply_command(rpn_core::Command::Recall(0));
             }
             "M+" => {
-                self.push_number();
                 let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
                     op: Op::Add,
                     register: 0,
                 });
             }
             "M\u{2212}" | "M-" => {
-                self.push_number();
                 let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
                     op: Op::Sub,
                     register: 0,
@@ -716,12 +688,13 @@ impl Win32Controller {
                 self.cycle_view();
             }
             _ => {
-                self.push_number();
                 if let Some(op) = action_to_op(action_str) {
                     let _ = self.engine.apply(op);
                 }
             }
         }
+
+        self.buffer = self.engine.entry_display().unwrap_or_default();
 
         if action_str != "2º" && !is_menu_action(action_str) {
             self.is_second = false;
@@ -772,6 +745,8 @@ impl Win32Controller {
     pub fn set_view_mode(&mut self, new_mode: ViewMode) {
         self.view_mode = new_mode;
         self.is_second = false;
+        let _ = self.engine.finalize_entry();
+        self.buffer = self.engine.entry_display().unwrap_or_default();
         if new_mode == ViewMode::Programmer {
             self.engine.set_number_mode(NumberMode::Integer);
             let prefs = crate::prefs::load_preferences();
@@ -858,11 +833,13 @@ impl Win32Controller {
 /// se il buffer è vuoto ricade sul valore intero in cima alla pila.
 #[must_use]
 pub fn bit_value_for_display(controller: &Win32Controller) -> Option<u64> {
-    rpn_core::int_value_for_bits(
-        &controller.buffer,
-        controller.engine.base(),
-        controller.engine.top().as_ref(),
-    )
+    controller.engine.programmer_bit_value().or_else(|| {
+        rpn_core::int_value_for_bits(
+            &controller.buffer,
+            controller.engine.base(),
+            controller.engine.top().as_ref(),
+        )
+    })
 }
 
 /// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista.
@@ -3532,5 +3509,70 @@ mod tests {
         });
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_9n2_win32_esponente_ee_nelle_ui() {
+        let mut ctrl = Win32Controller::new(
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            DisplayStyle::default(),
+        );
+
+        // 1. Digitando 1, ., 2, 3, EE, 5 il display mostra 1.23e5
+        ctrl.handle_action("1");
+        ctrl.handle_action(".");
+        ctrl.handle_action("2");
+        ctrl.handle_action("3");
+        assert_eq!(ctrl.current_display_text(), "1.23");
+
+        ctrl.handle_action("EE");
+        assert_eq!(ctrl.current_display_text(), "1.23e");
+
+        ctrl.handle_action("5");
+        assert_eq!(ctrl.current_display_text(), "1.23e5");
+
+        // 2. +/- dentro l'esponente mostra 1.23e-5
+        ctrl.handle_action("+/−");
+        assert_eq!(ctrl.current_display_text(), "1.23e-5");
+
+        // 3. ⌫ nell'esponente torna alla mantissa
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.current_display_text(), "1.23e-");
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.current_display_text(), "1.23e");
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.current_display_text(), "1.23");
+        ctrl.handle_action("⌫");
+        assert_eq!(ctrl.current_display_text(), "1.2");
+
+        // 4. EE su campo vuoto non cambia niente
+        ctrl.handle_action("Clear");
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert!(ctrl.engine.stack().is_empty());
+        ctrl.handle_action("EE");
+        assert_eq!(ctrl.current_display_text(), "0");
+        assert!(ctrl.engine.stack().is_empty());
+        assert!(ctrl.engine.digit_entry().is_empty());
+
+        // 5. Nello standard 1.23EE5 × 2 fa 246000
+        ctrl.handle_action("1");
+        ctrl.handle_action(".");
+        ctrl.handle_action("2");
+        ctrl.handle_action("3");
+        ctrl.handle_action("EE");
+        ctrl.handle_action("5");
+        assert_eq!(ctrl.current_display_text(), "1.23e5");
+
+        ctrl.handle_action("enter");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(123000.0)));
+
+        ctrl.handle_action("2");
+        assert_eq!(ctrl.current_display_text(), "2");
+
+        ctrl.handle_action("×");
+        assert_eq!(ctrl.engine.top(), Some(Value::Real(246000.0)));
+        assert_eq!(ctrl.current_display_text(), "246000");
     }
 }

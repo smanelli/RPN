@@ -1213,8 +1213,10 @@ mod macos {
                 (x, y, z, t)
             }
             PendingState::None => {
-                if !buffer.is_empty() {
-                    let x = buffer.to_string();
+                let entry_disp = engine.entry_display();
+                let effective_buf = entry_disp.as_deref().unwrap_or(buffer);
+                if !effective_buf.is_empty() {
+                    let x = effective_buf.to_string();
                     let (y, z, t) = if engine.lift_enabled() {
                         let y = if len >= 1 {
                             engine.format_value(&stack[len - 1])
@@ -2428,7 +2430,9 @@ mod macos {
 
             // Aggiorna i 64 bit della parola (MSB 63 a LSB 0)
             let bit_buttons = self.ivars().programmer_bit_buttons.borrow();
-            let int_val_opt = int_value_for_bits(buffer, base, engine.top().as_ref());
+            let int_val_opt = engine
+                .programmer_bit_value()
+                .or_else(|| int_value_for_bits(buffer, base, engine.top().as_ref()));
             for btn in bit_buttons.iter() {
                 let bit = btn.tag() as u8;
                 let is_one = if let Some(val) = int_val_opt {
@@ -2464,26 +2468,10 @@ mod macos {
             x
         }
 
-        /// Se il buffer contiene cifre, lo converte e lo impila nell'engine azzerando il buffer.
+        /// Se vi sono cifre in corso di digitazione, le finalizza nell'engine azzerando il buffer.
         fn push_number(engine: &mut Engine, buffer: &mut String) {
-            if !buffer.is_empty() {
-                match engine.number_mode() {
-                    NumberMode::Integer => {
-                        if let Some(val) = parse_int_buffer(buffer, engine.base()) {
-                            engine.push_number(Value::Int(val as i64));
-                        }
-                    }
-                    NumberMode::Real => {
-                        let normalized = buffer.replace(',', ".");
-                        if let Ok(num) = normalized.parse::<f64>()
-                            && num.is_finite()
-                        {
-                            engine.push_number(Value::Real(num));
-                        }
-                    }
-                }
-                buffer.clear();
-            }
+            let _ = engine.finalize_entry();
+            *buffer = engine.entry_display().unwrap_or_default();
         }
 
         /// Gestione centralizzata dell'input (condivisa tra tastierino a video e tastiera fisica).
@@ -2512,7 +2500,6 @@ mod macos {
                     }
                     PendingOutcome::CancelAndClear => {
                         engine.clear();
-                        buffer.clear();
                     }
                     PendingOutcome::CancelAndIgnore => {
                         // Qualsiasi altro tasto durante l'attesa annulla l'attesa e viene ignorato.
@@ -2521,6 +2508,7 @@ mod macos {
                         // Transizione a uno stato di attesa intermedio (es. STO -> STO+).
                     }
                 }
+                *buffer = engine.entry_display().unwrap_or_default();
                 self.update_display_with(&engine, &buffer, *pending);
                 drop(pending);
                 drop(engine);
@@ -2536,77 +2524,89 @@ mod macos {
                 "1" => {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
-                        Self::push_number(&mut engine, &mut buffer);
                         if let Err(err) = engine.apply(Op::Pi) {
                             eprintln!("rpn: {err}");
                         }
                     } else {
-                        buffer.push('1');
+                        engine.entry_digit('1');
                     }
                 }
                 "2" => {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
-                        Self::push_number(&mut engine, &mut buffer);
                         if let Err(err) = engine.apply(Op::E) {
                             eprintln!("rpn: {err}");
                         }
                     } else {
-                        buffer.push('2');
+                        engine.entry_digit('2');
                     }
                 }
-                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "," | "." => {
-                    buffer.push_str(action);
+                "0" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => {
+                    if let Some(ch) = action.chars().next() {
+                        engine.entry_digit(ch);
+                    }
                 }
                 "A" | "B" | "D" | "E" | "F" => {
-                    if engine.base() == Base::Hex {
-                        buffer.push_str(action);
+                    if engine.base() == Base::Hex
+                        && let Some(ch) = action.chars().next()
+                    {
+                        engine.entry_digit(ch);
                     }
                 }
                 "C_hex" => {
                     if engine.base() == Base::Hex {
-                        buffer.push('C');
+                        engine.entry_digit('C');
                     }
                 }
+                "," | "." => {
+                    engine.entry_comma();
+                }
+                "+/−" | "neg" => {
+                    if engine.digit_entry().is_empty() {
+                        if let Err(err) = engine.apply(Op::Neg) {
+                            eprintln!("rpn: {err}");
+                        }
+                    } else {
+                        engine.entry_toggle_sign();
+                    }
+                }
+                "EE" | "ee" => {
+                    engine.entry_ee();
+                }
                 "enter" | "Enter" | "ENTER↑" => {
-                    Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply(Op::Enter) {
                         eprintln!("rpn: {err}");
                     }
                 }
                 "C" | "Clear" => {
                     engine.clear();
-                    buffer.clear();
                 }
                 "⌫" | "Backspace" => {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
-                        buffer.clear();
                         if let Err(err) = engine.apply(Op::ClearX) {
                             eprintln!("rpn: {err}");
                         }
-                    } else if !buffer.is_empty() {
-                        buffer.pop();
+                    } else if !engine.digit_entry().is_empty() {
+                        engine.entry_backspace();
                     } else if let Err(err) = engine.apply(Op::ClearX) {
                         eprintln!("rpn: {err}");
                     }
                 }
                 "CLX" | "clx" | "CLx" => {
-                    buffer.clear();
                     if let Err(err) = engine.apply(Op::ClearX) {
                         eprintln!("rpn: {err}");
                     }
                 }
                 "STO" => {
-                    Self::push_number(&mut engine, &mut buffer);
+                    let _ = engine.finalize_entry();
                     *pending = PendingState::Store;
                 }
                 "RCL" => {
-                    Self::push_number(&mut engine, &mut buffer);
+                    let _ = engine.finalize_entry();
                     *pending = PendingState::Recall;
                 }
                 "MS" => {
-                    Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
                         eprintln!("rpn: {err}");
                     } else {
@@ -2614,13 +2614,11 @@ mod macos {
                     }
                 }
                 "MR" => {
-                    Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
                         eprintln!("rpn: {err}");
                     }
                 }
                 "M+" => {
-                    Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
                         op: Op::Add,
                         register: 0,
@@ -2631,7 +2629,6 @@ mod macos {
                     }
                 }
                 "M\u{2212}" | "M-" => {
-                    Self::push_number(&mut engine, &mut buffer);
                     if let Err(err) = engine.apply_command(rpn_core::Command::StoreOp {
                         op: Op::Sub,
                         register: 0,
@@ -2668,7 +2665,6 @@ mod macos {
                 }
                 _ => {
                     if let Some(op) = action_to_op(action) {
-                        Self::push_number(&mut engine, &mut buffer);
                         if let Err(err) = engine.apply(op) {
                             eprintln!("rpn: {err}");
                         }
@@ -2678,6 +2674,7 @@ mod macos {
                 }
             }
 
+            *buffer = engine.entry_display().unwrap_or_default();
             self.update_display_with(&engine, &buffer, *pending);
             drop(pending);
             drop(engine);
@@ -2737,6 +2734,7 @@ mod macos {
             let mut buffer = self.ivars().buffer.borrow_mut();
             let mut pending = self.ivars().pending.borrow_mut();
             *pending = PendingState::None;
+            engine.clear_entry();
             buffer.clear();
             let regs_before = *engine.registers();
             if !engine.undo() {
@@ -7871,7 +7869,10 @@ mod tests {
         controller.handle_action("1");
         controller.handle_action(",");
         controller.handle_action("5");
-        assert_eq!(controller.ivars().buffer.borrow().as_str(), "1,5");
+        // Nella fase 9m2f il buffer era una String grezza nella UI contenente "1,5".
+        // Dalla fase 9n2 il buffer è un passacarte sincronizzato con entry_display() del motore,
+        // che espone canonicamente "1.5".
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "1.5");
         controller.handle_action("Enter");
         assert_eq!(
             controller.ivars().engine.borrow().top(),
@@ -7880,21 +7881,22 @@ mod tests {
         );
         assert!(controller.ivars().buffer.borrow().is_empty());
 
-        // 2. Virgola da sola: non impila niente (il buffer resta ",", la conversione fallisce
-        //    e il buffer si svuota). Su Windows il buffer viene normalizzato in "0." prima:
-        //    divergenza cosmetica fra le UI, il valore che ne esce e' lo stesso (niente).
+        // 2. Virgola da sola: nella fase 9m2f il buffer restava "," e la conversione f64 falliva;
+        //    dalla fase 9n2 la digitazione è gestita dal motore (entry.rs), dove la virgola a campo vuoto
+        //    inizia il decimale "0." (modello RealCalc/HP-41), che alla pressione di Enter finalizza
+        //    regolarmente a 0.0 nel registro X.
         controller.handle_action(",");
-        assert_eq!(controller.ivars().buffer.borrow().as_str(), ",");
+        assert_eq!(controller.ivars().buffer.borrow().as_str(), "0.");
         controller.handle_action("Enter");
         assert_eq!(
             controller.ivars().engine.borrow().top(),
-            Some(Value::Real(1.5)),
-            "la virgola da sola non deve impilare niente"
+            Some(Value::Real(0.0)),
+            "la virgola da sola nel motore finalizza a 0.0"
         );
         assert!(controller.ivars().buffer.borrow().is_empty());
 
         // 3. Enter con buffer vuoto non e' un no-op: duplica X (semantica HP documentata in
-        //    rpn-core, test_hp_enter_and_lift_semantics). La pila cresce di uno e la cima resta 1.5.
+        //    rpn-core, test_hp_enter_and_lift_semantics). La pila cresce di uno e la cima resta 0.0.
         let profondita = controller.ivars().engine.borrow().stack().len();
         controller.handle_action("Enter");
         assert_eq!(
@@ -7904,7 +7906,7 @@ mod tests {
         );
         assert_eq!(
             controller.ivars().engine.borrow().top(),
-            Some(Value::Real(1.5)),
+            Some(Value::Real(0.0)),
             "enter con buffer vuoto duplica X, non ne inventa un altro"
         );
     }
@@ -9630,6 +9632,111 @@ mod tests {
                 );
                 assert_bit_color(&bit_chiavi[idx], false, &format!("X=0: bit {bit_pos}"));
             }
-        })
+        });
+    }
+
+    #[test]
+    fn test_fase_9n2_macos_esponente_ee_nelle_ui() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [
+                display_x.clone(),
+                display_y.clone(),
+                display_z.clone(),
+                display_t.clone(),
+            ],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+        let dummy_btn = NSButton::new(mtm);
+        controller.attach_views(AttachedViews {
+            window: None,
+            toggle_button: dummy_btn.clone(),
+            second_button: dummy_btn.clone(),
+            angle_button: dummy_btn.clone(),
+            scientific_buttons: Vec::new(),
+            keypad_buttons: Vec::new(),
+            capsule_buttons: Vec::new(),
+            memory_buttons: Vec::new(),
+            separators: Vec::new(),
+            programmer_hex_buttons: Vec::new(),
+            programmer_bit_op_buttons: Vec::new(),
+            programmer_base_buttons: Vec::new(),
+            programmer_bit_buttons: Vec::new(),
+            view_mode_menu_item: None,
+            appearance_menu_item: None,
+        });
+
+        // 1. Digitando 1, ., 2, 3, EE, 5 il display mostra 1.23e5
+        controller.handle_action("1");
+        controller.handle_action(".");
+        controller.handle_action("2");
+        controller.handle_action("3");
+        assert_eq!(controller.current_display_text(), "1.23");
+
+        controller.handle_action("EE");
+        assert_eq!(controller.current_display_text(), "1.23e");
+
+        controller.handle_action("5");
+        assert_eq!(controller.current_display_text(), "1.23e5");
+
+        // 2. +/- dentro l'esponente mostra 1.23e-5
+        controller.handle_action("+/−");
+        assert_eq!(controller.current_display_text(), "1.23e-5");
+
+        // 3. ⌫ nell'esponente torna alla mantissa
+        controller.handle_action("⌫");
+        assert_eq!(controller.current_display_text(), "1.23e-");
+        controller.handle_action("⌫");
+        assert_eq!(controller.current_display_text(), "1.23e");
+        controller.handle_action("⌫");
+        assert_eq!(controller.current_display_text(), "1.23");
+        controller.handle_action("⌫");
+        assert_eq!(controller.current_display_text(), "1.2");
+
+        // 4. EE su campo vuoto non cambia niente
+        controller.handle_action("Clear");
+        assert_eq!(controller.current_display_text(), "");
+        assert!(controller.ivars().engine.borrow().stack().is_empty());
+        controller.handle_action("EE");
+        assert_eq!(controller.current_display_text(), "");
+        assert!(controller.ivars().engine.borrow().stack().is_empty());
+        assert!(controller.ivars().engine.borrow().digit_entry().is_empty());
+
+        // 5. Nello standard 1.23EE5 × 2 fa 246000
+        controller.handle_action("1");
+        controller.handle_action(".");
+        controller.handle_action("2");
+        controller.handle_action("3");
+        controller.handle_action("EE");
+        controller.handle_action("5");
+        assert_eq!(controller.current_display_text(), "1.23e5");
+
+        controller.handle_action("Enter");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(123000.0))
+        );
+
+        controller.handle_action("2");
+        assert_eq!(controller.current_display_text(), "2");
+
+        controller.handle_action("×");
+        assert_eq!(
+            controller.ivars().engine.borrow().top(),
+            Some(Value::Real(246000.0))
+        );
+        assert_eq!(controller.current_display_text(), "246000");
     }
 }

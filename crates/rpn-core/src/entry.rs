@@ -198,6 +198,19 @@ impl NumberEntry {
         self.in_exponent = false;
     }
 
+    /// Valore intero a 64 bit digitato finora, interpretato nella base specificata.
+    ///
+    /// Se non vi è alcun carattere digitato o se il valore non è un intero valido,
+    /// restituisce `None`. Usato per mostrare i bit nella vista programmatore durante la digitazione.
+    #[must_use]
+    pub fn int_value(&self, base: Base) -> Option<u64> {
+        if self.mantissa.is_empty() {
+            None
+        } else {
+            parse_int_buffer(&self.mantissa, base)
+        }
+    }
+
     /// Finalizza il valore digitato e restituisce il `Value` da mettere in X.
     ///
     /// Se il buffer è vuoto, restituisce `Ok(None)`.
