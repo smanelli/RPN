@@ -17,7 +17,14 @@ jobs:
       fail-fast: false
       matrix:
         # macOS serve da quando entra `rpn-ui-macos` (fase 4): la pipeline deve poterla compilare.
-        os: [ubuntu-latest, macos-latest]
+        # `ubuntu-24.04` fissato, non `ubuntu-latest`: il 10/12/2026 `ubuntu-latest` e' passato a
+        # Ubuntu 26.04 («resolute»), dove `apt-get update` scarica solo il repo Microsoft e
+        # `libgtk-4-dev`/`libadwaita-1-dev` non si trovano: la gamba moriva PRIMA di compilare
+        # (run 48589493030, exit 100 — windows verde, macOS cancellata). Tornare a
+        # `ubuntu-latest` quando quell'immagine avra' le sorgenti Ubuntu sane: si rimette
+        # l'etichetta qui e in release.yml, ricordando che il nome dell'artifact e' `rpn-${{ matrix.os }}`
+        # e che la CLI Linux si copia da `pacchetti/rpn-<os>/rpn`.
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v5
       - name: Mostra la toolchain (pinnata da rust-toolchain.toml)

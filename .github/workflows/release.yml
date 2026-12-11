@@ -18,7 +18,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # `ubuntu-24.04` e non `ubuntu-latest`: vedi il commento in ci.yml (Ubuntu 26.04 non ha i
+        # pacchetti GTK4 nelle sue sorgenti, e la gamba morirebbe prima di compilare). Se cambia
+        # l'etichetta, cambia anche il nome dell'artifact `rpn-${{ matrix.os }}` e il `cp` della
+        # CLI Linux piu' sotto.
+        os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - name: Configura git (fine riga LF)
         if: runner.os == 'Windows'
@@ -217,7 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           cp pacchetti/rpn-macos-latest/rpn pacchetti/rpn-cli-macos-arm64
-          cp pacchetti/rpn-ubuntu-latest/rpn pacchetti/rpn-cli-linux-x86_64
+          cp pacchetti/rpn-ubuntu-24.04/rpn pacchetti/rpn-cli-linux-x86_64
           cp pacchetti/rpn-windows-latest/rpn.exe pacchetti/rpn-cli-windows-x86_64.exe
       - name: Pubblica la release con i pacchetti
         env:
