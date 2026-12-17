@@ -189,6 +189,8 @@ pub struct DisplayColors {
     pub text_secondary: Rgb,
     /// Linea separatrice tra i registri dello stack.
     pub separator: Rgb,
+    /// Testo del messaggio d'errore nella fascia.
+    pub error_text: Rgb,
 }
 
 // =============================================================================
@@ -241,6 +243,8 @@ pub const DARK_DISPLAY_PREFIX: Rgb = Rgb::new(0x8e, 0x8e, 0x93); // #8e8e93
 pub const LIGHT_DISPLAY_PREFIX: Rgb = Rgb::new(0x6e, 0x6e, 0x73); // #6e6e73
 pub const DARK_DISPLAY_SEPARATOR: Rgb = Rgb::new(0x38, 0x38, 0x3a); // #38383a
 pub const LIGHT_DISPLAY_SEPARATOR: Rgb = Rgb::new(0xd1, 0xd1, 0xd6); // #d1d1d6
+pub const DARK_ERROR_TEXT: Rgb = Rgb::new(0xff, 0x8a, 0x80); // #ff8a80
+pub const LIGHT_ERROR_TEXT: Rgb = Rgb::new(0x99, 0x1b, 0x1b); // #991b1b
 
 // Menu button
 pub const DARK_MENU_BUTTON_BG: Rgb = Rgb::new(0x2c, 0x2c, 0x2e); // #2c2c2e
@@ -483,12 +487,14 @@ pub fn display_colors(appearance: ThemeAppearance) -> DisplayColors {
             text_x: DARK_DISPLAY_TEXT_X,
             text_secondary: DARK_DISPLAY_PREFIX,
             separator: DARK_DISPLAY_SEPARATOR,
+            error_text: DARK_ERROR_TEXT,
         },
         ThemeAppearance::Light => DisplayColors {
             window_background: LIGHT_WINDOW_BG,
             text_x: LIGHT_DISPLAY_TEXT_X,
             text_secondary: LIGHT_DISPLAY_PREFIX,
             separator: LIGHT_DISPLAY_SEPARATOR,
+            error_text: LIGHT_ERROR_TEXT,
         },
     }
 }
@@ -782,6 +788,35 @@ mod tests {
             cr_dark >= WCAG_AA_CONTRAST_THRESHOLD,
             "Contrasto scuro deve soddisfare WCAG AA (>= 4.5), ottenuto: {:.2}",
             cr_dark
+        );
+    }
+
+    /// Verifica che le soglie di contrasto WCAG AA per il testo del messaggio d'errore
+    /// nella fascia siano soddisfatte (entrambi soddisfano anche WCAG AAA >= 7.0:1).
+    #[test]
+    fn test_error_text_contrast_thresholds_satisfaction() {
+        // Tema scuro: DARK_ERROR_TEXT (#ff8a80) su DARK_WINDOW_BG (#1e1e1e)
+        let (err_dark_r, err_dark_g, err_dark_b) = DARK_ERROR_TEXT.to_srgb_f64();
+        let (win_dark_r, win_dark_g, win_dark_b) = DARK_WINDOW_BG.to_srgb_f64();
+        let lum_err_dark = relative_luminance(err_dark_r, err_dark_g, err_dark_b);
+        let lum_win_dark = relative_luminance(win_dark_r, win_dark_g, win_dark_b);
+        let cr_dark = wcag_contrast_ratio(lum_err_dark, lum_win_dark);
+        assert!(
+            cr_dark >= WCAG_AA_CONTRAST_THRESHOLD,
+            "Contrasto errore scuro ({:.2}:1) deve soddisfare WCAG AA (>= 4.5)",
+            cr_dark
+        );
+
+        // Tema chiaro: LIGHT_ERROR_TEXT (#991b1b) su LIGHT_WINDOW_BG (#f2f2f7)
+        let (err_light_r, err_light_g, err_light_b) = LIGHT_ERROR_TEXT.to_srgb_f64();
+        let (win_light_r, win_light_g, win_light_b) = LIGHT_WINDOW_BG.to_srgb_f64();
+        let lum_err_light = relative_luminance(err_light_r, err_light_g, err_light_b);
+        let lum_win_light = relative_luminance(win_light_r, win_light_g, win_light_b);
+        let cr_light = wcag_contrast_ratio(lum_err_light, lum_win_light);
+        assert!(
+            cr_light >= WCAG_AA_CONTRAST_THRESHOLD,
+            "Contrasto errore chiaro ({:.2}:1) deve soddisfare WCAG AA (>= 4.5)",
+            cr_light
         );
     }
 

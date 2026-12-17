@@ -23,24 +23,25 @@ use crate::spec::{
     CORNER_RADIUS_ANGLE, CORNER_RADIUS_BASE, CORNER_RADIUS_BIT, CORNER_RADIUS_CAPSULE,
     CORNER_RADIUS_DISPLAY_ROW_X, CORNER_RADIUS_MENU, CORNER_RADIUS_SECOND, CORNER_RADIUS_STANDARD,
     CORNER_RADIUS_TOGGLE, DARK_BUTTON_ACTIVE, DARK_BUTTON_BG, DARK_BUTTON_HOVER,
-    DARK_DISPLAY_PREFIX, DARK_DISPLAY_SEPARATOR, DARK_MENU_BUTTON_BG, DARK_WINDOW_BG,
-    DISPLAY_MARGIN_BOTTOM, DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP, DISPLAY_PREFIX_MIN_WIDTH,
-    DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE, DUAL_LABEL_TOP_DARK_REST,
-    DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN,
-    FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD,
-    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS,
-    LIGHT_BUTTON_ACTIVE, LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER,
-    LIGHT_DISPLAY_PREFIX, LIGHT_DISPLAY_SEPARATOR, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG,
-    ORANGE_OPERATOR_ACTIVE, ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome,
-    PendingState, SCI_SLOTS, SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT,
-    SECOND_BUTTON_DARK_ACTIVE_BG, SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG,
-    SECOND_BUTTON_REST_HOVER, SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32,
-    WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
-    WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, action_to_op,
-    angle_button_spec_for_mode, base_button_specs, bit_op_button_specs, capsule_button_specs,
-    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs,
-    memory_button_specs_for_mode, next_angle_mode, option_key_to_action,
-    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
+    DARK_DISPLAY_PREFIX, DARK_DISPLAY_SEPARATOR, DARK_ERROR_TEXT, DARK_MENU_BUTTON_BG,
+    DARK_WINDOW_BG, DISPLAY_MARGIN_BOTTOM, DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP,
+    DISPLAY_PREFIX_MIN_WIDTH, DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE,
+    DUAL_LABEL_TOP_DARK_REST, DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE,
+    FONT_SIZE_DISPLAY_MAIN, FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR,
+    FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR,
+    FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS, LIGHT_BUTTON_ACTIVE, LIGHT_BUTTON_BG_GTK,
+    LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX, LIGHT_DISPLAY_SEPARATOR,
+    LIGHT_ERROR_TEXT, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG, ORANGE_OPERATOR_ACTIVE,
+    ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
+    SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
+    SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
+    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
+    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
+    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
+    bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
+    key_to_action, keypad_button_specs, memory_button_specs_for_mode, next_angle_mode,
+    option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
+    toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -615,6 +616,8 @@ pub struct UiWidgets {
     pub stack_label: gtk4::Label,
     pub format_indicator_label: gtk4::Label,
     pub memory_label: gtk4::Label,
+    pub error_label: gtk4::Label,
+    pub top_spacer: gtk4::Box,
     pub menu_button: gtk4::MenuButton,
     pub format_action: gio::SimpleAction,
     pub decimals_action: gio::SimpleAction,
@@ -651,6 +654,7 @@ pub struct AppState {
     pub view_mode: RefCell<ViewMode>,
     pub appearance_mode: RefCell<AppearanceMode>,
     pub second_function: RefCell<bool>,
+    pub error_message: RefCell<Option<String>>,
     pub widgets: UiWidgets,
     pub window: libadwaita::ApplicationWindow,
     /// I tasti della tavola con l'azione che eseguono: serve a far lampeggiare il tasto
@@ -694,6 +698,7 @@ pub fn is_menu_action(action: &str) -> bool {
 }
 
 /// Gestione logica dell'input su engine, buffer e pending state, senza dipendere dai widget GTK.
+#[allow(dead_code)]
 pub fn handle_action_core(
     engine: &mut Engine,
     buffer: &mut String,
@@ -701,9 +706,25 @@ pub fn handle_action_core(
     is_second: &mut bool,
     action: &str,
 ) {
+    let mut ignored_err = None;
+    handle_action_core_with_err(engine, buffer, pending, is_second, &mut ignored_err, action);
+}
+
+/// Versione estesa di `handle_action_core` che traccia l'eventuale messaggio d'errore (Fase 9e).
+pub fn handle_action_core_with_err(
+    engine: &mut Engine,
+    buffer: &mut String,
+    pending: &mut PendingState,
+    is_second: &mut bool,
+    error_message: &mut Option<String>,
+    action: &str,
+) {
+    let mut action_error = None;
+
     if action == "2º" {
         *is_second = !*is_second;
         *buffer = engine.entry_display().unwrap_or_default();
+        *error_message = None;
         return;
     }
 
@@ -713,7 +734,7 @@ pub fn handle_action_core(
         match outcome {
             PendingOutcome::Execute(cmd) => {
                 if let Err(err) = engine.apply_command(cmd) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             }
             PendingOutcome::CancelAndClear => {
@@ -721,6 +742,7 @@ pub fn handle_action_core(
             }
             PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
         }
+        *error_message = action_error;
         *buffer = engine.entry_display().unwrap_or_default();
         if !is_menu_action(action) {
             *is_second = false;
@@ -733,7 +755,7 @@ pub fn handle_action_core(
         "1" => {
             if *is_second {
                 if let Err(err) = engine.apply(Op::Pi) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             } else {
                 engine.entry_digit('1');
@@ -742,7 +764,7 @@ pub fn handle_action_core(
         "2" => {
             if *is_second {
                 if let Err(err) = engine.apply(Op::E) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             } else {
                 engine.entry_digit('2');
@@ -771,7 +793,7 @@ pub fn handle_action_core(
         "+/−" | "neg" => {
             if engine.digit_entry().is_empty() {
                 if let Err(err) = engine.apply(Op::Neg) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             } else {
                 engine.entry_toggle_sign();
@@ -782,7 +804,7 @@ pub fn handle_action_core(
         }
         "enter" | "Enter" | "ENTER↑" => {
             if let Err(err) = engine.apply(Op::Enter) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "C" | "Clear" => {
@@ -791,17 +813,17 @@ pub fn handle_action_core(
         "⌫" | "Backspace" => {
             if *is_second {
                 if let Err(err) = engine.apply(Op::ClearX) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             } else if !engine.digit_entry().is_empty() {
                 engine.entry_backspace();
             } else if let Err(err) = engine.apply(Op::ClearX) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "CLX" | "clx" | "CLx" => {
             if let Err(err) = engine.apply(Op::ClearX) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "STO" => {
@@ -814,12 +836,12 @@ pub fn handle_action_core(
         }
         "MS" => {
             if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "MR" => {
             if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "M+" => {
@@ -827,7 +849,7 @@ pub fn handle_action_core(
                 op: Op::Add,
                 register: 0,
             }) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         "M\u{2212}" | "M-" => {
@@ -835,13 +857,13 @@ pub fn handle_action_core(
                 op: Op::Sub,
                 register: 0,
             }) {
-                eprintln!("rpn: {err}");
+                action_error = Some(err.to_string());
             }
         }
         _ => {
             if let Some(op) = action_to_op(action) {
                 if let Err(err) = engine.apply(op) {
-                    eprintln!("rpn: {err}");
+                    action_error = Some(err.to_string());
                 }
             } else {
                 eprintln!("rpn: tasto non riconosciuto: '{action}'");
@@ -849,10 +871,27 @@ pub fn handle_action_core(
         }
     }
 
+    *error_message = action_error;
     *buffer = engine.entry_display().unwrap_or_default();
 
     if !is_menu_action(action) {
         *is_second = false;
+    }
+}
+
+/// Calcola il testo della fascia: se c'è un errore mostra solo quello, altrimenti indicatore formato e contatore pila.
+#[must_use]
+pub fn compute_fascia_text(engine: &Engine, error_message: Option<&str>) -> String {
+    if let Some(err) = error_message {
+        err.to_string()
+    } else {
+        let count = engine.stack().len();
+        let stack_str = format!("STACK: {count}");
+        if let Some(indicator) = engine.display_style().indicator_label() {
+            format!("{indicator}  {stack_str}")
+        } else {
+            stack_str
+        }
     }
 }
 
@@ -879,6 +918,7 @@ impl AppController {
             view_mode: RefCell::new(initial_view),
             appearance_mode: RefCell::new(initial_appearance),
             second_function: RefCell::new(false),
+            error_message: RefCell::new(None),
             key_buttons: RefCell::new(Vec::new()),
             widgets,
             window,
@@ -1027,6 +1067,28 @@ impl AppController {
         self.set_display_style(new_style);
     }
 
+    /// Restituisce l'etichetta del messaggio d'errore nella fascia.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn error_label(&self) -> &gtk4::Label {
+        &self.0.widgets.error_label
+    }
+
+    /// Restituisce l'eventuale messaggio d'errore corrente.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn error_message(&self) -> Option<String> {
+        self.0.error_message.borrow().clone()
+    }
+
+    /// Restituisce il testo visualizzato nella fascia.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn fascia_text(&self) -> String {
+        let err_opt = self.0.error_message.borrow();
+        compute_fascia_text(&self.0.engine.borrow(), err_opt.as_deref())
+    }
+
     pub fn sync_menu_action_state(&self, style: DisplayStyle) {
         let fmt_str = crate::prefs::display_format_as_str(style.format);
         self.0
@@ -1056,24 +1118,49 @@ impl AppController {
         self.0.widgets.display_z.set_text(&z);
         self.0.widgets.display_t.set_text(&t);
 
-        // Contatore dello stack in alto a destra: STACK: n
-        let count = engine.stack().len();
-        self.0
-            .widgets
-            .stack_label
-            .set_text(&format!("STACK: {count}"));
+        let err_opt = self.0.error_message.borrow().clone();
+        if let Some(ref err) = err_opt {
+            let is_dark = libadwaita::StyleManager::default().is_dark();
+            let err_col = if is_dark {
+                DARK_ERROR_TEXT
+            } else {
+                LIGHT_ERROR_TEXT
+            };
+            self.0.widgets.error_label.set_markup(&format!(
+                "<span size=\"11000\" color=\"{}\">{}</span>",
+                err_col.as_hex(),
+                glib::markup_escape_text(err)
+            ));
+            self.0.widgets.error_label.set_visible(true);
+            self.0.widgets.top_spacer.set_visible(false);
+            self.0.widgets.stack_label.set_visible(false);
+            self.0.widgets.format_indicator_label.set_visible(false);
+            self.0.widgets.memory_label.set_visible(false);
+        } else {
+            self.0.widgets.error_label.set_text("");
+            self.0.widgets.error_label.set_visible(false);
+            self.0.widgets.top_spacer.set_visible(true);
 
-        // Indicatore nel display accanto a STACK: n, visibile solo quando il formato non è Norm
-        let indicator = engine.display_style().indicator_label().unwrap_or_default();
-        self.0.widgets.format_indicator_label.set_text(&indicator);
-        self.0
-            .widgets
-            .format_indicator_label
-            .set_visible(!indicator.is_empty());
+            // Contatore dello stack in alto a destra: STACK: n
+            let count = engine.stack().len();
+            self.0
+                .widgets
+                .stack_label
+                .set_text(&format!("STACK: {count}"));
+            self.0.widgets.stack_label.set_visible(true);
 
-        // Indicatore di memoria M accanto a STACK: n, visibile quando il registro 0 non è zero
-        let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
-        self.0.widgets.memory_label.set_visible(has_m);
+            // Indicatore nel display accanto a STACK: n, visibile solo quando il formato non è Norm
+            let indicator = engine.display_style().indicator_label().unwrap_or_default();
+            self.0.widgets.format_indicator_label.set_text(&indicator);
+            self.0
+                .widgets
+                .format_indicator_label
+                .set_visible(!indicator.is_empty());
+
+            // Indicatore di memoria M accanto a STACK: n, visibile quando il registro 0 non è zero
+            let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
+            self.0.widgets.memory_label.set_visible(has_m);
+        }
 
         // Se in modalità programmatore, sincronizza i pulsanti base e i 64 bit
         let view_mode = *self.0.view_mode.borrow();
@@ -1422,8 +1509,9 @@ impl AppController {
         let mut buffer = self.0.buffer.borrow_mut();
         *pending = PendingState::None;
         Self::push_number(&mut engine, &mut buffer);
-        if let Err(err) = engine.apply(Op::Conv(index)) {
-            eprintln!("rpn: {err}");
+        match engine.apply(Op::Conv(index)) {
+            Ok(_) => *self.0.error_message.borrow_mut() = None,
+            Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
         }
         drop(engine);
         drop(buffer);
@@ -1438,8 +1526,9 @@ impl AppController {
         let mut buffer = self.0.buffer.borrow_mut();
         *pending = PendingState::None;
         Self::push_number(&mut engine, &mut buffer);
-        if let Err(err) = engine.apply(Op::Const(index)) {
-            eprintln!("rpn: {err}");
+        match engine.apply(Op::Const(index)) {
+            Ok(_) => *self.0.error_message.borrow_mut() = None,
+            Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
         }
         drop(engine);
         drop(buffer);
@@ -1472,6 +1561,7 @@ impl AppController {
                 drop(pending);
                 drop(engine);
                 drop(buffer);
+                *self.0.error_message.borrow_mut() = None;
                 self.toggle_second_function();
                 return;
             }
@@ -1479,6 +1569,7 @@ impl AppController {
                 drop(pending);
                 drop(engine);
                 drop(buffer);
+                *self.0.error_message.borrow_mut() = None;
                 self.toggle_angle_mode();
                 self.disarm_second_function();
                 return;
@@ -1487,6 +1578,7 @@ impl AppController {
                 drop(pending);
                 drop(engine);
                 drop(buffer);
+                *self.0.error_message.borrow_mut() = None;
                 self.toggle_view();
                 return;
             }
@@ -1494,15 +1586,18 @@ impl AppController {
                 drop(pending);
                 drop(engine);
                 drop(buffer);
+                *self.0.error_message.borrow_mut() = None;
                 self.handle_base_action(action);
                 return;
             }
             _ => {
-                handle_action_core(
+                let mut error_msg = self.0.error_message.borrow_mut();
+                handle_action_core_with_err(
                     &mut engine,
                     &mut buffer,
                     &mut pending,
                     &mut is_second,
+                    &mut error_msg,
                     action,
                 );
             }
@@ -1543,6 +1638,7 @@ impl AppController {
             Self::push_number(&mut engine, &mut buffer);
             engine.set_base(base);
         }
+        *self.0.error_message.borrow_mut() = None;
         save_pref_programmer_base(base);
         self.update_display();
     }
@@ -1552,10 +1648,11 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
         Self::push_number(&mut engine, &mut buffer);
-        if let Some(Value::Int(_)) = engine.top()
-            && let Err(err) = engine.apply_command(Command::ToggleBit(bit))
-        {
-            eprintln!("rpn: {err}");
+        if let Some(Value::Int(_)) = engine.top() {
+            match engine.apply_command(Command::ToggleBit(bit)) {
+                Ok(_) => *self.0.error_message.borrow_mut() = None,
+                Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
+            }
         }
         drop(engine);
         drop(buffer);
@@ -1572,6 +1669,7 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
         buffer.clear();
+        *self.0.error_message.borrow_mut() = None;
         let regs_before = *engine.registers();
         let ok = engine.undo();
         let regs_after = *engine.registers();
@@ -1627,8 +1725,9 @@ impl AppController {
         let mut buffer = self.0.buffer.borrow_mut();
         *self.0.pending.borrow_mut() = PendingState::None;
         buffer.clear();
-        if let Err(err) = engine.eval_line(text) {
-            eprintln!("rpn: {err}");
+        match engine.eval_line(text) {
+            Ok(_) => *self.0.error_message.borrow_mut() = None,
+            Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
         }
         drop(engine);
         drop(buffer);
@@ -1869,6 +1968,15 @@ pub fn build_ui(
 
     top_box.append(&menu_btn);
 
+    // Etichetta d'errore centrata nella fascia (Fase 9e), nascosta di default
+    let error_label = gtk4::Label::new(None);
+    error_label.add_css_class("error-label");
+    error_label.set_valign(gtk4::Align::Center);
+    error_label.set_halign(gtk4::Align::Center);
+    error_label.set_hexpand(true);
+    error_label.set_visible(false);
+    top_box.append(&error_label);
+
     // Spacer espandibile per allineare a destra l'indicatore e il contatore
     let top_spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     top_spacer.set_hexpand(true);
@@ -2012,6 +2120,8 @@ pub fn build_ui(
         stack_label,
         format_indicator_label,
         memory_label,
+        error_label,
+        top_spacer,
         menu_button: menu_btn,
         format_action: format_action.clone(),
         decimals_action: decimals_action.clone(),

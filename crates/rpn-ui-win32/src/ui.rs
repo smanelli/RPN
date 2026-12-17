@@ -669,35 +669,13 @@ pub mod win {
             scale_dip_f32(1.0, state.dpi),
         );
 
-        // Header superiore: Indicatore di formato (se presente) e contatore STACK: n
+        // Header superiore: Messaggio d'errore (se presente) oppure Indicatore di formato e contatore STACK: n
         let pad = scale_dip_f32(12.0, state.dpi);
         let top_header_y = y + scale_dip_f32(6.0, state.dpi);
         let top_header_h = scale_dip_f32(18.0, state.dpi);
 
-        // Contatore STACK: n a destra, riservando 20 DIP per l'indicatore M
-        let m_pad = scale_dip_f32(20.0, state.dpi);
-        let stack_text = format!("STACK: {}", state.controller.engine.stack().len());
-        let stack_rect = RectF {
-            x: x + pad,
-            y: top_header_y,
-            width: w - pad * 2.0 - m_pad,
-            height: top_header_h,
-        };
-        draw_string_aligned(
-            graphics,
-            &stack_text,
-            "Segoe UI",
-            scale_dip_f32(11.0, state.dpi),
-            0,
-            to_gdiplus_argb(state.palette.display.text_secondary, 255),
-            &stack_rect,
-            2, // Destra
-            1, // Centro V
-        );
-
-        // Indicatore di memoria M immediatamente a destra del contatore della pila
-        if state.controller.is_memory_indicator_visible() {
-            let m_rect = RectF {
+        if let Some(err_msg) = state.controller.error_message() {
+            let err_rect = RectF {
                 x: x + pad,
                 y: top_header_y,
                 width: w - pad * 2.0,
@@ -705,41 +683,83 @@ pub mod win {
             };
             draw_string_aligned(
                 graphics,
-                "M",
+                err_msg,
+                "Segoe UI",
+                scale_dip_f32(11.0, state.dpi),
+                0,
+                to_gdiplus_argb(state.palette.display.error_text, 255),
+                &err_rect,
+                1, // Centrato orizzontalmente
+                1, // Centro V
+            );
+        } else {
+            // Contatore STACK: n a destra, riservando 20 DIP per l'indicatore M
+            let m_pad = scale_dip_f32(20.0, state.dpi);
+            let stack_text = format!("STACK: {}", state.controller.engine.stack().len());
+            let stack_rect = RectF {
+                x: x + pad,
+                y: top_header_y,
+                width: w - pad * 2.0 - m_pad,
+                height: top_header_h,
+            };
+            draw_string_aligned(
+                graphics,
+                &stack_text,
                 "Segoe UI",
                 scale_dip_f32(11.0, state.dpi),
                 0,
                 to_gdiplus_argb(state.palette.display.text_secondary, 255),
-                &m_rect,
+                &stack_rect,
                 2, // Destra
                 1, // Centro V
             );
-        }
 
-        // Indicatore di formato a sinistra o prima dello stack
-        if let Some(indicator) = state.controller.engine.display_style().indicator_label() {
-            let ind_rect = RectF {
-                x: x + pad,
-                y: top_header_y,
-                width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi) - m_pad,
-                height: top_header_h,
-            };
-            let accent_col = if state.palette.is_dark {
-                0xFF2B94F5
-            } else {
-                0xFF0A84FF
-            };
-            draw_string_aligned(
-                graphics,
-                &indicator,
-                "Segoe UI",
-                scale_dip_f32(11.0, state.dpi),
-                1, // Bold
-                accent_col,
-                &ind_rect,
-                2, // Destra prima dello stack
-                1,
-            );
+            // Indicatore di memoria M immediatamente a destra del contatore della pila
+            if state.controller.is_memory_indicator_visible() {
+                let m_rect = RectF {
+                    x: x + pad,
+                    y: top_header_y,
+                    width: w - pad * 2.0,
+                    height: top_header_h,
+                };
+                draw_string_aligned(
+                    graphics,
+                    "M",
+                    "Segoe UI",
+                    scale_dip_f32(11.0, state.dpi),
+                    0,
+                    to_gdiplus_argb(state.palette.display.text_secondary, 255),
+                    &m_rect,
+                    2, // Destra
+                    1, // Centro V
+                );
+            }
+
+            // Indicatore di formato a sinistra o prima dello stack
+            if let Some(indicator) = state.controller.engine.display_style().indicator_label() {
+                let ind_rect = RectF {
+                    x: x + pad,
+                    y: top_header_y,
+                    width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi) - m_pad,
+                    height: top_header_h,
+                };
+                let accent_col = if state.palette.is_dark {
+                    0xFF2B94F5
+                } else {
+                    0xFF0A84FF
+                };
+                draw_string_aligned(
+                    graphics,
+                    &indicator,
+                    "Segoe UI",
+                    scale_dip_f32(11.0, state.dpi),
+                    1, // Bold
+                    accent_col,
+                    &ind_rect,
+                    2, // Destra prima dello stack
+                    1,
+                );
+            }
         }
 
         // Righe dello stack (T, Z, Y, X)

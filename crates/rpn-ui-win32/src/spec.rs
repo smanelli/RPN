@@ -490,6 +490,7 @@ pub struct Win32Controller {
     pub view_mode: ViewMode,
     pub is_second: bool,
     pub auto_save_registers: bool,
+    pub error_message: Option<String>,
 }
 
 impl Default for Win32Controller {
@@ -543,6 +544,7 @@ impl Win32Controller {
             view_mode,
             is_second: false,
             auto_save_registers: false,
+            error_message: None,
         }
     }
 
@@ -568,18 +570,23 @@ impl Win32Controller {
     }
 
     fn handle_action_internal(&mut self, action_str: &str) {
+        let mut action_error = None;
+
         // 1. Pending state (STO / RCL)
         if let Some((outcome, next_state)) = self.pending.handle_key(action_str) {
             self.pending = next_state;
             match outcome {
                 PendingOutcome::Execute(cmd) => {
-                    let _ = self.engine.apply_command(cmd);
+                    if let Err(err) = self.engine.apply_command(cmd) {
+                        action_error = Some(err.to_string());
+                    }
                 }
                 PendingOutcome::CancelAndClear => {
                     self.engine.clear();
                 }
                 PendingOutcome::CancelAndIgnore | PendingOutcome::Continue => {}
             }
+            self.error_message = action_error;
             self.buffer = self.engine.entry_display().unwrap_or_default();
             if action_str != "2º" && !is_menu_action(action_str) {
                 self.is_second = false;
@@ -591,14 +598,18 @@ impl Win32Controller {
         match action_str {
             "1" => {
                 if self.is_second {
-                    let _ = self.engine.apply(Op::Pi);
+                    if let Err(err) = self.engine.apply(Op::Pi) {
+                        action_error = Some(err.to_string());
+                    }
                 } else {
                     self.engine.entry_digit('1');
                 }
             }
             "2" => {
                 if self.is_second {
-                    let _ = self.engine.apply(Op::E);
+                    if let Err(err) = self.engine.apply(Op::E) {
+                        action_error = Some(err.to_string());
+                    }
                 } else {
                     self.engine.entry_digit('2');
                 }
@@ -625,7 +636,9 @@ impl Win32Controller {
             }
             "+/−" | "neg" => {
                 if self.engine.digit_entry().is_empty() {
-                    let _ = self.engine.apply(Op::Neg);
+                    if let Err(err) = self.engine.apply(Op::Neg) {
+                        action_error = Some(err.to_string());
+                    }
                 } else {
                     self.engine.entry_toggle_sign();
                 }
@@ -634,7 +647,9 @@ impl Win32Controller {
                 self.engine.entry_ee();
             }
             "enter" | "Enter" | "ENTER↑" => {
-                let _ = self.engine.apply(Op::Enter);
+                if let Err(err) = self.engine.apply(Op::Enter) {
+                    action_error = Some(err.to_string());
+                }
             }
             "C" | "Clear" => {
                 // Un colpo solo: svuota cifre digitate e pila.
@@ -642,15 +657,19 @@ impl Win32Controller {
             }
             "⌫" | "Backspace" => {
                 if self.is_second {
-                    let _ = self.engine.apply(Op::ClearX);
+                    if let Err(err) = self.engine.apply(Op::ClearX) {
+                        action_error = Some(err.to_string());
+                    }
                 } else if !self.engine.digit_entry().is_empty() {
                     self.engine.entry_backspace();
-                } else {
-                    let _ = self.engine.apply(Op::ClearX);
+                } else if let Err(err) = self.engine.apply(Op::ClearX) {
+                    action_error = Some(err.to_string());
                 }
             }
             "CLX" | "clx" | "CLx" => {
-                let _ = self.engine.apply(Op::ClearX);
+                if let Err(err) = self.engine.apply(Op::ClearX) {
+                    action_error = Some(err.to_string());
+                }
             }
             "STO" => {
                 let _ = self.engine.finalize_entry();
@@ -661,22 +680,30 @@ impl Win32Controller {
                 self.pending = PendingState::Recall;
             }
             "MS" => {
-                let _ = self.engine.apply_command(rpn_core::Command::Store(0));
+                if let Err(err) = self.engine.apply_command(rpn_core::Command::Store(0)) {
+                    action_error = Some(err.to_string());
+                }
             }
             "MR" => {
-                let _ = self.engine.apply_command(rpn_core::Command::Recall(0));
+                if let Err(err) = self.engine.apply_command(rpn_core::Command::Recall(0)) {
+                    action_error = Some(err.to_string());
+                }
             }
             "M+" => {
-                let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
+                if let Err(err) = self.engine.apply_command(rpn_core::Command::StoreOp {
                     op: Op::Add,
                     register: 0,
-                });
+                }) {
+                    action_error = Some(err.to_string());
+                }
             }
             "M\u{2212}" | "M-" => {
-                let _ = self.engine.apply_command(rpn_core::Command::StoreOp {
+                if let Err(err) = self.engine.apply_command(rpn_core::Command::StoreOp {
                     op: Op::Sub,
                     register: 0,
-                });
+                }) {
+                    action_error = Some(err.to_string());
+                }
             }
             "2º" => {
                 self.is_second = !self.is_second;
@@ -688,12 +715,15 @@ impl Win32Controller {
                 self.cycle_view();
             }
             _ => {
-                if let Some(op) = action_to_op(action_str) {
-                    let _ = self.engine.apply(op);
+                if let Some(op) = action_to_op(action_str)
+                    && let Err(err) = self.engine.apply(op)
+                {
+                    action_error = Some(err.to_string());
                 }
             }
         }
 
+        self.error_message = action_error;
         self.buffer = self.engine.entry_display().unwrap_or_default();
 
         if action_str != "2º" && !is_menu_action(action_str) {
@@ -785,7 +815,10 @@ impl Win32Controller {
     pub fn toggle_bit(&mut self, bit: u8) {
         self.push_number();
         if let Some(Value::Int(_)) = self.engine.top() {
-            let _ = self.engine.apply_command(Command::ToggleBit(bit));
+            match self.engine.apply_command(Command::ToggleBit(bit)) {
+                Ok(_) => self.error_message = None,
+                Err(err) => self.error_message = Some(err.to_string()),
+            }
         }
     }
 
@@ -796,23 +829,50 @@ impl Win32Controller {
 
     pub fn apply_conversion(&mut self, index: u16) {
         self.push_number();
-        let _ = self.engine.apply(Op::Conv(index));
+        match self.engine.apply(Op::Conv(index)) {
+            Ok(_) => self.error_message = None,
+            Err(err) => self.error_message = Some(err.to_string()),
+        }
     }
 
     pub fn apply_constant(&mut self, index: u16) {
         self.push_number();
-        let _ = self.engine.apply(Op::Const(index));
+        match self.engine.apply(Op::Const(index)) {
+            Ok(_) => self.error_message = None,
+            Err(err) => self.error_message = Some(err.to_string()),
+        }
     }
 
     pub fn undo(&mut self) -> bool {
         self.pending = PendingState::None;
         self.buffer.clear();
+        self.error_message = None;
         let regs_before = *self.engine.registers();
         let ok = self.engine.undo();
         if self.auto_save_registers && regs_before != *self.engine.registers() {
             crate::prefs::save_pref_registers(*self.engine.registers());
         }
         ok
+    }
+
+    #[must_use]
+    pub fn error_message(&self) -> Option<&str> {
+        self.error_message.as_deref()
+    }
+
+    #[must_use]
+    pub fn fascia_text(&self) -> String {
+        if let Some(ref err) = self.error_message {
+            err.clone()
+        } else {
+            let count = self.engine.stack().len();
+            let stack_str = format!("STACK: {count}");
+            if let Some(indicator) = self.engine.display_style().indicator_label() {
+                format!("{indicator}  {stack_str}")
+            } else {
+                stack_str
+            }
+        }
     }
 
     #[must_use]
@@ -3583,5 +3643,52 @@ mod tests {
         assert_eq!(ctrl.current_display_text(), "2e3");
         ctrl.handle_action("enter");
         assert_eq!(ctrl.engine.top(), Some(Value::Real(2000.0)));
+    }
+
+    #[test]
+    fn test_fase_9e_error_message_in_fascia() {
+        let mut ctrl = Win32Controller::default();
+
+        // 1. Prima di qualunque errore la fascia mostra il formato e la pila come sempre
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.fascia_text(), "STACK: 0");
+
+        // 2. "5", "Enter", "0", "÷" -> divisione per zero, pila intatta
+        ctrl.handle_action("5");
+        ctrl.handle_action("Enter");
+        ctrl.handle_action("0");
+        ctrl.handle_action("÷");
+
+        assert_eq!(ctrl.error_message(), Some("divisione per zero"));
+        assert_eq!(ctrl.fascia_text(), "divisione per zero");
+        assert_eq!(
+            ctrl.engine.stack(),
+            &[Value::Real(5.0), Value::Real(0.0)],
+            "La pila deve rimanere intatta con i due operandi (transazionale) dopo l'errore"
+        );
+
+        // 3. Dopo, "7" -> il messaggio è sparito e il 7 è entrato (il display lo mostra)
+        ctrl.handle_action("7");
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.current_display_text(), "7");
+        assert_eq!(ctrl.fascia_text(), "STACK: 2");
+
+        // 4. Un secondo errore sostituisce il messaggio: "2 5 nCr" -> "errore di dominio"
+        ctrl.handle_action("Clear");
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.fascia_text(), "STACK: 0");
+
+        ctrl.handle_action("2");
+        ctrl.handle_action("Enter");
+        ctrl.handle_action("5");
+        ctrl.handle_action("nCr");
+
+        assert_eq!(ctrl.error_message(), Some("errore di dominio"));
+        assert_eq!(ctrl.fascia_text(), "errore di dominio");
+
+        // 5. Un tasto successivo rimuove l'errore
+        ctrl.handle_action("9");
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.current_display_text(), "9");
     }
 }

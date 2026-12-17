@@ -1921,4 +1921,88 @@ button.calc-btn.font-9 label {
         handle_action!("enter");
         assert_eq!(engine.top(), Some(Value::Real(2000.0)));
     }
+
+    #[test]
+    fn test_fase_9e_error_message_in_fascia_gtk() {
+        use crate::ui::{compute_fascia_text, handle_action_core_with_err};
+        use rpn_core::{Engine, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+        let mut error_message: Option<String> = None;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core_with_err(
+                    &mut engine,
+                    &mut buffer,
+                    &mut pending,
+                    &mut is_second,
+                    &mut error_message,
+                    $act,
+                );
+            };
+        }
+
+        // 1. Prima di qualunque errore la fascia mostra il formato e la pila come sempre
+        assert_eq!(error_message, None);
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "STACK: 0"
+        );
+
+        // 2. "5", "Enter", "0", "÷" -> divisione per zero, pila intatta
+        handle_action!("5");
+        handle_action!("enter");
+        handle_action!("0");
+        handle_action!("÷");
+
+        assert_eq!(error_message.as_deref(), Some("divisione per zero"));
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "divisione per zero"
+        );
+        assert_eq!(
+            engine.stack(),
+            &[Value::Real(5.0), Value::Real(0.0)],
+            "La pila deve rimanere intatta con i due operandi (transazionale) dopo l'errore"
+        );
+
+        // 3. Dopo, "7" -> il messaggio è sparito e il 7 è entrato (il display lo mostra)
+        handle_action!("7");
+        assert_eq!(error_message, None);
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "7");
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "STACK: 2"
+        );
+
+        // 4. Un secondo errore sostituisce il messaggio: "2 5 nCr" -> "errore di dominio"
+        handle_action!("Clear");
+        assert_eq!(error_message, None);
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "STACK: 0"
+        );
+
+        handle_action!("2");
+        handle_action!("enter");
+        handle_action!("5");
+        handle_action!("nCr");
+
+        assert_eq!(error_message.as_deref(), Some("errore di dominio"));
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "errore di dominio"
+        );
+
+        // 5. Un tasto successivo rimuove l'errore
+        handle_action!("9");
+        assert_eq!(error_message, None);
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "9");
+    }
 }

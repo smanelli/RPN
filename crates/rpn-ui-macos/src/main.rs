@@ -885,6 +885,8 @@ mod macos {
         pub(crate) stack_label: Retained<NSTextField>,
         pub(crate) format_indicator_label: Retained<NSTextField>,
         pub(crate) memory_label: Retained<NSTextField>,
+        pub(crate) error_label: Retained<NSTextField>,
+        pub(crate) error_message: RefCell<Option<String>>,
         pub(crate) format_menu_items: RefCell<Option<FormatMenuItems>>,
         pub(crate) window: RefCell<Option<Retained<NSWindow>>>,
         pub(crate) toggle_button: RefCell<Option<Retained<NSButton>>>,
@@ -1598,6 +1600,15 @@ mod macos {
             format_indicator_label.setStringValue(&NSString::from_str(&indicator));
             format_indicator_label.setHidden(indicator.is_empty());
 
+            let error_label = create_error_label(
+                NSRect::new(
+                    NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
+                    NSSize::new(display_width, 18.0),
+                ),
+                &stack_font,
+                mtm,
+            );
+
             let ivars = ControllerIvars {
                 engine: RefCell::new(engine),
                 buffer: RefCell::new(String::new()),
@@ -1615,6 +1626,8 @@ mod macos {
                 stack_label,
                 format_indicator_label,
                 memory_label,
+                error_label,
+                error_message: RefCell::new(None),
                 format_menu_items: RefCell::new(None),
                 window: RefCell::new(None),
                 toggle_button: RefCell::new(None),
@@ -1661,6 +1674,43 @@ mod macos {
         /// Restituisce il campo indicatore di memoria M (visibile quando il registro 0 non è zero).
         pub fn memory_label(&self) -> &Retained<NSTextField> {
             &self.ivars().memory_label
+        }
+
+        /// Restituisce il campo del messaggio d'errore nella fascia.
+        #[allow(dead_code)]
+        pub fn error_label(&self) -> &Retained<NSTextField> {
+            &self.ivars().error_label
+        }
+
+        /// Restituisce l'eventuale messaggio d'errore corrente.
+        #[allow(dead_code)]
+        #[must_use]
+        pub fn error_message(&self) -> Option<String> {
+            self.ivars().error_message.borrow().clone()
+        }
+
+        /// Restituisce il testo visualizzato nella fascia (messaggio d'errore se attivo, altrimenti formato e stack).
+        #[allow(dead_code)]
+        #[must_use]
+        pub fn fascia_text(&self) -> String {
+            if !self.ivars().error_label.isHidden() {
+                self.ivars().error_label.stringValue().to_string()
+            } else {
+                let count = self.ivars().engine.borrow().stack().len();
+                let stack = format!("STACK: {count}");
+                let indicator = self
+                    .ivars()
+                    .engine
+                    .borrow()
+                    .display_style()
+                    .indicator_label()
+                    .unwrap_or_default();
+                if indicator.is_empty() {
+                    stack
+                } else {
+                    format!("{indicator}  {stack}")
+                }
+            }
         }
 
         /// Collega i riferimenti alle voci del menu Formato numerico.
@@ -1791,8 +1841,9 @@ mod macos {
             let mut buffer = self.ivars().buffer.borrow_mut();
             *pending = PendingState::None;
             Self::push_number(&mut engine, &mut buffer);
-            if let Err(err) = engine.apply(Op::Conv(index)) {
-                eprintln!("rpn: {err}");
+            match engine.apply(Op::Conv(index)) {
+                Ok(_) => *self.ivars().error_message.borrow_mut() = None,
+                Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
             }
             self.update_display_with(&engine, &buffer, *pending);
         }
@@ -1803,8 +1854,9 @@ mod macos {
             let mut buffer = self.ivars().buffer.borrow_mut();
             *pending = PendingState::None;
             Self::push_number(&mut engine, &mut buffer);
-            if let Err(err) = engine.apply(Op::Const(index)) {
-                eprintln!("rpn: {err}");
+            match engine.apply(Op::Const(index)) {
+                Ok(_) => *self.ivars().error_message.borrow_mut() = None,
+                Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
             }
             self.update_display_with(&engine, &buffer, *pending);
         }
@@ -2180,6 +2232,7 @@ mod macos {
                 _ => return,
             };
             engine.set_base(base);
+            *self.ivars().error_message.borrow_mut() = None;
             save_pref_programmer_base(base);
             let pending = *self.ivars().pending.borrow();
             self.update_display_with(&engine, &buffer, pending);
@@ -2191,8 +2244,9 @@ mod macos {
             let mut buffer = self.ivars().buffer.borrow_mut();
             Self::push_number(&mut engine, &mut buffer);
             if let Some(Value::Int(_)) = engine.top() {
-                if let Err(err) = engine.apply_command(Command::ToggleBit(bit)) {
-                    eprintln!("rpn: {err}");
+                match engine.apply_command(Command::ToggleBit(bit)) {
+                    Ok(_) => *self.ivars().error_message.borrow_mut() = None,
+                    Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
                 }
                 let pending = *self.ivars().pending.borrow();
                 self.update_display_with(&engine, &buffer, pending);
@@ -2386,21 +2440,42 @@ mod macos {
                 .display_t
                 .setStringValue(&NSString::from_str(&text_t));
 
-            let count = engine.stack().len();
-            self.ivars()
-                .stack_label
-                .setStringValue(&NSString::from_str(&format!("STACK: {count}")));
+            let err_opt = self.ivars().error_message.borrow().clone();
+            if let Some(ref err) = err_opt {
+                let err_col = match self.key_appearance() {
+                    ThemeAppearance::Dark => key_color(DARK_ERROR_TEXT),
+                    ThemeAppearance::Light => key_color(LIGHT_ERROR_TEXT),
+                };
+                self.ivars().error_label.setTextColor(Some(&err_col));
+                self.ivars()
+                    .error_label
+                    .setStringValue(&NSString::from_str(err));
+                self.ivars().error_label.setHidden(false);
 
-            let indicator = engine.display_style().indicator_label().unwrap_or_default();
-            self.ivars()
-                .format_indicator_label
-                .setStringValue(&NSString::from_str(&indicator));
-            self.ivars()
-                .format_indicator_label
-                .setHidden(indicator.is_empty());
+                self.ivars().stack_label.setHidden(true);
+                self.ivars().format_indicator_label.setHidden(true);
+                self.ivars().memory_label.setHidden(true);
+            } else {
+                self.ivars().error_label.setStringValue(ns_string!(""));
+                self.ivars().error_label.setHidden(true);
 
-            let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
-            self.ivars().memory_label.setHidden(!has_m);
+                let count = engine.stack().len();
+                self.ivars()
+                    .stack_label
+                    .setStringValue(&NSString::from_str(&format!("STACK: {count}")));
+                self.ivars().stack_label.setHidden(false);
+
+                let indicator = engine.display_style().indicator_label().unwrap_or_default();
+                self.ivars()
+                    .format_indicator_label
+                    .setStringValue(&NSString::from_str(&indicator));
+                self.ivars()
+                    .format_indicator_label
+                    .setHidden(indicator.is_empty());
+
+                let has_m = engine.register(0).is_some_and(|v| !v.is_zero());
+                self.ivars().memory_label.setHidden(!has_m);
+            }
 
             // Aggiorna evidenziazione dei 4 tasti delle basi: lo stato attivo del ruolo,
             // non un colore scelto qui (la tavolozza decide, come per gli operatori).
@@ -2480,6 +2555,7 @@ mod macos {
             // e' gia' acceso da `mouseDown:`; qui si accende per chi non ha un pulsante sotto.
             self.flash_press_for_action(action);
 
+            let mut action_error = None;
             let mut pending = self.ivars().pending.borrow_mut();
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
@@ -2491,7 +2567,7 @@ mod macos {
                     PendingOutcome::Execute(cmd) => {
                         let regs_before = *engine.registers();
                         if let Err(err) = engine.apply_command(cmd) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         } else if matches!(cmd, Command::Store(_) | Command::StoreOp { .. })
                             || regs_before != *engine.registers()
                         {
@@ -2508,6 +2584,7 @@ mod macos {
                         // Transizione a uno stato di attesa intermedio (es. STO -> STO+).
                     }
                 }
+                *self.ivars().error_message.borrow_mut() = action_error;
                 *buffer = engine.entry_display().unwrap_or_default();
                 self.update_display_with(&engine, &buffer, *pending);
                 drop(pending);
@@ -2525,7 +2602,7 @@ mod macos {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
                         if let Err(err) = engine.apply(Op::Pi) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         }
                     } else {
                         engine.entry_digit('1');
@@ -2535,7 +2612,7 @@ mod macos {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
                         if let Err(err) = engine.apply(Op::E) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         }
                     } else {
                         engine.entry_digit('2');
@@ -2564,7 +2641,7 @@ mod macos {
                 "+/−" | "neg" => {
                     if engine.digit_entry().is_empty() {
                         if let Err(err) = engine.apply(Op::Neg) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         }
                     } else {
                         engine.entry_toggle_sign();
@@ -2575,7 +2652,7 @@ mod macos {
                 }
                 "enter" | "Enter" | "ENTER↑" => {
                     if let Err(err) = engine.apply(Op::Enter) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     }
                 }
                 "C" | "Clear" => {
@@ -2585,17 +2662,17 @@ mod macos {
                     let is_second = *self.ivars().second_function.borrow();
                     if is_second {
                         if let Err(err) = engine.apply(Op::ClearX) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         }
                     } else if !engine.digit_entry().is_empty() {
                         engine.entry_backspace();
                     } else if let Err(err) = engine.apply(Op::ClearX) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     }
                 }
                 "CLX" | "clx" | "CLx" => {
                     if let Err(err) = engine.apply(Op::ClearX) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     }
                 }
                 "STO" => {
@@ -2608,14 +2685,14 @@ mod macos {
                 }
                 "MS" => {
                     if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     } else {
                         save_pref_registers(*engine.registers());
                     }
                 }
                 "MR" => {
                     if let Err(err) = engine.apply_command(rpn_core::Command::Recall(0)) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     }
                 }
                 "M+" => {
@@ -2623,7 +2700,7 @@ mod macos {
                         op: Op::Add,
                         register: 0,
                     }) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     } else {
                         save_pref_registers(*engine.registers());
                     }
@@ -2633,7 +2710,7 @@ mod macos {
                         op: Op::Sub,
                         register: 0,
                     }) {
-                        eprintln!("rpn: {err}");
+                        action_error = Some(err.to_string());
                     } else {
                         save_pref_registers(*engine.registers());
                     }
@@ -2645,6 +2722,7 @@ mod macos {
                     drop(pending);
                     drop(engine);
                     drop(buffer);
+                    *self.ivars().error_message.borrow_mut() = None;
                     self.toggle_angle_mode();
                     return;
                 }
@@ -2652,6 +2730,7 @@ mod macos {
                     drop(pending);
                     drop(engine);
                     drop(buffer);
+                    *self.ivars().error_message.borrow_mut() = None;
                     self.toggle_view();
                     return;
                 }
@@ -2659,6 +2738,7 @@ mod macos {
                     drop(pending);
                     drop(engine);
                     drop(buffer);
+                    *self.ivars().error_message.borrow_mut() = None;
                     self.handle_base_action(action);
                     self.flash_press_for_action(action);
                     return;
@@ -2666,7 +2746,7 @@ mod macos {
                 _ => {
                     if let Some(op) = action_to_op(action) {
                         if let Err(err) = engine.apply(op) {
-                            eprintln!("rpn: {err}");
+                            action_error = Some(err.to_string());
                         }
                     } else {
                         eprintln!("rpn: tasto non riconosciuto: '{action}'");
@@ -2674,6 +2754,7 @@ mod macos {
                 }
             }
 
+            *self.ivars().error_message.borrow_mut() = action_error;
             *buffer = engine.entry_display().unwrap_or_default();
             self.update_display_with(&engine, &buffer, *pending);
             drop(pending);
@@ -2713,14 +2794,14 @@ mod macos {
         }
 
         /// Gestione incolla: passa la stringa al motore con `eval_line`.
-        /// Se il motore la rifiuta, stampa su stderr e non cambia niente.
+        /// Se il motore la rifiuta, memorizza l'errore nella fascia.
         fn paste_line(&self, text: &str) {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut pending = self.ivars().pending.borrow_mut();
             *pending = PendingState::None;
-            if let Err(err) = engine.eval_line(text) {
-                eprintln!("rpn: {err}");
-                return;
+            match engine.eval_line(text) {
+                Ok(_) => *self.ivars().error_message.borrow_mut() = None,
+                Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
             }
             let mut buffer = self.ivars().buffer.borrow_mut();
             buffer.clear();
@@ -2734,6 +2815,7 @@ mod macos {
             let mut buffer = self.ivars().buffer.borrow_mut();
             let mut pending = self.ivars().pending.borrow_mut();
             *pending = PendingState::None;
+            *self.ivars().error_message.borrow_mut() = None;
             engine.clear_entry();
             buffer.clear();
             let regs_before = *engine.registers();
@@ -3031,6 +3113,24 @@ mod macos {
         field.setTextColor(Some(&NSColor::secondaryLabelColor()));
         field.setFont(Some(font));
         field.setStringValue(ns_string!("M"));
+        field
+    }
+
+    /// Crea un campo `NSTextField` centrato nella fascia per il messaggio d'errore (Fase 9e).
+    pub fn create_error_label(
+        frame: NSRect,
+        font: &NSFont,
+        mtm: MainThreadMarker,
+    ) -> Retained<NSTextField> {
+        let field = NSTextField::initWithFrame(NSTextField::alloc(mtm), frame);
+        field.setEditable(false);
+        field.setBezeled(false);
+        field.setBordered(false);
+        field.setDrawsBackground(false);
+        field.setAlignment(NSTextAlignment::Center);
+        field.setFont(Some(font));
+        field.setStringValue(ns_string!(""));
+        field.setHidden(true);
         field
     }
 
@@ -3627,6 +3727,7 @@ mod macos {
         content_view.addSubview(controller.stack_label());
         content_view.addSubview(controller.memory_label());
         content_view.addSubview(controller.format_indicator_label());
+        content_view.addSubview(controller.error_label());
 
         // Tre separatori orizzontali sottili fra le quattro righe (NSBox con NSBoxType::Separator)
         let mut separators = Vec::with_capacity(3);
@@ -9760,5 +9861,87 @@ mod tests {
             controller.ivars().engine.borrow().top(),
             Some(Value::Real(2000.0))
         );
+    }
+
+    #[test]
+    fn test_fase_9e_error_message_in_fascia_macos() {
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        // 1. Prima di qualunque errore la fascia mostra il formato e la pila come sempre
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert!(!controller.stack_label().isHidden());
+        assert_eq!(controller.fascia_text(), "STACK: 0");
+
+        // 2. "5", "Enter", "0", "÷" -> divisione per zero, pila intatta
+        controller.handle_action("5");
+        controller.handle_action("Enter");
+        controller.handle_action("0");
+        controller.handle_action("÷");
+
+        assert_eq!(
+            controller.error_message().as_deref(),
+            Some("divisione per zero")
+        );
+        assert!(!controller.error_label().isHidden());
+        assert!(controller.stack_label().isHidden());
+        assert!(controller.format_indicator_label().isHidden());
+        assert!(controller.memory_label().isHidden());
+        assert_eq!(controller.fascia_text(), "divisione per zero");
+        assert_eq!(
+            controller.ivars().engine.borrow().stack(),
+            &[Value::Real(5.0), Value::Real(0.0)],
+            "La pila deve rimanere intatta con i due operandi (transazionale) dopo l'errore"
+        );
+
+        // 3. Dopo, "7" -> il messaggio è sparito e il 7 è entrato (il display lo mostra)
+        controller.handle_action("7");
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert!(!controller.stack_label().isHidden());
+        assert_eq!(controller.current_display_text(), "7");
+        assert_eq!(controller.fascia_text(), "STACK: 2");
+
+        // 4. Un secondo errore sostituisce il messaggio: "2 5 nCr" -> "errore di dominio"
+        controller.handle_action("Clear");
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert_eq!(controller.fascia_text(), "STACK: 0");
+
+        controller.handle_action("2");
+        controller.handle_action("Enter");
+        controller.handle_action("5");
+        controller.handle_action("nCr");
+
+        assert_eq!(
+            controller.error_message().as_deref(),
+            Some("errore di dominio")
+        );
+        assert!(!controller.error_label().isHidden());
+        assert!(controller.stack_label().isHidden());
+        assert_eq!(controller.fascia_text(), "errore di dominio");
+
+        // 5. Un tasto successivo rimuove l'errore
+        controller.handle_action("9");
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert!(!controller.stack_label().isHidden());
+        assert_eq!(controller.current_display_text(), "9");
     }
 }
