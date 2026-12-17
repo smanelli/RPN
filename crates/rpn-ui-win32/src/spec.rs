@@ -555,9 +555,12 @@ impl Win32Controller {
     }
 
     /// Se il buffer contiene cifre o il motore ha una digitazione attiva, finalizza il valore nell'engine.
-    pub fn push_number(&mut self) {
-        let _ = self.engine.finalize_entry();
+    /// Restituisce l'eventuale errore di finalizzazione (es. esponente fuori portata).
+    #[must_use]
+    pub fn push_number(&mut self) -> Option<String> {
+        let err = self.engine.finalize_entry().err().map(|e| e.to_string());
         self.buffer = self.engine.entry_display().unwrap_or_default();
+        err
     }
 
     /// Gestione centralizzata dell'input per stringa di azione.
@@ -672,12 +675,18 @@ impl Win32Controller {
                 }
             }
             "STO" => {
-                let _ = self.engine.finalize_entry();
-                self.pending = PendingState::Store;
+                if let Err(err) = self.engine.finalize_entry() {
+                    action_error = Some(err.to_string());
+                } else {
+                    self.pending = PendingState::Store;
+                }
             }
             "RCL" => {
-                let _ = self.engine.finalize_entry();
-                self.pending = PendingState::Recall;
+                if let Err(err) = self.engine.finalize_entry() {
+                    action_error = Some(err.to_string());
+                } else {
+                    self.pending = PendingState::Recall;
+                }
             }
             "MS" => {
                 if let Err(err) = self.engine.apply_command(rpn_core::Command::Store(0)) {
@@ -775,8 +784,7 @@ impl Win32Controller {
     pub fn set_view_mode(&mut self, new_mode: ViewMode) {
         self.view_mode = new_mode;
         self.is_second = false;
-        let _ = self.engine.finalize_entry();
-        self.buffer = self.engine.entry_display().unwrap_or_default();
+        self.error_message = self.push_number();
         if new_mode == ViewMode::Programmer {
             self.engine.set_number_mode(NumberMode::Integer);
             let prefs = crate::prefs::load_preferences();
@@ -808,18 +816,20 @@ impl Win32Controller {
     }
 
     pub fn set_base(&mut self, base: Base) {
-        self.push_number();
+        self.error_message = self.push_number();
         self.engine.set_base(base);
     }
 
     pub fn toggle_bit(&mut self, bit: u8) {
-        self.push_number();
-        if let Some(Value::Int(_)) = self.engine.top() {
-            match self.engine.apply_command(Command::ToggleBit(bit)) {
-                Ok(_) => self.error_message = None,
-                Err(err) => self.error_message = Some(err.to_string()),
-            }
+        let push_err = self.push_number();
+        let mut action_error = push_err;
+        if action_error.is_none()
+            && let Some(Value::Int(_)) = self.engine.top()
+            && let Err(err) = self.engine.apply_command(Command::ToggleBit(bit))
+        {
+            action_error = Some(err.to_string());
         }
+        self.error_message = action_error;
     }
 
     pub fn toggle_second_function(&mut self) -> bool {
@@ -828,19 +838,27 @@ impl Win32Controller {
     }
 
     pub fn apply_conversion(&mut self, index: u16) {
-        self.push_number();
-        match self.engine.apply(Op::Conv(index)) {
-            Ok(_) => self.error_message = None,
-            Err(err) => self.error_message = Some(err.to_string()),
-        }
+        let push_err = self.push_number();
+        self.error_message = if push_err.is_some() {
+            push_err
+        } else {
+            match self.engine.apply(Op::Conv(index)) {
+                Ok(_) => None,
+                Err(err) => Some(err.to_string()),
+            }
+        };
     }
 
     pub fn apply_constant(&mut self, index: u16) {
-        self.push_number();
-        match self.engine.apply(Op::Const(index)) {
-            Ok(_) => self.error_message = None,
-            Err(err) => self.error_message = Some(err.to_string()),
-        }
+        let push_err = self.push_number();
+        self.error_message = if push_err.is_some() {
+            push_err
+        } else {
+            match self.engine.apply(Op::Const(index)) {
+                Ok(_) => None,
+                Err(err) => Some(err.to_string()),
+            }
+        };
     }
 
     pub fn undo(&mut self) -> bool {
@@ -2529,7 +2547,7 @@ mod tests {
         assert!(!ctrl.engine.lift_enabled());
 
         ctrl.handle_action("7");
-        ctrl.push_number();
+        assert_eq!(ctrl.push_number(), None);
         assert_eq!(
             ctrl.engine.stack().len(),
             1,
@@ -3690,5 +3708,74 @@ mod tests {
         ctrl.handle_action("9");
         assert_eq!(ctrl.error_message(), None);
         assert_eq!(ctrl.current_display_text(), "9");
+    }
+
+    #[test]
+    fn test_fase_9e2_finalizzazione_errore_in_fascia_win32() {
+        use rpn_core::RpnError;
+
+        let mut ctrl = Win32Controller::default();
+
+        let expected_err = RpnError::BadNumber {
+            token: "1e400".to_string(),
+        }
+        .to_string();
+
+        // 1. Digita 1, EE, 4, 0, 0 e poi π: la fascia mostra il messaggio d'errore di RpnError
+        ctrl.handle_action("1");
+        ctrl.handle_action("EE");
+        ctrl.handle_action("4");
+        ctrl.handle_action("0");
+        ctrl.handle_action("0");
+        assert_eq!(ctrl.current_display_text(), "1e400");
+        assert_eq!(ctrl.error_message(), None);
+
+        ctrl.handle_action("π");
+
+        assert_eq!(ctrl.error_message(), Some(expected_err.as_str()));
+        assert_eq!(ctrl.fascia_text(), expected_err);
+        assert!(
+            ctrl.engine.stack().is_empty(),
+            "La pila non deve cambiare dopo l'errore di finalizzazione"
+        );
+
+        // 2. Il tasto dopo cancella il messaggio
+        ctrl.handle_action("7");
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.current_display_text(), "7");
+        assert_eq!(ctrl.fascia_text(), "STACK: 0");
+
+        // 3. Caso in cui la finalizzazione riesce: 1 EE 2 poi π
+        ctrl.handle_action("Clear");
+        assert_eq!(ctrl.error_message(), None);
+        assert!(ctrl.engine.stack().is_empty());
+
+        ctrl.handle_action("1");
+        ctrl.handle_action("EE");
+        ctrl.handle_action("2");
+        ctrl.handle_action("π");
+
+        assert_eq!(ctrl.error_message(), None);
+        assert_eq!(ctrl.engine.stack().len(), 2);
+        assert_eq!(ctrl.engine.stack()[0], Value::Real(100.0));
+        assert_eq!(ctrl.engine.stack()[1], Value::Real(std::f64::consts::PI));
+        assert_eq!(ctrl.fascia_text(), "STACK: 2");
+
+        // 4. Anche STO dopo 1 EE 400 mostra l'errore e non altera la pila
+        ctrl.handle_action("Clear");
+        ctrl.handle_action("1");
+        ctrl.handle_action("EE");
+        ctrl.handle_action("4");
+        ctrl.handle_action("0");
+        ctrl.handle_action("0");
+        ctrl.handle_action("STO");
+
+        assert_eq!(ctrl.error_message(), Some(expected_err.as_str()));
+        assert_eq!(ctrl.fascia_text(), expected_err);
+        assert!(ctrl.engine.stack().is_empty());
+
+        // 5. Tasto dopo cancella il messaggio
+        ctrl.handle_action("8");
+        assert_eq!(ctrl.error_message(), None);
     }
 }

@@ -1840,11 +1840,16 @@ mod macos {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
             *pending = PendingState::None;
-            Self::push_number(&mut engine, &mut buffer);
-            match engine.apply(Op::Conv(index)) {
-                Ok(_) => *self.ivars().error_message.borrow_mut() = None,
-                Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
-            }
+            let push_err = Self::push_number(&mut engine, &mut buffer);
+            let action_error = if push_err.is_some() {
+                push_err
+            } else {
+                match engine.apply(Op::Conv(index)) {
+                    Ok(_) => None,
+                    Err(err) => Some(err.to_string()),
+                }
+            };
+            *self.ivars().error_message.borrow_mut() = action_error;
             self.update_display_with(&engine, &buffer, *pending);
         }
 
@@ -1853,11 +1858,16 @@ mod macos {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
             *pending = PendingState::None;
-            Self::push_number(&mut engine, &mut buffer);
-            match engine.apply(Op::Const(index)) {
-                Ok(_) => *self.ivars().error_message.borrow_mut() = None,
-                Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
-            }
+            let push_err = Self::push_number(&mut engine, &mut buffer);
+            let action_error = if push_err.is_some() {
+                push_err
+            } else {
+                match engine.apply(Op::Const(index)) {
+                    Ok(_) => None,
+                    Err(err) => Some(err.to_string()),
+                }
+            };
+            *self.ivars().error_message.borrow_mut() = action_error;
             self.update_display_with(&engine, &buffer, *pending);
         }
 
@@ -2223,7 +2233,7 @@ mod macos {
         pub(crate) fn handle_base_action(&self, base_name: &str) {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
-            Self::push_number(&mut engine, &mut buffer);
+            let push_err = Self::push_number(&mut engine, &mut buffer);
             let base = match base_name {
                 "HEX" => Base::Hex,
                 "DEC" => Base::Dec,
@@ -2232,7 +2242,7 @@ mod macos {
                 _ => return,
             };
             engine.set_base(base);
-            *self.ivars().error_message.borrow_mut() = None;
+            *self.ivars().error_message.borrow_mut() = push_err;
             save_pref_programmer_base(base);
             let pending = *self.ivars().pending.borrow();
             self.update_display_with(&engine, &buffer, pending);
@@ -2242,15 +2252,17 @@ mod macos {
         pub(crate) fn handle_bit_click(&self, bit: u8) {
             let mut engine = self.ivars().engine.borrow_mut();
             let mut buffer = self.ivars().buffer.borrow_mut();
-            Self::push_number(&mut engine, &mut buffer);
-            if let Some(Value::Int(_)) = engine.top() {
-                match engine.apply_command(Command::ToggleBit(bit)) {
-                    Ok(_) => *self.ivars().error_message.borrow_mut() = None,
-                    Err(err) => *self.ivars().error_message.borrow_mut() = Some(err.to_string()),
-                }
-                let pending = *self.ivars().pending.borrow();
-                self.update_display_with(&engine, &buffer, pending);
+            let push_err = Self::push_number(&mut engine, &mut buffer);
+            let mut action_error = push_err;
+            if action_error.is_none()
+                && let Some(Value::Int(_)) = engine.top()
+                && let Err(err) = engine.apply_command(Command::ToggleBit(bit))
+            {
+                action_error = Some(err.to_string());
             }
+            *self.ivars().error_message.borrow_mut() = action_error;
+            let pending = *self.ivars().pending.borrow();
+            self.update_display_with(&engine, &buffer, pending);
         }
 
         /// Aggiorna l'enfasi visiva delle due etichette nei 12 tasti scientifici.
@@ -2544,9 +2556,12 @@ mod macos {
         }
 
         /// Se vi sono cifre in corso di digitazione, le finalizza nell'engine azzerando il buffer.
-        fn push_number(engine: &mut Engine, buffer: &mut String) {
-            let _ = engine.finalize_entry();
+        /// Restituisce l'eventuale errore di finalizzazione (es. esponente fuori portata).
+        #[must_use]
+        fn push_number(engine: &mut Engine, buffer: &mut String) -> Option<String> {
+            let err = engine.finalize_entry().err().map(|e| e.to_string());
             *buffer = engine.entry_display().unwrap_or_default();
+            err
         }
 
         /// Gestione centralizzata dell'input (condivisa tra tastierino a video e tastiera fisica).
@@ -2676,12 +2691,18 @@ mod macos {
                     }
                 }
                 "STO" => {
-                    let _ = engine.finalize_entry();
-                    *pending = PendingState::Store;
+                    if let Err(err) = engine.finalize_entry() {
+                        action_error = Some(err.to_string());
+                    } else {
+                        *pending = PendingState::Store;
+                    }
                 }
                 "RCL" => {
-                    let _ = engine.finalize_entry();
-                    *pending = PendingState::Recall;
+                    if let Err(err) = engine.finalize_entry() {
+                        action_error = Some(err.to_string());
+                    } else {
+                        *pending = PendingState::Recall;
+                    }
                 }
                 "MS" => {
                     if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
@@ -9943,5 +9964,101 @@ mod tests {
         assert!(controller.error_label().isHidden());
         assert!(!controller.stack_label().isHidden());
         assert_eq!(controller.current_display_text(), "9");
+    }
+
+    #[test]
+    fn test_fase_9e2_finalizzazione_errore_in_fascia_macos() {
+        use rpn_core::RpnError;
+
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+        let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+        let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+        let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+        let controller = RpnController::new(
+            [display_x, display_y, display_z, display_t],
+            ViewMode::Standard,
+            AngleMode::Deg,
+            Base::Dec,
+            AppearanceMode::System,
+            DisplayStyle::default(),
+            mtm,
+        );
+
+        let expected_err = RpnError::BadNumber {
+            token: "1e400".to_string(),
+        }
+        .to_string();
+
+        // 1. Digita 1, EE, 4, 0, 0 e poi π: la fascia mostra il messaggio d'errore di RpnError
+        controller.handle_action("1");
+        controller.handle_action("EE");
+        controller.handle_action("4");
+        controller.handle_action("0");
+        controller.handle_action("0");
+        assert_eq!(controller.current_display_text(), "1e400");
+        assert_eq!(controller.error_message(), None);
+
+        controller.handle_action("π");
+
+        assert_eq!(
+            controller.error_message().as_deref(),
+            Some(expected_err.as_str())
+        );
+        assert!(!controller.error_label().isHidden());
+        assert!(controller.stack_label().isHidden());
+        assert_eq!(controller.fascia_text(), expected_err);
+        assert!(
+            controller.ivars().engine.borrow().stack().is_empty(),
+            "La pila non deve cambiare dopo l'errore di finalizzazione"
+        );
+
+        // 2. Il tasto dopo cancella il messaggio
+        controller.handle_action("7");
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert!(!controller.stack_label().isHidden());
+        assert_eq!(controller.current_display_text(), "7");
+        assert_eq!(controller.fascia_text(), "STACK: 0");
+
+        // 3. Caso in cui la finalizzazione riesce: 1 EE 2 poi π
+        controller.handle_action("Clear");
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.ivars().engine.borrow().stack().is_empty());
+
+        controller.handle_action("1");
+        controller.handle_action("EE");
+        controller.handle_action("2");
+        controller.handle_action("π");
+
+        assert_eq!(controller.error_message(), None);
+        assert!(controller.error_label().isHidden());
+        assert!(!controller.stack_label().isHidden());
+        let stack = controller.ivars().engine.borrow().stack().to_vec();
+        assert_eq!(stack.len(), 2);
+        assert_eq!(stack[0], Value::Real(100.0));
+        assert_eq!(stack[1], Value::Real(std::f64::consts::PI));
+        assert_eq!(controller.fascia_text(), "STACK: 2");
+
+        // 4. Verifica anche conversione dopo 1 EE 400
+        controller.handle_action("Clear");
+        controller.handle_action("1");
+        controller.handle_action("EE");
+        controller.handle_action("4");
+        controller.handle_action("0");
+        controller.handle_action("0");
+        controller.apply_conversion(0);
+        assert_eq!(
+            controller.error_message().as_deref(),
+            Some(expected_err.as_str())
+        );
+        assert!(controller.ivars().engine.borrow().stack().is_empty());
+
+        // 5. Un tasto cancella l'errore
+        controller.handle_action("8");
+        assert_eq!(controller.error_message(), None);
     }
 }

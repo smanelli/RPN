@@ -677,9 +677,12 @@ pub fn bit_value_for_display(engine: &Engine, buffer: &str) -> Option<u64> {
 }
 
 /// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
-pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) {
-    let _ = engine.finalize_entry();
+/// Restituisce l'eventuale errore di finalizzazione (es. esponente fuori portata).
+#[must_use]
+pub fn push_number_buf(engine: &mut Engine, buffer: &mut String) -> Option<String> {
+    let err = engine.finalize_entry().err().map(|e| e.to_string());
     *buffer = engine.entry_display().unwrap_or_default();
+    err
 }
 
 /// Verifica se un'azione proviene da una voce di menu e quindi non deve consumare l'armamento
@@ -827,12 +830,18 @@ pub fn handle_action_core_with_err(
             }
         }
         "STO" => {
-            let _ = engine.finalize_entry();
-            *pending = PendingState::Store;
+            if let Err(err) = engine.finalize_entry() {
+                action_error = Some(err.to_string());
+            } else {
+                *pending = PendingState::Store;
+            }
         }
         "RCL" => {
-            let _ = engine.finalize_entry();
-            *pending = PendingState::Recall;
+            if let Err(err) = engine.finalize_entry() {
+                action_error = Some(err.to_string());
+            } else {
+                *pending = PendingState::Recall;
+            }
         }
         "MS" => {
             if let Err(err) = engine.apply_command(rpn_core::Command::Store(0)) {
@@ -1508,11 +1517,16 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
         *pending = PendingState::None;
-        Self::push_number(&mut engine, &mut buffer);
-        match engine.apply(Op::Conv(index)) {
-            Ok(_) => *self.0.error_message.borrow_mut() = None,
-            Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
-        }
+        let push_err = Self::push_number(&mut engine, &mut buffer);
+        let action_error = if push_err.is_some() {
+            push_err
+        } else {
+            match engine.apply(Op::Conv(index)) {
+                Ok(_) => None,
+                Err(err) => Some(err.to_string()),
+            }
+        };
+        *self.0.error_message.borrow_mut() = action_error;
         drop(engine);
         drop(buffer);
         drop(pending);
@@ -1525,11 +1539,16 @@ impl AppController {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
         *pending = PendingState::None;
-        Self::push_number(&mut engine, &mut buffer);
-        match engine.apply(Op::Const(index)) {
-            Ok(_) => *self.0.error_message.borrow_mut() = None,
-            Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
-        }
+        let push_err = Self::push_number(&mut engine, &mut buffer);
+        let action_error = if push_err.is_some() {
+            push_err
+        } else {
+            match engine.apply(Op::Const(index)) {
+                Ok(_) => None,
+                Err(err) => Some(err.to_string()),
+            }
+        };
+        *self.0.error_message.borrow_mut() = action_error;
         drop(engine);
         drop(buffer);
         drop(pending);
@@ -1632,13 +1651,14 @@ impl AppController {
     /// Commuta la selezione della base attiva nella vista programmatore.
     pub fn handle_base_action(&self, base_name: &str) {
         let base = rpn_layout::base_from_str_lossy(base_name);
-        {
+        let push_err = {
             let mut engine = self.0.engine.borrow_mut();
             let mut buffer = self.0.buffer.borrow_mut();
-            Self::push_number(&mut engine, &mut buffer);
+            let err = Self::push_number(&mut engine, &mut buffer);
             engine.set_base(base);
-        }
-        *self.0.error_message.borrow_mut() = None;
+            err
+        };
+        *self.0.error_message.borrow_mut() = push_err;
         save_pref_programmer_base(base);
         self.update_display();
     }
@@ -1647,21 +1667,24 @@ impl AppController {
     pub fn handle_bit_click(&self, bit: u8) {
         let mut engine = self.0.engine.borrow_mut();
         let mut buffer = self.0.buffer.borrow_mut();
-        Self::push_number(&mut engine, &mut buffer);
-        if let Some(Value::Int(_)) = engine.top() {
-            match engine.apply_command(Command::ToggleBit(bit)) {
-                Ok(_) => *self.0.error_message.borrow_mut() = None,
-                Err(err) => *self.0.error_message.borrow_mut() = Some(err.to_string()),
-            }
+        let push_err = Self::push_number(&mut engine, &mut buffer);
+        let mut action_error = push_err;
+        if action_error.is_none()
+            && let Some(Value::Int(_)) = engine.top()
+            && let Err(err) = engine.apply_command(Command::ToggleBit(bit))
+        {
+            action_error = Some(err.to_string());
         }
+        *self.0.error_message.borrow_mut() = action_error;
         drop(engine);
         drop(buffer);
         self.update_display();
     }
 
     /// Esegue il riversamento del numero attualmente digitato nel buffer verso la cima dello stack.
-    fn push_number(engine: &mut Engine, buffer: &mut String) {
-        push_number_buf(engine, buffer);
+    #[must_use]
+    fn push_number(engine: &mut Engine, buffer: &mut String) -> Option<String> {
+        push_number_buf(engine, buffer)
     }
 
     /// Esegue l'annullamento (Undo) dell'ultima operazione effettuata.

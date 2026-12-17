@@ -2005,4 +2005,105 @@ button.calc-btn.font-9 label {
         let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
         assert_eq!(x, "9");
     }
+
+    #[test]
+    fn test_fase_9e2_finalizzazione_errore_in_fascia_gtk() {
+        use crate::ui::{compute_fascia_text, handle_action_core_with_err};
+        use rpn_core::{Engine, RpnError, Value};
+
+        let mut engine = Engine::new();
+        let mut buffer = String::new();
+        let mut pending = PendingState::None;
+        let mut is_second = false;
+        let mut error_message: Option<String> = None;
+
+        macro_rules! handle_action {
+            ($act:expr) => {
+                handle_action_core_with_err(
+                    &mut engine,
+                    &mut buffer,
+                    &mut pending,
+                    &mut is_second,
+                    &mut error_message,
+                    $act,
+                );
+            };
+        }
+
+        let expected_err = RpnError::BadNumber {
+            token: "1e400".to_string(),
+        }
+        .to_string();
+
+        // 1. Digita 1, EE, 4, 0, 0 e poi π: la fascia mostra il messaggio d'errore di RpnError
+        handle_action!("1");
+        handle_action!("EE");
+        handle_action!("4");
+        handle_action!("0");
+        handle_action!("0");
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "1e400");
+        assert_eq!(error_message, None);
+
+        handle_action!("π");
+
+        assert_eq!(error_message.as_deref(), Some(expected_err.as_str()));
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            expected_err
+        );
+        assert!(
+            engine.stack().is_empty(),
+            "La pila non deve cambiare dopo l'errore di finalizzazione"
+        );
+
+        // 2. Il tasto dopo cancella il messaggio
+        handle_action!("7");
+        assert_eq!(error_message, None);
+        let (x, _, _, _) = compute_display_rows(&engine, &buffer, pending);
+        assert_eq!(x, "7");
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "STACK: 0"
+        );
+
+        // 3. Caso in cui la finalizzazione riesce: 1 EE 2 poi π
+        handle_action!("Clear");
+        assert_eq!(error_message, None);
+        assert!(engine.stack().is_empty());
+
+        handle_action!("1");
+        handle_action!("EE");
+        handle_action!("2");
+        handle_action!("π");
+
+        assert_eq!(error_message, None);
+        assert_eq!(engine.stack().len(), 2);
+        assert_eq!(engine.stack()[0], Value::Real(100.0));
+        assert_eq!(engine.stack()[1], Value::Real(std::f64::consts::PI));
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            "STACK: 2"
+        );
+
+        // 4. Anche STO dopo 1 EE 400 mostra l'errore e non altera la pila
+        handle_action!("Clear");
+        handle_action!("1");
+        handle_action!("EE");
+        handle_action!("4");
+        handle_action!("0");
+        handle_action!("0");
+        handle_action!("STO");
+
+        assert_eq!(error_message.as_deref(), Some(expected_err.as_str()));
+        assert_eq!(
+            compute_fascia_text(&engine, error_message.as_deref()),
+            expected_err
+        );
+        assert!(engine.stack().is_empty());
+
+        // 5. Tasto dopo cancella il messaggio
+        handle_action!("8");
+        assert_eq!(error_message, None);
+    }
 }
