@@ -26,22 +26,22 @@ use crate::spec::{
     DARK_DISPLAY_PREFIX, DARK_DISPLAY_SEPARATOR, DARK_ERROR_TEXT, DARK_MENU_BUTTON_BG,
     DARK_WINDOW_BG, DISPLAY_MARGIN_BOTTOM, DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP,
     DISPLAY_PREFIX_MIN_WIDTH, DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE,
-    DUAL_LABEL_TOP_DARK_REST, DUAL_LABEL_TOP_LIGHT_REST, FONT_SIZE_BIT, FONT_SIZE_CAPSULE,
-    FONT_SIZE_DISPLAY_MAIN, FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_FORMAT_INDICATOR,
-    FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR,
-    FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS, LIGHT_BUTTON_ACTIVE, LIGHT_BUTTON_BG_GTK,
-    LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX, LIGHT_DISPLAY_SEPARATOR,
-    LIGHT_ERROR_TEXT, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG, ORANGE_OPERATOR_ACTIVE,
-    ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
-    SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
-    SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
-    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
-    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
-    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
-    bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
-    key_to_action, keypad_button_specs, memory_button_specs_for_mode, next_angle_mode,
-    option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
-    toggle_button_spec,
+    DUAL_LABEL_TOP_DARK_REST, DUAL_LABEL_TOP_LIGHT_REST, ERROR_NOTICE_BOX_HEIGHT, FONT_SIZE_BIT,
+    FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN, FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_ERROR_NOTICE,
+    FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
+    FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS, LIGHT_BUTTON_ACTIVE,
+    LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX,
+    LIGHT_DISPLAY_SEPARATOR, LIGHT_ERROR_TEXT, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG,
+    ORANGE_OPERATOR_ACTIVE, ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome,
+    PendingState, SCI_SLOTS, SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT,
+    SECOND_BUTTON_DARK_ACTIVE_BG, SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG,
+    SECOND_BUTTON_REST_HOVER, SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32,
+    WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
+    WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, action_to_op,
+    angle_button_spec_for_mode, base_button_specs, bit_op_button_specs, capsule_button_specs,
+    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs,
+    memory_button_specs_for_mode, next_angle_mode, option_key_to_action,
+    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -114,6 +114,12 @@ window, .background {{
     font-weight: {weight_semi};
     color: {dark_disp_pfx};
     margin-right: 8px;
+}}
+
+.error-label {{
+    font-size: {font_error:.0}px;
+    font-weight: {weight_med};
+    min-height: {box_error:.0}px;
 }}
 
 .display-separator {{
@@ -523,6 +529,8 @@ button.calc-btn.font-9 label {{
         font_disp_main = FONT_SIZE_DISPLAY_MAIN,
         font_stack = FONT_SIZE_STACK_LABEL,
         font_format = FONT_SIZE_FORMAT_INDICATOR,
+        font_error = FONT_SIZE_ERROR_NOTICE,
+        box_error = ERROR_NOTICE_BOX_HEIGHT,
         font_cap = FONT_SIZE_CAPSULE,
         font_bit = FONT_SIZE_BIT,
         radius_disp_x = CORNER_RADIUS_DISPLAY_ROW_X,
@@ -1136,7 +1144,7 @@ impl AppController {
                 LIGHT_ERROR_TEXT
             };
             self.0.widgets.error_label.set_markup(&format!(
-                "<span size=\"11000\" color=\"{}\">{}</span>",
+                "<span color=\"{}\">{}</span>",
                 err_col.as_hex(),
                 glib::markup_escape_text(err)
             ));
@@ -1969,6 +1977,7 @@ pub fn build_ui(
 
     let top_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     top_box.set_margin_bottom(8);
+    top_box.set_size_request(-1, ERROR_NOTICE_BOX_HEIGHT as i32);
 
     let angle_spec = angle_button_spec_for_mode(initial_view, initial_angle);
     let angle_button = gtk4::Button::with_label(angle_spec.title);
@@ -1997,6 +2006,7 @@ pub fn build_ui(
     error_label.set_valign(gtk4::Align::Center);
     error_label.set_halign(gtk4::Align::Center);
     error_label.set_hexpand(true);
+    error_label.set_size_request(-1, ERROR_NOTICE_BOX_HEIGHT as i32);
     error_label.set_visible(false);
     top_box.append(&error_label);
 
@@ -2794,6 +2804,26 @@ mod tests {
                 "manca la regola '{regola}' nel CSS generato"
             );
         }
+    }
+
+    /// Fase 9e3: L'etichetta del messaggio d'errore GTK ha una regola CSS dedicata che
+    /// definisce il font-size (FONT_SIZE_ERROR_NOTICE = 17px) e l'altezza minima del box (24px).
+    #[test]
+    fn test_fase_9e3_error_label_css_rule_and_font_size() {
+        assert!(
+            CSS_DATA.contains(".error-label"),
+            "Il CSS generato deve contenere la classe .error-label"
+        );
+        let expected_font = format!("font-size: {:.0}px;", FONT_SIZE_ERROR_NOTICE);
+        assert!(
+            CSS_DATA.contains(&expected_font),
+            "Il CSS generato deve contenere '{expected_font}' per .error-label"
+        );
+        let expected_height = format!("min-height: {:.0}px;", ERROR_NOTICE_BOX_HEIGHT);
+        assert!(
+            CSS_DATA.contains(&expected_height),
+            "Il CSS generato deve contenere '{expected_height}' per .error-label"
+        );
     }
 
     /// Il ritardo del lampo e' quello condiviso e il meccanismo che lo spegne e' un timer

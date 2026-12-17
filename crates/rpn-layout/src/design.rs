@@ -339,6 +339,7 @@ pub const FONT_SIZE_DISPLAY_PREFIX: f32 = 13.0;
 pub const FONT_SIZE_DISPLAY_MAIN: f32 = 22.0;
 pub const FONT_SIZE_STACK_LABEL: f32 = 11.0;
 pub const FONT_SIZE_FORMAT_INDICATOR: f32 = 11.0;
+pub const FONT_SIZE_ERROR_NOTICE: f32 = 17.0;
 
 // Pesi dei caratteri (font-weight numerico standard)
 pub const FONT_WEIGHT_REGULAR: u16 = 400;
@@ -356,6 +357,7 @@ pub const DISPLAY_MARGIN_TOP: f32 = 4.0;
 pub const DISPLAY_MARGIN_BOTTOM: f32 = 8.0;
 pub const DISPLAY_PREFIX_MIN_WIDTH: f32 = 28.0;
 pub const DISPLAY_ROW_MIN_HEIGHT: f32 = 31.0;
+pub const ERROR_NOTICE_BOX_HEIGHT: f32 = 24.0;
 pub const GRID_SPACING: f32 = 8.0;
 
 // =============================================================================
@@ -856,5 +858,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Fase 9e3: Verifica che il corpo del messaggio d'errore sia almeno 17 pt, che l'altezza
+    /// del box sia almeno 24 pt e che la stringa d'errore più lunga stia nella fascia.
+    ///
+    /// Misura headless: `rpn-layout` non dipende da toolkit grafici (AppKit/GTK/Win32 GDI+);
+    /// la misura headless usa una stima conservativa della metrica tipografica proporzionale
+    /// sans-serif (avanzamento tipico dei font di sistema ~0.41..0.50 em per carattere, dove
+    /// su macOS AppKit misura esattamente 359.62 pt per 52 caratteri a 17 pt = 0.407 em/char).
+    #[test]
+    fn test_fase_9e3_error_notice_font_size_and_headless_fascia_fit() {
+        const {
+            assert!(
+                FONT_SIZE_ERROR_NOTICE >= 17.0,
+                "Il corpo del messaggio d'errore deve essere almeno 17 pt"
+            );
+            assert!(
+                ERROR_NOTICE_BOX_HEIGHT >= 24.0,
+                "L'altezza del rettangolo della fascia d'errore deve essere almeno 24 pt"
+            );
+        }
+
+        // Stringa più lunga prodotta da RpnError::StackUnderflow: 52 caratteri
+        let longest_msg = "stack insufficiente per '÷': richiesti 2, presenti 0";
+        let char_count = longest_msg.chars().count();
+        assert_eq!(char_count, 52);
+
+        // Larghezza utile nella fascia: larghezza display (496 pt) meno i due margini da 16 pt (32 pt)
+        let display_w = crate::geometry::DISPLAY_WIDTH_STANDARD; // 496.0
+        let fascia_w = display_w - 2.0 * DISPLAY_MARGIN_HORIZONTAL as f64; // 464.0 pt
+
+        // Metrica headless conservativa (0.50 em/carattere)
+        let em_factor_conservative = 0.50_f64;
+        let headless_estimated_w =
+            char_count as f64 * FONT_SIZE_ERROR_NOTICE as f64 * em_factor_conservative;
+
+        println!(
+            "Fase 9e3 (headless): corpo={:.1}pt, caratteri={}, stima_conservativa={:.2}pt, fascia_utile={:.2}pt",
+            FONT_SIZE_ERROR_NOTICE, char_count, headless_estimated_w, fascia_w
+        );
+
+        assert!(
+            headless_estimated_w <= fascia_w,
+            "La stima headless del messaggio d'errore ({headless_estimated_w:.2}pt) supera la fascia ({fascia_w:.2}pt)"
+        );
     }
 }

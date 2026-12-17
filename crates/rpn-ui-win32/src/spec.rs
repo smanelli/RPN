@@ -17,6 +17,12 @@ pub const WINDOW_HEIGHT_STANDARD_I32: i32 = WINDOW_HEIGHT_STANDARD as i32;
 pub const WINDOW_HEIGHT_SCIENTIFIC_I32: i32 = WINDOW_HEIGHT_SCIENTIFIC as i32;
 pub const WINDOW_HEIGHT_PROGRAMMER_I32: i32 = WINDOW_HEIGHT_PROGRAMMER as i32;
 
+/// Costante di disegno per il corpo del font del messaggio d'errore nella fascia (Fase 9e3).
+pub const WIN32_FONT_SIZE_ERROR_NOTICE: f32 = FONT_SIZE_ERROR_NOTICE;
+
+/// Costante di disegno per l'altezza del rettangolo del messaggio d'errore nella fascia (Fase 9e3).
+pub const WIN32_ERROR_NOTICE_RECT_HEIGHT: f32 = ERROR_NOTICE_BOX_HEIGHT;
+
 /// Restituisce la dimensione (larghezza, altezza) dell'area cliente in pixel per ciascuna vista.
 #[must_use]
 pub const fn window_dimensions_for_view(mode: ViewMode) -> (i32, i32) {
@@ -3777,5 +3783,29 @@ mod tests {
         // 5. Tasto dopo cancella il messaggio
         ctrl.handle_action("8");
         assert_eq!(ctrl.error_message(), None);
+    }
+
+    /// Fase 9e3: Le costanti di disegno del messaggio d'errore Win32 usano il nuovo corpo FONT_SIZE_ERROR_NOTICE
+    /// (17 pt) e l'altezza del rettangolo di disegno (almeno 24 pt) senza numeri magici hardcoded.
+    #[test]
+    fn test_fase_9e3_win32_error_notice_drawing_constants() {
+        const {
+            assert!(
+                WIN32_FONT_SIZE_ERROR_NOTICE == 17.0,
+                "Il corpo del messaggio d'errore in Win32 deve essere 17 pt"
+            );
+            assert!(
+                WIN32_FONT_SIZE_ERROR_NOTICE == FONT_SIZE_ERROR_NOTICE,
+                "La costante Win32 deve coincidere con FONT_SIZE_ERROR_NOTICE di rpn-layout"
+            );
+            assert!(
+                WIN32_ERROR_NOTICE_RECT_HEIGHT >= 24.0,
+                "L'altezza del rettangolo di disegno dell'errore deve essere almeno 24 pt"
+            );
+            assert!(
+                WIN32_ERROR_NOTICE_RECT_HEIGHT == ERROR_NOTICE_BOX_HEIGHT,
+                "L'altezza del rettangolo deve coincidere con ERROR_NOTICE_BOX_HEIGHT di rpn-layout"
+            );
+        }
     }
 }

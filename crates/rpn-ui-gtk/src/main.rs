@@ -1248,6 +1248,12 @@ window, .background {
     margin-right: 8px;
 }
 
+.error-label {
+    font-size: 17px;
+    font-weight: 500;
+    min-height: 24px;
+}
+
 .display-separator {
     min-height: 1px;
     background-color: #38383a;

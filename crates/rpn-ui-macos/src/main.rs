@@ -1527,6 +1527,7 @@ mod macos {
                 objc2_app_kit::NSFontWeightRegular
             });
             let stack_font = NSFont::systemFontOfSize(11.0);
+            let error_font = NSFont::systemFontOfSize(FONT_SIZE_ERROR_NOTICE as f64);
             let display_width = if initial_mode == ViewMode::Standard {
                 DISPLAY_WIDTH_STANDARD
             } else {
@@ -1603,9 +1604,9 @@ mod macos {
             let error_label = create_error_label(
                 NSRect::new(
                     NSPoint::new(16.0, display_rows_coords[3] + 31.0 + 4.0),
-                    NSSize::new(display_width, 18.0),
+                    NSSize::new(display_width, ERROR_NOTICE_BOX_HEIGHT as f64),
                 ),
-                &stack_font,
+                &error_font,
                 mtm,
             );
 
@@ -2169,6 +2170,10 @@ mod macos {
             self.ivars().format_indicator_label.setFrame(NSRect::new(
                 NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
                 NSSize::new(display_width - 100.0, 18.0),
+            ));
+            self.ivars().error_label.setFrame(NSRect::new(
+                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
+                NSSize::new(display_width, ERROR_NOTICE_BOX_HEIGHT as f64),
             ));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
@@ -5771,6 +5776,36 @@ mod tests {
         assert!(enter_w < 160.0, "Enter deve entrare nel tasto da 160pt");
         assert!(mod_w < 76.0, "Mod deve entrare nel tasto da 76pt");
         assert!(clx_w < 76.0, "CLX deve entrare nel tasto da 76pt");
+    }
+
+    #[test]
+    fn test_fase_9e3_error_notice_measurements_and_fascia_fit() {
+        // Stringa d'errore più lunga da RpnError::StackUnderflow { op: Op::Div, needed: 2, found: 0 }
+        let longest_msg = "stack insufficiente per '÷': richiesti 2, presenti 0";
+        assert_eq!(longest_msg.chars().count(), 52);
+
+        let body = FONT_SIZE_ERROR_NOTICE as f64;
+        let text_w = measure_text_width(longest_msg, body);
+
+        // Larghezza del display meno i due margini orizzontali da 16 punti
+        let display_w = DISPLAY_WIDTH_STANDARD; // 496.0 pt
+        let margins = 2.0 * DISPLAY_MARGIN_HORIZONTAL as f64; // 32.0 pt
+        let fascia_avail_w = display_w - margins; // 464.0 pt
+
+        println!("FASE_9E3_ERROR_NOTICE_MEASUREMENTS:");
+        println!(
+            "Messaggio più lungo ({} caratteri, corpo {:.1}pt): text_w={:.2}pt, fascia_avail_w={:.2}pt, margine={:.2}pt",
+            longest_msg.chars().count(),
+            body,
+            text_w,
+            fascia_avail_w,
+            fascia_avail_w - text_w
+        );
+
+        assert!(
+            text_w <= fascia_avail_w,
+            "Il messaggio d'errore più lungo deve stare nella fascia: text_w={text_w:.2}pt > fascia_avail_w={fascia_avail_w:.2}pt a corpo {body:.1}pt"
+        );
     }
 
     #[test]
@@ -9909,6 +9944,22 @@ mod tests {
         assert!(controller.error_label().isHidden());
         assert!(!controller.stack_label().isHidden());
         assert_eq!(controller.fascia_text(), "STACK: 0");
+
+        // Fase 9e3: il font dell'etichetta dell'errore usa il corpo FONT_SIZE_ERROR_NOTICE (17 pt)
+        // e il suo rettangolo è alto almeno ERROR_NOTICE_BOX_HEIGHT (24 pt)
+        let err_font = controller
+            .error_label()
+            .font()
+            .expect("font di error_label presente");
+        assert_eq!(
+            err_font.pointSize(),
+            FONT_SIZE_ERROR_NOTICE as f64,
+            "L'etichetta dell'errore deve usare FONT_SIZE_ERROR_NOTICE (17 pt)"
+        );
+        assert!(
+            controller.error_label().frame().size.height >= ERROR_NOTICE_BOX_HEIGHT as f64,
+            "L'altezza del rettangolo dell'errore deve essere >= ERROR_NOTICE_BOX_HEIGHT"
+        );
 
         // 2. "5", "Enter", "0", "÷" -> divisione per zero, pila intatta
         controller.handle_action("5");

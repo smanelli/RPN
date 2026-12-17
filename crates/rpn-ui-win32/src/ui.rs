@@ -677,15 +677,15 @@ pub mod win {
         if let Some(err_msg) = state.controller.error_message() {
             let err_rect = RectF {
                 x: x + pad,
-                y: top_header_y,
+                y,
                 width: w - pad * 2.0,
-                height: top_header_h,
+                height: scale_dip_f32(WIN32_ERROR_NOTICE_RECT_HEIGHT as f64, state.dpi),
             };
             draw_string_aligned(
                 graphics,
                 err_msg,
                 "Segoe UI",
-                scale_dip_f32(11.0, state.dpi),
+                scale_dip_f32(WIN32_FONT_SIZE_ERROR_NOTICE as f64, state.dpi),
                 0,
                 to_gdiplus_argb(state.palette.display.error_text, 255),
                 &err_rect,
