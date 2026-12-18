@@ -8,7 +8,6 @@ use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use libadwaita::prelude::*;
 use rpn_core::{
     AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
 };
@@ -56,6 +55,18 @@ window, .background {{
 .main-container {{
     background-color: {dark_win_bg};
     padding: 0;
+}}
+
+headerbar {{
+    background-color: {dark_win_bg};
+    color: {white};
+    border: none;
+    box-shadow: none;
+}}
+
+headerbar .title {{
+    color: {white};
+    font-weight: {weight_bold};
 }}
 
 .display-box {{
@@ -217,11 +228,12 @@ button.calc-btn.capsule-btn label {{
     font-size: {font_cap:.0}px;
 }}
 
-/* Tasti scientifici (76x76, due etichette stabili) */
+/* Tasti scientifici (76x56, due etichette stabili) */
 button.calc-btn.sci-btn {{
     min-width: 76px;
-    min-height: 76px;
+    min-height: 56px;
     border-radius: {radius_std:.0}px;
+    padding: 0;
 }}
 
 /* Commutatore angolare Deg/Rad/Grad ({angle_w:.0}x28). La misura viene dalla tavola (9m2g):
@@ -282,6 +294,15 @@ button.calc-btn.hex-btn {{
 /* ===== TEMA CHIARO (Applicato quando la finestra ha classe theme-light) ===== */
 window.theme-light, .theme-light .main-container, .theme-light.background {{
     background-color: {light_win_bg};
+    color: {black};
+}}
+
+.theme-light headerbar {{
+    background-color: {light_win_bg};
+    color: {black};
+}}
+
+.theme-light headerbar .title {{
     color: {black};
 }}
 
@@ -595,20 +616,39 @@ pub fn update_dual_label_styled(
     };
 
     let top_weight = if is_second { "weight=\"bold\"" } else { "" };
-    let markup = format!(
-        "<span size=\"12000\" color=\"{top_color}\" {top_weight}>{top_text}</span>\n<span size=\"18000\" color=\"{bot_color}\">{bot_text}</span>"
-    );
+    let top_markup =
+        format!("<span size=\"11000\" color=\"{top_color}\" {top_weight}>{top_text}</span>");
+    let bot_markup = format!("<span size=\"16000\" color=\"{bot_color}\">{bot_text}</span>");
+
     if let Some(child) = btn.child()
-        && let Ok(label) = child.downcast::<gtk4::Label>()
+        && let Ok(vbox) = child.downcast::<gtk4::Box>()
+        && let Some(first) = vbox.first_child()
+        && let Ok(top_lbl) = first.downcast::<gtk4::Label>()
+        && let Some(second) = top_lbl.next_sibling()
+        && let Ok(bot_lbl) = second.downcast::<gtk4::Label>()
     {
-        label.set_markup(&markup);
+        top_lbl.set_markup(&top_markup);
+        bot_lbl.set_markup(&bot_markup);
         return;
     }
-    let label = gtk4::Label::new(None);
-    label.set_use_markup(true);
-    label.set_justify(gtk4::Justification::Center);
-    label.set_markup(&markup);
-    btn.set_child(Some(&label));
+
+    let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    vbox.set_valign(gtk4::Align::Center);
+    vbox.set_halign(gtk4::Align::Center);
+
+    let top_lbl = gtk4::Label::new(None);
+    top_lbl.set_use_markup(true);
+    top_lbl.set_justify(gtk4::Justification::Center);
+    top_lbl.set_markup(&top_markup);
+
+    let bot_lbl = gtk4::Label::new(None);
+    bot_lbl.set_use_markup(true);
+    bot_lbl.set_justify(gtk4::Justification::Center);
+    bot_lbl.set_markup(&bot_markup);
+
+    vbox.append(&top_lbl);
+    vbox.append(&bot_lbl);
+    btn.set_child(Some(&vbox));
 }
 
 #[allow(dead_code)]
@@ -653,6 +693,7 @@ pub struct UiWidgets {
     pub keypad_buttons: Vec<gtk4::Button>,
     pub programmer_bit_op_buttons: Vec<gtk4::Button>,
     pub programmer_hex_buttons: Vec<gtk4::Button>,
+    pub key_controller: gtk4::EventControllerKey,
 }
 
 pub struct AppState {
@@ -664,7 +705,7 @@ pub struct AppState {
     pub second_function: RefCell<bool>,
     pub error_message: RefCell<Option<String>>,
     pub widgets: UiWidgets,
-    pub window: libadwaita::ApplicationWindow,
+    pub window: gtk4::ApplicationWindow,
     /// I tasti della tavola con l'azione che eseguono: serve a far lampeggiare il tasto
     /// giusto quando l'azione arriva da una scorciatoia di tastiera.
     pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
@@ -921,7 +962,7 @@ impl AppController {
         initial_appearance: AppearanceMode,
         initial_registers: [Value; 10],
         widgets: UiWidgets,
-        window: libadwaita::ApplicationWindow,
+        window: gtk4::ApplicationWindow,
     ) -> Self {
         let mut engine = Engine::new();
         engine.restore_registers(initial_registers);
@@ -1766,6 +1807,12 @@ impl AppController {
     }
 }
 
+/// Disabilita il fuoco da tastiera e al clic su un pulsante della calcolatrice.
+pub fn disable_button_focus(button: &gtk4::Button) {
+    button.set_can_focus(false);
+    button.set_focus_on_click(false);
+}
+
 /// Crea un pulsante standard configurato.
 fn create_button_with_action(
     spec: &ButtonSpec,
@@ -1774,6 +1821,7 @@ fn create_button_with_action(
     action_override: Option<&'static str>,
 ) -> gtk4::Button {
     let button = gtk4::Button::with_label(spec.title);
+    disable_button_focus(&button);
     button.set_tooltip_text(Some(spec.tooltip));
     button.add_css_class("calc-btn");
     if let Some(class) = extra_class {
@@ -1838,7 +1886,7 @@ pub fn build_ui(
     initial_style: DisplayStyle,
     initial_appearance: AppearanceMode,
     initial_registers: [Value; 10],
-) -> (libadwaita::ApplicationWindow, AppController) {
+) -> (gtk4::ApplicationWindow, AppController) {
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
     provider.load_from_data(&CSS_DATA);
@@ -1856,7 +1904,7 @@ pub fn build_ui(
         ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
     };
 
-    let window = libadwaita::ApplicationWindow::builder()
+    let window = gtk4::ApplicationWindow::builder()
         .application(app)
         .title("RPN")
         .default_width(init_w)
@@ -1966,6 +2014,15 @@ pub fn build_ui(
     menu_btn.add_css_class("font-11");
     menu_btn.set_size_request(38, 24);
     menu_btn.set_icon_name("open-menu-symbolic");
+    menu_btn.set_can_focus(false);
+    menu_btn.set_focus_on_click(false);
+
+    let header = libadwaita::HeaderBar::new();
+    let title_widget = libadwaita::WindowTitle::new("RPN", "");
+    header.set_title_widget(Some(&title_widget));
+    header.pack_start(&menu_btn);
+    window.set_titlebar(Some(&header));
+    window.set_size_request(init_w, init_h);
 
     let root_fixed = gtk4::Fixed::new();
     root_fixed.add_css_class("main-container");
@@ -1981,6 +2038,7 @@ pub fn build_ui(
 
     let angle_spec = angle_button_spec_for_mode(initial_view, initial_angle);
     let angle_button = gtk4::Button::with_label(angle_spec.title);
+    disable_button_focus(&angle_button);
     angle_button.set_tooltip_text(Some(angle_spec.tooltip));
     angle_button.add_css_class("calc-btn");
     angle_button.add_css_class("angle-btn");
@@ -1992,13 +2050,12 @@ pub fn build_ui(
 
     let toggle_spec = toggle_button_spec(initial_view);
     let toggle_btn = gtk4::Button::with_label(toggle_spec.title);
+    disable_button_focus(&toggle_btn);
     toggle_btn.set_tooltip_text(Some(toggle_spec.tooltip));
     toggle_btn.add_css_class("calc-btn");
     toggle_btn.add_css_class("toggle-btn");
     toggle_btn.add_css_class("font-11");
     toggle_btn.set_size_request(40, 28);
-
-    top_box.append(&menu_btn);
 
     // Etichetta d'errore centrata nella fascia (Fase 9e), nascosta di default
     let error_label = gtk4::Label::new(None);
@@ -2112,6 +2169,7 @@ pub fn build_ui(
     let mut programmer_base_buttons = Vec::with_capacity(4);
     for spec in &base_button_specs() {
         let btn = gtk4::Button::with_label(spec.title);
+        disable_button_focus(&btn);
         btn.set_tooltip_text(Some(spec.tooltip));
         btn.add_css_class("calc-btn");
         btn.add_css_class("base-btn");
@@ -2125,6 +2183,7 @@ pub fn build_ui(
             let bit_idx = byte_idx * 8 + bit_in_byte;
             let bit_pos = 63 - bit_idx;
             let btn = gtk4::Button::with_label("0");
+            disable_button_focus(&btn);
             btn.set_tooltip_text(Some(&format!("bit {bit_pos} — clicca per capovolgere")));
             btn.add_css_class("calc-btn");
             btn.add_css_class("bit-btn");
@@ -2136,10 +2195,14 @@ pub fn build_ui(
     // 3. Tasto seconda funzione (2º)
     let sec_spec = second_button_spec_for_mode(initial_view);
     let second_button = gtk4::Button::with_label(sec_spec.title);
+    disable_button_focus(&second_button);
     second_button.set_tooltip_text(Some(sec_spec.tooltip));
     second_button.add_css_class("calc-btn");
     second_button.add_css_class("second-btn");
     second_button.add_css_class("font-13");
+
+    let key_controller = gtk4::EventControllerKey::new();
+    key_controller.set_propagation_phase(gtk4::PropagationPhase::Capture);
 
     let widgets = UiWidgets {
         display_t,
@@ -2186,6 +2249,7 @@ pub fn build_ui(
         keypad_buttons: Vec::new(),
         programmer_bit_op_buttons: Vec::new(),
         programmer_hex_buttons: Vec::new(),
+        key_controller: key_controller.clone(),
     };
 
     let controller = AppController::new(
@@ -2331,6 +2395,7 @@ pub fn build_ui(
     let mut created_sci_buttons = Vec::with_capacity(12);
     for (slot, s) in SCI_SLOTS.iter().enumerate() {
         let btn = gtk4::Button::new();
+        disable_button_focus(&btn);
         btn.set_tooltip_text(Some(s.tooltip));
         btn.add_css_class("calc-btn");
         btn.add_css_class("sci-btn");
@@ -2410,6 +2475,7 @@ pub fn build_ui(
             16 => {
                 // ⌫ con CLX
                 let b = gtk4::Button::new();
+                disable_button_focus(&b);
                 b.set_tooltip_text(Some(
                     "cancella l'ultimo carattere o X — ⌫ · con 2º: azzera il registro X (CLX)",
                 ));
@@ -2435,6 +2501,7 @@ pub fn build_ui(
             4 => {
                 // 1 con π
                 let b = gtk4::Button::new();
+                disable_button_focus(&b);
                 b.set_tooltip_text(Some("cifra 1 — 1 · con 2º: pi greco (π)"));
                 b.add_css_class("calc-btn");
                 update_dual_label(&b, "π", "1", false);
@@ -2458,6 +2525,7 @@ pub fn build_ui(
             5 => {
                 // 2 con e
                 let b = gtk4::Button::new();
+                disable_button_focus(&b);
                 b.set_tooltip_text(Some("cifra 2 — 2 · con 2º: costante di Nepero (e)"));
                 b.add_css_class("calc-btn");
                 update_dual_label(&b, "e", "2", false);
@@ -2533,7 +2601,7 @@ pub fn build_ui(
         root_fixed.put(btn, 0.0, 0.0);
     }
 
-    window.set_content(Some(&root_fixed));
+    window.set_child(Some(&root_fixed));
 
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
@@ -2555,8 +2623,8 @@ pub fn build_ui(
 }
 
 /// Configura l'ascolto della tastiera per mappare gli input fisici alle azioni.
-fn setup_keyboard_events(window: &libadwaita::ApplicationWindow, controller: &AppController) {
-    let key_controller = gtk4::EventControllerKey::new();
+fn setup_keyboard_events(window: &gtk4::ApplicationWindow, controller: &AppController) {
+    let key_controller = &controller.0.widgets.key_controller;
     let ctrl = controller.clone();
 
     key_controller.connect_key_pressed(move |_ctrl_key, key, _keycode, state| {
@@ -2699,12 +2767,12 @@ fn setup_keyboard_events(window: &libadwaita::ApplicationWindow, controller: &Ap
         }
     });
 
-    window.add_controller(key_controller);
+    window.add_controller(key_controller.clone());
 }
 
 /// Esegue il dump della finestra su file PNG.
 pub fn dump_window_to_png(
-    window: &libadwaita::ApplicationWindow,
+    window: &gtk4::ApplicationWindow,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let paintable = gtk4::WidgetPaintable::new(Some(window));
@@ -2784,6 +2852,72 @@ pub fn verify_theme_contrast(
         ));
     }
     Ok((lum_light, lum_dark, diff))
+}
+
+/// Verifica gli invarianti di conformità architetturale della UI GTK (Fase 9g):
+/// 1. La finestra dispone di una barra del titolo CSD (`window.titlebar().is_some()`).
+/// 2. Il controller della tastiera opera in fase di cattura (`PropagationPhase::Capture`)
+///    e il pulsante menu ☰ non prende il fuoco da tastiera (`can_focus == false`).
+/// 3. I 12 tasti scientifici hanno altezza naturale conforme alla tavola di geometria
+///    (altezza <= 56px) e contengono un Box verticale con due etichette distinte
+///    (secondaria in alto, primaria in basso) senza fuoriuscite.
+pub fn verify_gtk_invariants(
+    window: &gtk4::ApplicationWindow,
+    controller: &AppController,
+) -> Result<(), String> {
+    // Difetto 1: CSD titlebar presente
+    let titlebar = window.titlebar().ok_or_else(|| {
+        "La finestra non ha una barra del titolo (window.titlebar() e' None)".to_string()
+    })?;
+    if !titlebar.is::<libadwaita::HeaderBar>() {
+        return Err("La barra del titolo non e' una libadwaita::HeaderBar".to_string());
+    }
+
+    // Difetto 2: Fase di cattura e focus disabilitato sul menu
+    if controller.0.widgets.menu_button.can_focus() {
+        return Err("Il pulsante menu ☰ ha can_focus == true (deve essere false)".to_string());
+    }
+    if controller.0.widgets.key_controller.propagation_phase() != gtk4::PropagationPhase::Capture {
+        return Err("Il controller tastiera non e' in PropagationPhase::Capture".to_string());
+    }
+
+    // Difetto 3: Tasti scientifici (allocazione conforme a tavola 76x56 con due etichette interne)
+    controller.apply_view_mode(ViewMode::Scientific);
+    let sci_buttons = &controller.0.widgets.scientific_buttons;
+    if sci_buttons.len() != 12 {
+        return Err(format!(
+            "I tasti scientifici devono essere 12, trovati {}",
+            sci_buttons.len()
+        ));
+    }
+    for (i, btn) in sci_buttons.iter().enumerate() {
+        let (_min_h, nat_h, _, _) = btn.measure(gtk4::Orientation::Vertical, 76);
+        if nat_h > 56 {
+            return Err(format!(
+                "Tasto scientifico slot {i} ha altezza naturale {nat_h}px > 56px (deve essere <= 56px per la tavola)"
+            ));
+        }
+        let child = btn
+            .child()
+            .ok_or_else(|| format!("Tasto scientifico slot {i} privo di child widget"))?;
+        let vbox = child
+            .downcast::<gtk4::Box>()
+            .map_err(|_| format!("Child del tasto scientifico slot {i} non e' un gtk4::Box"))?;
+        let top_child = vbox
+            .first_child()
+            .ok_or_else(|| format!("Tasto scientifico slot {i} privo di etichetta secondaria"))?;
+        let top_lbl = top_child
+            .downcast::<gtk4::Label>()
+            .map_err(|_| format!("Etichetta superiore dello slot {i} non e' un gtk4::Label"))?;
+        let bot_child = top_lbl
+            .next_sibling()
+            .ok_or_else(|| format!("Tasto scientifico slot {i} privo di etichetta primaria"))?;
+        let _bot_lbl = bot_child
+            .downcast::<gtk4::Label>()
+            .map_err(|_| format!("Etichetta inferiore dello slot {i} non e' un gtk4::Label"))?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

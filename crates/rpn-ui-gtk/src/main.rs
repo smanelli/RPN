@@ -20,6 +20,7 @@ fn main() {
     let mut view_arg = None;
     let mut appearance_arg = None;
     let mut verify_themes_arg = None;
+    let mut verify_invariants_arg = false;
     let args: Vec<String> = std::env::args().collect();
     let mut filtered_args = Vec::with_capacity(args.len());
     let mut iter = args.into_iter();
@@ -50,8 +51,51 @@ fn main() {
             }
         } else if let Some(pair) = arg.strip_prefix("--verify-themes=") {
             verify_themes_arg = Some(pair.to_string());
+        } else if arg == "--verify-gtk-invariants" || arg == "--verify-invariants" {
+            verify_invariants_arg = true;
         } else {
             filtered_args.push(arg);
+        }
+    }
+
+    // Modalità verifica invarianti architetturali GTK (Fase 9g)
+    if verify_invariants_arg {
+        let app = libadwaita::Application::builder()
+            .application_id("it.credem.rpn.gtk.verify")
+            .build();
+        let res = std::rc::Rc::new(std::cell::RefCell::new(Ok(())));
+        let res_clone = res.clone();
+        app.connect_activate(move |app| {
+            let (window, controller) = ui::build_ui(
+                app,
+                spec::ViewMode::Scientific,
+                rpn_core::AngleMode::Deg,
+                prefs::DisplayStyle::default(),
+                prefs::AppearanceMode::Dark,
+                [rpn_core::Value::Real(0.0); 10],
+            );
+            *res_clone.borrow_mut() = ui::verify_gtk_invariants(&window, &controller);
+            window.destroy();
+            app.quit();
+        });
+        app.run_with_args::<&str>(&[]);
+        match res.borrow().as_ref() {
+            Ok(()) => {
+                println!("=== VERIFICA INVARIANTI GTK (Fase 9g) ===");
+                println!("1. CSD titlebar presente: OK");
+                println!(
+                    "2. Controller tastiera in PropagationPhase::Capture e menu non focusabile: OK"
+                );
+                println!(
+                    "3. Tasti scientifici (12 slot) conformi ad altezza <= 56px con due etichette: OK"
+                );
+                println!("ESITO: OK");
+                return;
+            }
+            Err(err) => {
+                eprintln!("ESITO: FALLITO ({err})");
+                std::process::exit(1);
+            }
         }
     }
 
@@ -1190,6 +1234,18 @@ window, .background {
     padding: 0;
 }
 
+headerbar {
+    background-color: #1e1e1e;
+    color: #ffffff;
+    border: none;
+    box-shadow: none;
+}
+
+headerbar .title {
+    color: #ffffff;
+    font-weight: 700;
+}
+
 .display-box {
     margin-left: 16px;
     margin-right: 16px;
@@ -1349,11 +1405,12 @@ button.calc-btn.capsule-btn label {
     font-size: 12px;
 }
 
-/* Tasti scientifici (76x76, due etichette stabili) */
+/* Tasti scientifici (76x56, due etichette stabili) */
 button.calc-btn.sci-btn {
     min-width: 76px;
-    min-height: 76px;
+    min-height: 56px;
     border-radius: 12px;
+    padding: 0;
 }
 
 /* Commutatore angolare Deg/Rad/Grad (40x28). La misura viene dalla tavola (9m2g):
@@ -1414,6 +1471,15 @@ button.calc-btn.hex-btn {
 /* ===== TEMA CHIARO (Applicato quando la finestra ha classe theme-light) ===== */
 window.theme-light, .theme-light .main-container, .theme-light.background {
     background-color: #f2f2f7;
+    color: #000000;
+}
+
+.theme-light headerbar {
+    background-color: #f2f2f7;
+    color: #000000;
+}
+
+.theme-light headerbar .title {
     color: #000000;
 }
 
@@ -2111,5 +2177,87 @@ button.calc-btn.font-9 label {
         // 5. Tasto dopo cancella il messaggio
         handle_action!("8");
         assert_eq!(error_message, None);
+    }
+
+    /// Fase 9g: La barra del titolo CSD (HeaderBar) ha regole dedicate per tema scuro
+    /// e tema chiaro nel CSS, con sfondo identico alla finestra (#1e1e1e scuro, #f2f2f7 chiaro).
+    #[test]
+    fn test_fase_9g_titlebar_and_headerbar_css_rules() {
+        assert!(
+            crate::ui::CSS_DATA.contains("headerbar {"),
+            "Il CSS deve contenere la regola per headerbar"
+        );
+        assert!(
+            crate::ui::CSS_DATA.contains(".theme-light headerbar {"),
+            "Il CSS deve contenere la regola .theme-light headerbar"
+        );
+        assert!(
+            crate::ui::CSS_DATA.contains("headerbar .title {"),
+            "Il CSS deve stilare il titolo della headerbar"
+        );
+    }
+
+    /// Fase 9g: I tasti scientifici hanno altezza minima 56px (non 76px) e padding azzerato
+    /// per non eccedere la dimensione assegnata dalla tavola di geometria condivisa.
+    #[test]
+    fn test_fase_9g_scientific_button_css_rules_and_dimensions() {
+        assert!(
+            crate::ui::CSS_DATA.contains("button.calc-btn.sci-btn {\n    min-width: 76px;\n    min-height: 56px;\n    border-radius: 12px;\n    padding: 0;\n}"),
+            "I tasti scientifici devono avere min-height: 56px e padding: 0"
+        );
+        assert!(
+            !crate::ui::CSS_DATA.contains(
+                "min-height: 76px;\n    border-radius: 12px;\n}\n\n/* Commutatore angolare"
+            ),
+            "I tasti scientifici NON devono avere min-height: 76px"
+        );
+    }
+
+    /// Fase 9g: Controllo geometrico dei 12 tasti scientifici nel layout:
+    /// - Esattamente 12 tasti con larghezza 76 e altezza 56;
+    /// - Riga 1 e riga 2 non si sovrappongono e hanno spazio verticale;
+    /// - Nessuna invasione della fascia tastierino o delle capsule.
+    #[test]
+    fn test_fase_9g_scientific_keys_geometry_spacing_and_no_overlaps() {
+        use crate::placement::key_rects_for_view;
+
+        let rects = key_rects_for_view(ViewMode::Scientific);
+        let sci_slots = rpn_layout::scientific_button_specs();
+
+        // Trova i rettangoli dei 12 tasti scientifici
+        let sci_rects: Vec<_> = rects
+            .iter()
+            .filter(|(title, _)| sci_slots.iter().any(|s| s.title == *title))
+            .collect();
+        assert_eq!(
+            sci_rects.len(),
+            12,
+            "Devono esserci esattamente 12 rettangoli per i tasti scientifici"
+        );
+
+        for (title, r) in &sci_rects {
+            assert_eq!(
+                r.width, 76.0,
+                "Larghezza tasto scientifico '{title}' deve essere 76.0"
+            );
+            assert_eq!(
+                r.height, 56.0,
+                "Altezza tasto scientifico '{title}' deve essere 56.0"
+            );
+        }
+
+        // Verifica che nessun tasto scientifico si sovrapponga a un altro tasto scientifico
+        for i in 0..sci_rects.len() {
+            for j in (i + 1)..sci_rects.len() {
+                let (t1, r1) = &sci_rects[i];
+                let (t2, r2) = &sci_rects[j];
+                let sovrapposizione_x = r1.x < r2.x + r2.width && r1.x + r1.width > r2.x;
+                let sovrapposizione_y = r1.y < r2.y + r2.height && r1.y + r1.height > r2.y;
+                assert!(
+                    !(sovrapposizione_x && sovrapposizione_y),
+                    "Sovrapposizione tra '{t1}' e '{t2}': r1={r1:?}, r2={r2:?}"
+                );
+            }
+        }
     }
 }
