@@ -11,8 +11,7 @@ $ rpn "frac 1000 3.14159265358979"
 3 16/113
 ```
 
-Versione pubblicata: **0.6.0**. Su `main` c'è già di più (frazioni, catalogo di unità e costanti, menu
-relativi): la **0.7.0** è la prossima release.
+Versione pubblicata: **0.8.0**.
 
 ## Struttura
 
