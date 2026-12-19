@@ -112,6 +112,83 @@ pub fn min_window_size_with_chrome(mode: ViewMode, chrome_w: i32, chrome_h: i32)
     (min_w + chrome_w, min_h + chrome_h)
 }
 
+/// Esito del ricalcolo della scala con l'aspetto bloccato (Fase 0.9.3).
+///
+/// `snap` e' vero quando la finestra non ha le proporzioni della vista: in quel caso
+/// `target_w` x `target_h` e' la dimensione del contenuto da riassegnare alla finestra.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AspectResize {
+    pub scale: Scale,
+    pub target_w: i32,
+    pub target_h: i32,
+    pub snap: bool,
+}
+
+/// Dice se la dimensione del contenuto rispetta gia' la proporzione della vista (Fase 0.9.3).
+///
+/// Lo scarto ammesso e' di 1,5 px sul lato minore: copre gli arrotondamenti a pixel intero
+/// senza far scattare correzioni per un pixel.
+#[allow(dead_code)]
+#[must_use]
+pub fn is_proportional(mode: ViewMode, w: i32, h: i32) -> bool {
+    if w <= 0 || h <= 0 {
+        return true;
+    }
+    let base_w = BASE_CONTENT_WIDTH;
+    let base_h = mode.window_height();
+    let sw = w as f64 / base_w;
+    let sh = h as f64 / base_h;
+    (sw - sh).abs() <= 1.5 / base_w.min(base_h)
+}
+
+/// Calcola la scala e la dimensione proporzionale da dare alla finestra partendo dall'ultima
+/// dimensione proporzionale (`baseline`) e dalla dimensione attuale `w` x `h` (Fase 0.9.3).
+///
+/// Il lato che si e' allontanato di piu' dalla proporzione (in frazione della propria base)
+/// guida la scala; l'altro si adegua. La scala e' limitata a `[Scale::MIN, Scale::MAX]` e
+/// `snap` e' vero quando la finestra va riportata a `target_w` x `target_h`.
+#[allow(dead_code)]
+#[must_use]
+pub fn aspect_target_from_baseline(
+    mode: ViewMode,
+    baseline: (i32, i32),
+    w: i32,
+    h: i32,
+) -> AspectResize {
+    let base_w = BASE_CONTENT_WIDTH;
+    let base_h = mode.window_height();
+    if w <= 0 || h <= 0 {
+        return AspectResize {
+            scale: Scale::ONE,
+            target_w: w.max(1),
+            target_h: h.max(1),
+            snap: false,
+        };
+    }
+    let (bw, bh) = if baseline.0 > 0 && baseline.1 > 0 {
+        baseline
+    } else {
+        (base_w as i32, base_h as i32)
+    };
+    let d_w = ((w - bw) as f64 / base_w).abs();
+    let d_h = ((h - bh) as f64 / base_h).abs();
+    let raw = if d_w >= d_h {
+        w as f64 / base_w
+    } else {
+        h as f64 / base_h
+    };
+    let scale = Scale::new(raw);
+    let target_w = (base_w * scale.factor()).round() as i32;
+    let target_h = (base_h * scale.factor()).round() as i32;
+    let snap = (target_w - w).abs() > 1 || (target_h - h).abs() > 1;
+    AspectResize {
+        scale,
+        target_w,
+        target_h,
+        snap,
+    }
+}
+
 /// Converte la specifica di un pulsante (con origine in basso a sinistra)
 /// nel corrispondente `Rect` GTK (con origine in alto a sinistra).
 ///
@@ -725,6 +802,114 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Fase 0.9.3: ridimensionamento con aspetto bloccato (come su macOS).
+    ///
+    /// A trascinamento fermo il lato che si e' allontanato di piu' dall'ultima dimensione
+    /// proporzionale guida la scala; l'altro lato si adegua. Una finestra gia' in proporzione
+    /// non si muove.
+    #[test]
+    fn test_fase_0_9_3_aspetto_bloccato() {
+        let std_w = BASE_CONTENT_WIDTH;
+        let std_h = ViewMode::Standard.window_height();
+        assert_eq!(std_w, 528.0);
+        assert_eq!(std_h, 660.0);
+        let base = (528, 660);
+
+        // 1. Proporzione esatta: nessuna correzione
+        assert!(is_proportional(ViewMode::Standard, 528, 660));
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 528, 660);
+        assert!(!r.snap);
+        assert_eq!((r.target_w, r.target_h), (528, 660));
+        assert!((r.scale.factor() - 1.0).abs() < 1e-9);
+
+        // 2. Si allarga la larghezza (700): la larghezza guida, l'altezza si adegua a 875
+        assert!(!is_proportional(ViewMode::Standard, 700, 660));
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 700, 660);
+        assert!(
+            r.snap,
+            "700x660 non e' in proporzione: va corretto a 700x875"
+        );
+        assert!((r.scale.factor() - 700.0 / std_w).abs() < 1e-4);
+        assert_eq!((r.target_w, r.target_h), (700, 875));
+
+        // 3. Si allunga l'altezza (800): l'altezza guida, la larghezza si adegua a 640
+        assert!(!is_proportional(ViewMode::Standard, 528, 800));
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 528, 800);
+        assert!(r.snap, "528x800 non e' in proporzione");
+        assert!((r.scale.factor() - 800.0 / std_h).abs() < 1e-4);
+        assert_eq!((r.target_w, r.target_h), (640, 800));
+
+        // 4. Si rimpicciolisce solo la larghezza (400): l'altezza scende con lei (500)
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 400, 660);
+        assert!(r.snap);
+        assert_eq!((r.target_w, r.target_h), (400, 500));
+
+        // 5. La finestra gia' corretta (700x875) non si muove, con baseline aggiornata
+        let base2 = (700, 875);
+        let r = aspect_target_from_baseline(ViewMode::Standard, base2, 700, 875);
+        assert!(!r.snap, "700x875 e' in proporzione");
+        assert_eq!((r.target_w, r.target_h), (700, 875));
+
+        // 6. Arrotondamento di 1 px accettato come proporzione
+        assert!(is_proportional(ViewMode::Standard, 528, 661));
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 528, 661);
+        assert!(
+            !r.snap,
+            "un pixel di scarto non deve far scattare la correzione"
+        );
+
+        // 7. Limiti: sotto Scale::MIN la finestra si ferma al minimo proporzionale
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 100, 660);
+        assert_eq!(r.scale.factor(), Scale::MIN);
+        assert_eq!(
+            (r.target_w, r.target_h),
+            (
+                (std_w * Scale::MIN).round() as i32,
+                (std_h * Scale::MIN).round() as i32
+            )
+        );
+        assert!(r.snap);
+
+        // 8. Sopra Scale::MAX la finestra si ferma al massimo proporzionale
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 3000, 3000);
+        assert_eq!(r.scale.factor(), Scale::MAX);
+        assert!(r.snap);
+
+        // 9. Baseline non ancora nota (0,0): si usa la proporzione base della vista
+        let r = aspect_target_from_baseline(ViewMode::Standard, (0, 0), 700, 660);
+        assert!(r.snap);
+        assert_eq!((r.target_w, r.target_h), (700, 875));
+
+        // 10. Tutte le viste: il lato che si allontana di piu' guida e l'altro si adegua
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let bw = mode.window_width();
+            let bh = mode.window_height();
+            let r = aspect_target_from_baseline(
+                mode,
+                (bw as i32, bh as i32),
+                (bw * 1.25) as i32,
+                (bh * 0.8) as i32,
+            );
+            // 1.25 vs 0.8: vince la larghezza (scarto maggiore rispetto a 1.0)
+            assert!(
+                (r.scale.factor() - 1.25).abs() < 1e-3,
+                "in vista {mode:?} deve vincere la larghezza, scala {}",
+                r.scale.factor()
+            );
+            assert!((r.target_h as f64 - bh * r.scale.factor()).abs() < 1.0);
+            assert!(r.snap);
+        }
+
+        // 11. Dimensioni degeneri: nessun panico, nessuna correzione
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 0, 660);
+        assert!(!r.snap);
+        assert!(is_proportional(ViewMode::Standard, 0, 660));
     }
 
     /// Fase 0.9.2: calcolo della dimensione della finestra GTK con la cornice (surface − contenuto).

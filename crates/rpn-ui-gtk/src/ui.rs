@@ -802,6 +802,17 @@ pub struct AppState {
     /// giusto quando l'azione arriva da una scorciatoia di tastiera.
     pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
     pub resize_save_timer: RefCell<Option<glib::SourceId>>,
+    /// Timer della correzione d'aspetto a trascinamento fermo (Fase 0.9.3).
+    pub settle_timer: RefCell<Option<glib::SourceId>>,
+    /// Ultima dimensione del contenuto in proporzione con la vista (riferimento per Fase 0.9.3).
+    pub settled_content: Cell<(i32, i32)>,
+    /// Dimensione del contenuto richiesta per riportare la finestra in proporzione (0,0 = nessuna).
+    pub pending_content: Cell<(i32, i32)>,
+    /// Dimensione che la finestra aveva prima della correzione: gli eventi ancora in volo con
+    /// questa dimensione sono vecchi e vanno ignorati.
+    pub stale_content: Cell<(i32, i32)>,
+    /// Ultima dimensione del contenuto osservata (per la correzione a trascinamento fermo).
+    pub last_content_event: Cell<(i32, i32)>,
     /// Cornice della finestra GTK (ombre CSD + barra del titolo) fra surface e contenuto:
     /// misurata alla prima allocazione (Fase 0.9.2).
     pub window_chrome: Cell<(i32, i32)>,
@@ -1086,6 +1097,11 @@ impl AppController {
             widgets,
             window,
             resize_save_timer: RefCell::new(None),
+            settle_timer: RefCell::new(None),
+            settled_content: Cell::new((0, 0)),
+            pending_content: Cell::new((0, 0)),
+            stale_content: Cell::new((0, 0)),
+            last_content_event: Cell::new((0, 0)),
             window_chrome: Cell::new((0, 0)),
             window_chrome_known: Cell::new(false),
         }))
@@ -1164,31 +1180,143 @@ impl AppController {
         if w <= 0 || h <= 0 {
             return;
         }
-        if !self.0.window_chrome_known.get()
-            && let Some(surface) = self.0.window.surface()
-        {
+        if !self.0.window_chrome_known.get() {
+            // Prima di conoscere la cornice la misura del contenuto non e' affidabile (e' la
+            // dimensione predefinita meno barra e ombre): si misura la cornice e si rimanda
+            // il calcolo della scala al giro successivo.
+            let Some(surface) = self.0.window.surface() else {
+                return;
+            };
             let cw = surface.width() - w;
             let ch = surface.height() - h;
-            if cw >= 0 && ch >= 0 {
-                self.0.window_chrome.set((cw, ch));
-                self.0.window_chrome_known.set(true);
-                let mode = *self.0.view_mode.borrow();
-                let (min_win_w, min_win_h) =
-                    crate::placement::min_window_size_with_chrome(mode, cw, ch);
-                self.0.window.set_size_request(min_win_w, min_win_h);
-                let s = *self.0.scale.borrow();
-                let tw = s.apply(mode.window_width()) as i32;
-                let th = s.apply(mode.window_height()) as i32;
-                if (tw, th) != (w, h) {
-                    self.set_window_content_size(tw, th);
-                    return;
-                }
+            if cw < 0 || ch < 0 {
+                return;
+            }
+            self.0.window_chrome.set((cw, ch));
+            self.0.window_chrome_known.set(true);
+            let mode = *self.0.view_mode.borrow();
+            let (min_win_w, min_win_h) =
+                crate::placement::min_window_size_with_chrome(mode, cw, ch);
+            self.0.window.set_size_request(min_win_w, min_win_h);
+            let s = *self.0.scale.borrow();
+            let tw = s.apply(mode.window_width()) as i32;
+            let th = s.apply(mode.window_height()) as i32;
+            if (tw, th) != (w, h) {
+                self.set_window_content_size(tw, th);
+                return;
             }
         }
         let mode = *self.0.view_mode.borrow();
+
+        // Eco della correzione d'aspetto richiesta: la finestra ha la dimensione target.
+        let pending = self.0.pending_content.get();
+        if pending != (0, 0) {
+            if (w, h) == pending {
+                self.0.pending_content.set((0, 0));
+                self.0.stale_content.set((0, 0));
+                self.0.settled_content.set((w, h));
+                self.cancel_settle_timer();
+                let avg = Scale::new(
+                    (w as f64 / BASE_CONTENT_WIDTH + h as f64 / mode.window_height()) / 2.0,
+                );
+                if (avg.factor() - self.scale().factor()).abs() >= 0.0005 {
+                    self.set_scale(avg);
+                    self.schedule_save_scale();
+                }
+                return;
+            }
+            if (w, h) == self.0.stale_content.get() {
+                // Evento vecchio rimasto in coda prima della correzione: si ignora.
+                return;
+            }
+            // Nuova azione mentre la correzione era in volo: si riparte dalla nuova misura.
+            self.0.pending_content.set((0, 0));
+        }
+        if (w, h) == self.0.settled_content.get() {
+            return;
+        }
+        if self.0.window.is_maximized() || self.0.window.is_fullscreen() {
+            // Massimizzata o a schermo intero: nessun vincolo d'aspetto, si usa il lato piu'
+            // stretto (la finestra non puo' essere riportata alla proporzione).
+            self.cancel_settle_timer();
+            let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
+            if (s.factor() - self.scale().factor()).abs() >= 0.0005 {
+                self.set_scale(s);
+                self.schedule_save_scale();
+            }
+            return;
+        }
+        if crate::placement::is_proportional(mode, w, h) {
+            // Dimensione gia' nella proporzione della vista: e' la nuova baseline.
+            self.cancel_settle_timer();
+            self.0.settled_content.set((w, h));
+            let avg =
+                Scale::new((w as f64 / BASE_CONTENT_WIDTH + h as f64 / mode.window_height()) / 2.0);
+            if (avg.factor() - self.scale().factor()).abs() >= 0.0005 {
+                self.set_scale(avg);
+                self.schedule_save_scale();
+            }
+            return;
+        }
+        // Dimensione fuori proporzione (trascinamento in corso): si usa il lato piu' stretto
+        // cosi' l'interfaccia resta intera, e a trascinamento fermo il timer riporta la finestra
+        // all'aspetto della vista (Fase 0.9.3).
         let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
-        self.set_scale(s);
+        if (s.factor() - self.scale().factor()).abs() >= 0.0005 {
+            self.set_scale(s);
+        }
         self.schedule_save_scale();
+        self.0.last_content_event.set((w, h));
+        self.arm_settle_timer();
+    }
+
+    /// Annulla il timer di correzione dell'aspetto (Fase 0.9.3).
+    fn cancel_settle_timer(&self) {
+        if let Some(source_id) = self.0.settle_timer.borrow_mut().take() {
+            source_id.remove();
+        }
+    }
+
+    /// Arma il timer che a trascinamento fermo riporta la finestra alla proporzione della
+    /// vista (Fase 0.9.3, aspetto bloccato come su macOS).
+    fn arm_settle_timer(&self) {
+        if let Some(source_id) = self.0.settle_timer.borrow_mut().take() {
+            source_id.remove();
+        }
+        let ctrl = self.clone();
+        let source_id =
+            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                *ctrl.0.settle_timer.borrow_mut() = None;
+                ctrl.apply_aspect_settle();
+            });
+        *self.0.settle_timer.borrow_mut() = Some(source_id);
+    }
+
+    /// A trascinamento fermo riconduce la finestra all'aspetto della vista: il lato che si e'
+    /// allontanato di piu' dall'ultima dimensione proporzionale guida la scala e l'altro lato
+    /// si adegua (Fase 0.9.3).
+    fn apply_aspect_settle(&self) {
+        let (w, h) = self.0.last_content_event.get();
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        if self.0.window.is_maximized() || self.0.window.is_fullscreen() {
+            return;
+        }
+        let mode = *self.0.view_mode.borrow();
+        let res =
+            crate::placement::aspect_target_from_baseline(mode, self.0.settled_content.get(), w, h);
+        if !res.snap {
+            self.0.settled_content.set((w, h));
+            self.set_scale(res.scale);
+            self.schedule_save_scale();
+            return;
+        }
+        self.0.stale_content.set((w, h));
+        self.0.pending_content.set((res.target_w, res.target_h));
+        self.set_scale(res.scale);
+        self.schedule_save_scale();
+        self.set_window_content_size(res.target_w, res.target_h);
     }
 
     /// Applica il passo di layout per la vista e la scala specificate (Fase 10d).
@@ -1528,6 +1656,17 @@ impl AppController {
         let min_h = (Scale::new(Scale::MIN).apply(new_mode.window_height())) as i32;
 
         let (chrome_w, chrome_h) = self.0.window_chrome.get();
+        // Cambio di vista: lo stato del ridimensionamento con aspetto bloccato riparte dalla
+        // nuova dimensione proporzionale (l'altezza base cambia fra le viste). Alla costruzione
+        // iniziale la cornice non e' ancora nota e la prima misura non e' affidabile: in quel
+        // caso si lascia che la misura vera della cornice faccia da riferimento.
+        self.cancel_settle_timer();
+        self.0.pending_content.set((0, 0));
+        self.0.stale_content.set((0, 0));
+        if self.0.window_chrome_known.get() {
+            self.0.settled_content.set((target_w, target_h));
+            self.0.last_content_event.set((target_w, target_h));
+        }
         self.set_window_content_size(target_w, target_h);
         let (min_win_w, min_win_h) =
             crate::placement::min_window_size_with_chrome(new_mode, chrome_w, chrome_h);
