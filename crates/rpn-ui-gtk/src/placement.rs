@@ -74,7 +74,7 @@ pub fn scale_for_content_size_and_mode(mode: ViewMode, w: f64, h: f64) -> Scale 
     Scale::new(factor)
 }
 
-/// Calcola le dimensioni complessive della finestra GTK sommando la cornice misurata (surface − contenuto)
+/// Calcola le dimensioni complessive della finestra GTK sommando la cornice misurata (default richiesto − contenuto)
 /// alle dimensioni richieste per il contenuto (Fase 0.9.2).
 #[allow(dead_code)]
 #[inline]

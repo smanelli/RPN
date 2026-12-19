@@ -818,6 +818,8 @@ pub struct AppState {
     pub window_chrome: Cell<(i32, i32)>,
     /// Vero quando `window_chrome` e' stata misurata.
     pub window_chrome_known: Cell<bool>,
+    /// Ultimi valori passati a `set_default_size` (servono a calibrare la cornice).
+    pub last_default_request: Cell<(i32, i32)>,
 }
 
 #[derive(Clone)]
@@ -1104,6 +1106,7 @@ impl AppController {
             last_content_event: Cell::new((0, 0)),
             window_chrome: Cell::new((0, 0)),
             window_chrome_known: Cell::new(false),
+            last_default_request: Cell::new((0, 0)),
         }))
     }
 
@@ -1186,6 +1189,7 @@ impl AppController {
         let (cw, ch) = self.0.window_chrome.get();
         let (win_w, win_h) =
             crate::placement::window_size_with_chrome(content_w, content_h, cw, ch);
+        self.0.last_default_request.set((win_w, win_h));
         self.0.window.set_default_size(win_w, win_h);
     }
 
@@ -1198,15 +1202,23 @@ impl AppController {
             return;
         }
         if !self.0.window_chrome_known.get() {
-            // Prima di conoscere la cornice la misura del contenuto non e' affidabile (e' la
-            // dimensione predefinita meno barra e ombre): si misura la cornice, si chiede la
-            // dimensione attesa e si rimanda il calcolo della scala al giro successivo.
-            let Some(surface) = self.0.window.surface() else {
+            // Calibrazione della cornice (Fase 0.9.4): quanti pixel vanno aggiunti al contenuto
+            // per l'argomento di `set_default_size`. Dipende dal backend: su X11 il default_size
+            // e' la surface (barra del titolo + ombre CSD), su Wayland e' il widget GtkWindow
+            // (solo barra del titolo: la surface comprende anche i margini d'ombra, in sway
+            // misurati 122 px per lato, che non entrano nel default_size). Si misura quindi per
+            // differenza fra l'ultimo default richiesto e la dimensione del contenuto che ne e'
+            // risultata; niente formule legate al backend.
+            let (dw, dh) = self.0.last_default_request.get();
+            if dw <= 0 || dh <= 0 {
                 return;
-            };
-            let cw = surface.width() - w;
-            let ch = surface.height() - h;
-            if cw < 0 || ch < 0 {
+            }
+            let cw = dw - w;
+            let ch = dh - h;
+            // Barra del titolo piu' ombre CSD stanno sotto i 100 px per lato: fuori da questo
+            // intervallo la misura non e' affidabile (per esempio il Window Manager ha
+            // ridimensionato la finestra prima della prima lettura) e si aspetta il giro dopo.
+            if !(0..=64).contains(&cw) || !(0..=96).contains(&ch) {
                 return;
             }
             self.0.window_chrome.set((cw, ch));
