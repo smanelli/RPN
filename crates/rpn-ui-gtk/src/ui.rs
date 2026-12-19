@@ -26,21 +26,22 @@ use crate::spec::{
     DARK_WINDOW_BG, DISPLAY_MARGIN_BOTTOM, DISPLAY_MARGIN_HORIZONTAL, DISPLAY_MARGIN_TOP,
     DISPLAY_PREFIX_MIN_WIDTH, DISPLAY_ROW_MIN_HEIGHT, DISPLAY_ROW_PREFIXES, DUAL_LABEL_TOP_ACTIVE,
     DUAL_LABEL_TOP_DARK_REST, DUAL_LABEL_TOP_LIGHT_REST, ERROR_NOTICE_BOX_HEIGHT, FONT_SIZE_BIT,
-    FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN, FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_ERROR_NOTICE,
-    FONT_SIZE_FORMAT_INDICATOR, FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS, LIGHT_BUTTON_ACTIVE,
-    LIGHT_BUTTON_BG_GTK, LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX,
-    LIGHT_DISPLAY_SEPARATOR, LIGHT_ERROR_TEXT, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG,
-    ORANGE_OPERATOR_ACTIVE, ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome,
-    PendingState, SCI_SLOTS, SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT,
-    SECOND_BUTTON_DARK_ACTIVE_BG, SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG,
-    SECOND_BUTTON_REST_HOVER, SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32,
-    WINDOW_HEIGHT_SCIENTIFIC_I32, WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32,
-    WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_WIDTH_STANDARD_I32, action_to_op,
-    angle_button_spec_for_mode, base_button_specs, bit_op_button_specs, capsule_button_specs,
-    compute_display_rows, hex_button_specs, key_to_action, keypad_button_specs,
-    memory_button_specs_for_mode, next_angle_mode, option_key_to_action,
-    scientific_action_for_slot, second_button_spec_for_mode, toggle_button_spec,
+    FONT_SIZE_CAPSULE, FONT_SIZE_DISPLAY_MAIN, FONT_SIZE_DISPLAY_PREFIX, FONT_SIZE_DUAL_PRIMARY,
+    FONT_SIZE_DUAL_SECONDARY, FONT_SIZE_ERROR_NOTICE, FONT_SIZE_FORMAT_INDICATOR,
+    FONT_SIZE_STACK_LABEL, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM, FONT_WEIGHT_REGULAR,
+    FONT_WEIGHT_SEMIBOLD, KEY_PRESS_FLASH_MS, LIGHT_BUTTON_ACTIVE, LIGHT_BUTTON_BG_GTK,
+    LIGHT_BUTTON_BORDER, LIGHT_BUTTON_HOVER, LIGHT_DISPLAY_PREFIX, LIGHT_DISPLAY_SEPARATOR,
+    LIGHT_ERROR_TEXT, LIGHT_MENU_BUTTON_BG, LIGHT_WINDOW_BG, ORANGE_OPERATOR_ACTIVE,
+    ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
+    SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
+    SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
+    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
+    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
+    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
+    bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
+    key_to_action, keypad_button_specs, memory_button_specs_for_mode, next_angle_mode,
+    option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
+    toggle_button_spec,
 };
 
 /// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
@@ -152,7 +153,8 @@ button.calc-btn.menu-btn:hover {{
 }}
 
 /* Pulsanti base */
-button.calc-btn {{
+button.calc-btn,
+button.calc-btn.sci-btn {{
     border-radius: {radius_std:.0}px;
     border: none;
     background-image: none;
@@ -163,15 +165,18 @@ button.calc-btn {{
     padding: 0;
 }}
 
-button.calc-btn:hover {{
+button.calc-btn:hover,
+button.calc-btn.sci-btn:hover {{
     background-color: {dark_btn_hov};
 }}
 
-button.calc-btn:active {{
+button.calc-btn:active,
+button.calc-btn.sci-btn:active {{
     background-color: {dark_btn_act};
 }}
 
-button.calc-btn label {{
+button.calc-btn label,
+button.calc-btn.sci-btn label {{
     color: {white};
 }}
 
@@ -228,12 +233,25 @@ button.calc-btn.capsule-btn label {{
     font-size: {font_cap:.0}px;
 }}
 
-/* Tasti scientifici (76x56, due etichette stabili) */
+/* Tasti scientifici (due etichette stabili, corpi derivati dalla tavola) */
 button.calc-btn.sci-btn {{
     min-width: 76px;
-    min-height: 56px;
     border-radius: {radius_std:.0}px;
     padding: 0;
+}}
+
+button.calc-btn.sci-btn label.dual-primary,
+button.calc-btn label.dual-primary {{
+    font-size: {font_dual_primary:.0}px;
+    padding: 0;
+    margin: 0;
+}}
+
+button.calc-btn.sci-btn label.dual-secondary,
+button.calc-btn label.dual-secondary {{
+    font-size: {font_dual_secondary:.0}px;
+    padding: 0;
+    margin: 0;
 }}
 
 /* Commutatore angolare Deg/Rad/Grad ({angle_w:.0}x28). La misura viene dalla tavola (9m2g):
@@ -347,22 +365,26 @@ window.theme-light, .theme-light .main-container, .theme-light.background {{
     background-color: {light_sep};
 }}
 
-.theme-light button.calc-btn {{
+.theme-light button.calc-btn,
+.theme-light button.calc-btn.sci-btn {{
     background-color: {light_btn_bg};
     color: {black};
     border: {btn_border_w:.0}px solid {light_btn_border};
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }}
 
-.theme-light button.calc-btn:hover {{
+.theme-light button.calc-btn:hover,
+.theme-light button.calc-btn.sci-btn:hover {{
     background-color: {light_btn_hov};
 }}
 
-.theme-light button.calc-btn:active {{
+.theme-light button.calc-btn:active,
+.theme-light button.calc-btn.sci-btn:active {{
     background-color: {light_btn_act};
 }}
 
-.theme-light button.calc-btn label {{
+.theme-light button.calc-btn label,
+.theme-light button.calc-btn.sci-btn label {{
     color: {black};
 }}
 
@@ -554,6 +576,8 @@ button.calc-btn.font-9 label {{
         box_error = ERROR_NOTICE_BOX_HEIGHT,
         font_cap = FONT_SIZE_CAPSULE,
         font_bit = FONT_SIZE_BIT,
+        font_dual_primary = FONT_SIZE_DUAL_PRIMARY,
+        font_dual_secondary = FONT_SIZE_DUAL_SECONDARY,
         radius_disp_x = CORNER_RADIUS_DISPLAY_ROW_X,
         radius_menu = CORNER_RADIUS_MENU,
         radius_std = CORNER_RADIUS_STANDARD,
@@ -616,9 +640,11 @@ pub fn update_dual_label_styled(
     };
 
     let top_weight = if is_second { "weight=\"bold\"" } else { "" };
+    let top_size = (FONT_SIZE_DUAL_SECONDARY * 1024.0) as u32;
+    let bot_size = (FONT_SIZE_DUAL_PRIMARY * 1024.0) as u32;
     let top_markup =
-        format!("<span size=\"11000\" color=\"{top_color}\" {top_weight}>{top_text}</span>");
-    let bot_markup = format!("<span size=\"16000\" color=\"{bot_color}\">{bot_text}</span>");
+        format!("<span size=\"{top_size}\" color=\"{top_color}\" {top_weight}>{top_text}</span>");
+    let bot_markup = format!("<span size=\"{bot_size}\" color=\"{bot_color}\">{bot_text}</span>");
 
     if let Some(child) = btn.child()
         && let Ok(vbox) = child.downcast::<gtk4::Box>()
@@ -635,15 +661,24 @@ pub fn update_dual_label_styled(
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     vbox.set_valign(gtk4::Align::Center);
     vbox.set_halign(gtk4::Align::Center);
+    vbox.set_margin_top(0);
+    vbox.set_margin_bottom(0);
+    vbox.set_spacing(0);
 
     let top_lbl = gtk4::Label::new(None);
+    top_lbl.add_css_class("dual-secondary");
     top_lbl.set_use_markup(true);
     top_lbl.set_justify(gtk4::Justification::Center);
+    top_lbl.set_margin_top(0);
+    top_lbl.set_margin_bottom(0);
     top_lbl.set_markup(&top_markup);
 
     let bot_lbl = gtk4::Label::new(None);
+    bot_lbl.add_css_class("dual-primary");
     bot_lbl.set_use_markup(true);
     bot_lbl.set_justify(gtk4::Justification::Center);
+    bot_lbl.set_margin_top(0);
+    bot_lbl.set_margin_bottom(0);
     bot_lbl.set_markup(&bot_markup);
 
     vbox.append(&top_lbl);

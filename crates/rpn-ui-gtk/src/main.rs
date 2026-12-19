@@ -1329,7 +1329,8 @@ button.calc-btn.menu-btn:hover {
 }
 
 /* Pulsanti base */
-button.calc-btn {
+button.calc-btn,
+button.calc-btn.sci-btn {
     border-radius: 12px;
     border: none;
     background-image: none;
@@ -1340,15 +1341,18 @@ button.calc-btn {
     padding: 0;
 }
 
-button.calc-btn:hover {
+button.calc-btn:hover,
+button.calc-btn.sci-btn:hover {
     background-color: #48484a;
 }
 
-button.calc-btn:active {
+button.calc-btn:active,
+button.calc-btn.sci-btn:active {
     background-color: #636366;
 }
 
-button.calc-btn label {
+button.calc-btn label,
+button.calc-btn.sci-btn label {
     color: #ffffff;
 }
 
@@ -1405,12 +1409,25 @@ button.calc-btn.capsule-btn label {
     font-size: 12px;
 }
 
-/* Tasti scientifici (76x56, due etichette stabili) */
+/* Tasti scientifici (due etichette stabili, corpi derivati dalla tavola) */
 button.calc-btn.sci-btn {
     min-width: 76px;
-    min-height: 56px;
     border-radius: 12px;
     padding: 0;
+}
+
+button.calc-btn.sci-btn label.dual-primary,
+button.calc-btn label.dual-primary {
+    font-size: 21px;
+    padding: 0;
+    margin: 0;
+}
+
+button.calc-btn.sci-btn label.dual-secondary,
+button.calc-btn label.dual-secondary {
+    font-size: 14px;
+    padding: 0;
+    margin: 0;
 }
 
 /* Commutatore angolare Deg/Rad/Grad (40x28). La misura viene dalla tavola (9m2g):
@@ -1524,22 +1541,26 @@ window.theme-light, .theme-light .main-container, .theme-light.background {
     background-color: #d1d1d6;
 }
 
-.theme-light button.calc-btn {
+.theme-light button.calc-btn,
+.theme-light button.calc-btn.sci-btn {
     background-color: #ffffff;
     color: #000000;
     border: 1px solid #d1d1d6;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
-.theme-light button.calc-btn:hover {
+.theme-light button.calc-btn:hover,
+.theme-light button.calc-btn.sci-btn:hover {
     background-color: #e5e5ea;
 }
 
-.theme-light button.calc-btn:active {
+.theme-light button.calc-btn:active,
+.theme-light button.calc-btn.sci-btn:active {
     background-color: #d1d1d6;
 }
 
-.theme-light button.calc-btn label {
+.theme-light button.calc-btn label,
+.theme-light button.calc-btn.sci-btn label {
     color: #000000;
 }
 
@@ -2197,20 +2218,50 @@ button.calc-btn.font-9 label {
         );
     }
 
-    /// Fase 9g: I tasti scientifici hanno altezza minima 56px (non 76px) e padding azzerato
-    /// per non eccedere la dimensione assegnata dalla tavola di geometria condivisa.
+    /// Fase 9g2: I tasti scientifici derivano i corpi da FONT_SIZE_DUAL_PRIMARY (21px) e
+    /// FONT_SIZE_DUAL_SECONDARY (14px) e NON hanno un min-height maggiore di 42px.
     #[test]
-    fn test_fase_9g_scientific_button_css_rules_and_dimensions() {
+    fn test_fase_9g2_scientific_button_css_rules_and_dimensions() {
+        let expected_prim = format!("font-size: {:.0}px;", rpn_layout::FONT_SIZE_DUAL_PRIMARY);
+        let expected_sec = format!("font-size: {:.0}px;", rpn_layout::FONT_SIZE_DUAL_SECONDARY);
+
         assert!(
-            crate::ui::CSS_DATA.contains("button.calc-btn.sci-btn {\n    min-width: 76px;\n    min-height: 56px;\n    border-radius: 12px;\n    padding: 0;\n}"),
-            "I tasti scientifici devono avere min-height: 56px e padding: 0"
+            crate::ui::CSS_DATA.contains(&format!("label.dual-primary {{\n    {expected_prim}")),
+            "Il CSS deve contenere la regola per label.dual-primary con {expected_prim}"
         );
         assert!(
-            !crate::ui::CSS_DATA.contains(
-                "min-height: 76px;\n    border-radius: 12px;\n}\n\n/* Commutatore angolare"
-            ),
-            "I tasti scientifici NON devono avere min-height: 76px"
+            crate::ui::CSS_DATA.contains(&format!("label.dual-secondary {{\n    {expected_sec}")),
+            "Il CSS deve contenere la regola per label.dual-secondary con {expected_sec}"
         );
+
+        // Se sci-btn definisce min-height, esso non deve eccedere 42px (e non deve avere 56px né 76px)
+        if let Some(pos) = crate::ui::CSS_DATA.find("button.calc-btn.sci-btn {") {
+            let block = &crate::ui::CSS_DATA[pos..pos + 200.min(crate::ui::CSS_DATA.len() - pos)];
+            if let Some(end) = block.find('}') {
+                let rule = &block[..end];
+                assert!(
+                    !rule.contains("min-height: 56px"),
+                    "I tasti scientifici NON devono avere min-height: 56px"
+                );
+                assert!(
+                    !rule.contains("min-height: 76px"),
+                    "I tasti scientifici NON devono avere min-height: 76px"
+                );
+                if let Some(mh_idx) = rule.find("min-height:") {
+                    let val_part = &rule[mh_idx + 11..];
+                    let digits: String = val_part
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect();
+                    if let Ok(v) = digits.parse::<u32>() {
+                        assert!(
+                            v <= 42,
+                            "min-height di sci-btn ({v}px) non deve superare 42px"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Fase 9g: Controllo geometrico dei 12 tasti scientifici nel layout:
