@@ -820,6 +820,8 @@ pub struct AppState {
     pub window_chrome_known: Cell<bool>,
     /// Ultimi valori passati a `set_default_size` (servono a calibrare la cornice).
     pub last_default_request: Cell<(i32, i32)>,
+    /// Vero quando un idle di lettura della misura del contenuto e' gia' in coda.
+    pub resize_idle_pending: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -1107,6 +1109,7 @@ impl AppController {
             window_chrome: Cell::new((0, 0)),
             window_chrome_known: Cell::new(false),
             last_default_request: Cell::new((0, 0)),
+            resize_idle_pending: Cell::new(false),
         }))
     }
 
@@ -1289,10 +1292,14 @@ impl AppController {
             }
             return;
         }
-        // Dimensione fuori proporzione (trascinamento in corso): si usa il lato piu' stretto
-        // cosi' l'interfaccia resta intera, e a trascinamento fermo il timer riporta la finestra
-        // all'aspetto della vista (Fase 0.9.3).
-        let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
+        // Dimensione fuori proporzione (trascinamento in corso): la scala segue il lato che si
+        // sta trascinando (lo stesso che guidera' la correzione), cosi' l'interfaccia segue il
+        // mouse invece di restare ferma fino alla fine del trascinamento; l'altro lato viene
+        // adeguato quando il trascinamento si ferma (timer) e puo' sporgere nel frattempo
+        // (lo ScrolledWindow taglia). Fase 0.9.5.
+        let s =
+            crate::placement::aspect_target_from_baseline(mode, self.0.settled_content.get(), w, h)
+                .scale;
         if (s.factor() - self.scale().factor()).abs() >= 0.0005 {
             self.apply_scale(s);
         }
@@ -1316,7 +1323,7 @@ impl AppController {
         }
         let ctrl = self.clone();
         let source_id =
-            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            glib::timeout_add_local_once(std::time::Duration::from_millis(180), move || {
                 *ctrl.0.settle_timer.borrow_mut() = None;
                 ctrl.apply_aspect_settle();
             });
@@ -3079,8 +3086,15 @@ pub fn build_ui(
     let schedule_resize: Rc<dyn Fn()> = Rc::new({
         let ctrl = controller.clone();
         move || {
+            // Un solo idle in coda: gli eventi di layout arrivano a raffica durante il
+            // trascinamento e questo legge sempre l'ultima misura, senza accodare lavoro.
+            if ctrl.0.resize_idle_pending.get() {
+                return;
+            }
+            ctrl.0.resize_idle_pending.set(true);
             let ctrl2 = ctrl.clone();
             glib::idle_add_local_once(move || {
+                ctrl2.0.resize_idle_pending.set(false);
                 let w = ctrl2.0.widgets.stage_scroller.width();
                 let h = ctrl2.0.widgets.stage_scroller.height();
                 ctrl2.handle_content_resize(w, h);
