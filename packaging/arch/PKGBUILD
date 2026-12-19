@@ -17,8 +17,8 @@ makedepends=('rust' 'cargo')
 options=('!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/smanelli/RPN/archive/refs/tags/v$pkgver.tar.gz")
 # Impronta del tarball del tag, calcolata con sha256sum sull'archivio che GitHub genera per
-# v0.8.0. Va aggiornata a ogni versione: e' il legame fra il pacchetto e la sorgente dichiarata.
-sha256sums=('f9d64fa7eb27a09fbce5de85ceec386072120780abffba314ca2591f186e6089')
+# v0.8.1. Va aggiornata a ogni versione: e' il legame fra il pacchetto e la sorgente dichiarata.
+sha256sums=('a30fc7195f82f4253e2738ee488af5e24b3c21fda9212ed5c7a898b34074acf2')
 
 build() {
   cd "RPN-$pkgver"
