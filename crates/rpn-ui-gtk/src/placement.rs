@@ -15,8 +15,12 @@ use rpn_layout::{
 };
 
 /// Larghezza base di riferimento del contenuto della finestra standard a scala 1x (Fase 10d).
+///
+/// E' la larghezza della finestra dalla tavola (`WINDOW_WIDTH_STANDARD`, 528): i tasti vanno
+/// da x=16 a x=512 e il margine destro di 16 sta dentro i 528. Un 512 fisso qui faceva
+/// sparire il margine destro appena la finestra veniva ridimensionata.
 #[allow(dead_code)]
-pub const BASE_CONTENT_WIDTH: f64 = 512.0;
+pub const BASE_CONTENT_WIDTH: f64 = rpn_layout::WINDOW_WIDTH_STANDARD;
 
 /// Altezza base di riferimento del contenuto della finestra standard a scala 1x (Fase 10d).
 #[allow(dead_code)]
@@ -47,8 +51,8 @@ impl Rect {
 
 /// Calcola il fattore di scala dell'interfaccia a partire dalle dimensioni del contenuto della finestra (Fase 10d).
 ///
-/// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni standard 512×660:
-/// la scala risultante è `min(w / 512.0, h / 660.0)`, con clamping all'intervallo `[Scale::MIN, Scale::MAX]`.
+/// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni standard 528×660:
+/// la scala risultante è `min(w / 528.0, h / 660.0)`, con clamping all'intervallo `[Scale::MIN, Scale::MAX]`.
 #[allow(dead_code)]
 #[must_use]
 pub fn scale_for_content_size(w: f64, h: f64) -> Scale {
@@ -465,24 +469,47 @@ mod tests {
         }
     }
 
+    /// Fase 10d (correzione): la larghezza base e' quella della finestra dalla tavola (528), non
+    /// 512, e il margine destro di 16 pt sopravvive alla scala.
+    #[test]
+    fn test_fase_10d_base_width_dalla_tavola_e_margine_destro() {
+        assert_eq!(BASE_CONTENT_WIDTH, rpn_layout::WINDOW_WIDTH_STANDARD);
+        assert_eq!(BASE_CONTENT_WIDTH, 528.0);
+        assert_eq!(scale_for_content_size(528.0, 660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(792.0, 990.0), Scale::new(1.5));
+        for s in [Scale::ONE, Scale::new(1.5), Scale::new(0.75)] {
+            let rightmost = key_rects_for_view_scaled(ViewMode::Standard, s)
+                .iter()
+                .map(|(_, r)| r.x + r.width)
+                .fold(0.0_f64, f64::max);
+            let win_w = s.apply(BASE_CONTENT_WIDTH);
+            assert!(
+                (win_w - rightmost - s.apply(16.0)).abs() < 1e-6,
+                "a scala {:?}: finestra {win_w}, ultimo tasto a {rightmost}, margine {}",
+                s.factor(),
+                win_w - rightmost
+            );
+        }
+    }
+
     /// Fase 10d: calcolo della scala da larghezza e altezza del contenuto della finestra.
     ///
-    /// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni base 512×660:
-    /// `s = min(content_w / 512, content_h / 660)` con clamping tra 0.6 e 2.5.
+    /// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni base 528×660:
+    /// `s = min(content_w / 528, content_h / 660)` con clamping tra 0.6 e 2.5.
     #[test]
     fn test_fase_10d_scale_for_content_size() {
-        // 1. Dimensioni base 512x660 producono esattamente scala 1.0
-        let s_1x = scale_for_content_size(512.0, 660.0);
+        // 1. Dimensioni base 528x660 producono esattamente scala 1.0
+        let s_1x = scale_for_content_size(528.0, 660.0);
         assert_eq!(s_1x, Scale::ONE);
         assert_eq!(s_1x.factor(), 1.0);
 
-        // 2. Proporzioni 1.5x (768x990) producono scala 1.5
-        let s_1_5x = scale_for_content_size(768.0, 990.0);
+        // 2. Proporzioni 1.5x (792x990) producono scala 1.5
+        let s_1_5x = scale_for_content_size(792.0, 990.0);
         assert_eq!(s_1_5x, Scale::new(1.5));
         assert_eq!(s_1_5x.factor(), 1.5);
 
-        // 3. Aspetto rotto verticale (768x1200): la scala è vincolata dalla larghezza (min tra 1.5 e 1.818...)
-        let s_rotto_h = scale_for_content_size(768.0, 1200.0);
+        // 3. Aspetto rotto verticale (792x1200): la scala è vincolata dalla larghezza (min tra 1.5 e 1.818...)
+        let s_rotto_h = scale_for_content_size(792.0, 1200.0);
         assert_eq!(s_rotto_h, Scale::new(1.5));
         assert_eq!(s_rotto_h.factor(), 1.5);
 
@@ -501,18 +528,18 @@ mod tests {
         // 7. Valori non positivi o degeneri ricadono su Scale::ONE (nessun crash né divisione per zero)
         assert_eq!(scale_for_content_size(0.0, 0.0), Scale::ONE);
         assert_eq!(scale_for_content_size(-500.0, 660.0), Scale::ONE);
-        assert_eq!(scale_for_content_size(512.0, -660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(528.0, -660.0), Scale::ONE);
         assert_eq!(scale_for_content_size(f64::NAN, 660.0), Scale::ONE);
 
         // 8. Test con scale_for_content_size_and_mode per Scientifica (base_h = 780) e Programmatore (base_h = 840)
-        let s_sci = scale_for_content_size_and_mode(ViewMode::Scientific, 512.0, 780.0);
+        let s_sci = scale_for_content_size_and_mode(ViewMode::Scientific, 528.0, 780.0);
         assert_eq!(s_sci, Scale::ONE);
-        let s_sci_1_5 = scale_for_content_size_and_mode(ViewMode::Scientific, 768.0, 1170.0);
+        let s_sci_1_5 = scale_for_content_size_and_mode(ViewMode::Scientific, 792.0, 1170.0);
         assert_eq!(s_sci_1_5, Scale::new(1.5));
 
-        let s_prog = scale_for_content_size_and_mode(ViewMode::Programmer, 512.0, 840.0);
+        let s_prog = scale_for_content_size_and_mode(ViewMode::Programmer, 528.0, 840.0);
         assert_eq!(s_prog, Scale::ONE);
-        let s_prog_1_5 = scale_for_content_size_and_mode(ViewMode::Programmer, 768.0, 1260.0);
+        let s_prog_1_5 = scale_for_content_size_and_mode(ViewMode::Programmer, 792.0, 1260.0);
         assert_eq!(s_prog_1_5, Scale::new(1.5));
     }
 
