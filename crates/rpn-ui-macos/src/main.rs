@@ -39,10 +39,10 @@ mod macos {
         NSFont, NSFontAttributeName, NSFontWeightRegular, NSForegroundColorAttributeName,
         NSLineBreakMode, NSMenu, NSMenuItem, NSMutableParagraphStyle,
         NSParagraphStyleAttributeName, NSPasteboard, NSPasteboardTypeString, NSResponder,
-        NSTextAlignment, NSTextField, NSView, NSWindow, NSWindowStyleMask,
+        NSTextAlignment, NSTextField, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
     };
     use objc2_foundation::{
-        MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSObject,
+        MainThreadMarker, NSAttributedString, NSMutableAttributedString, NSNotification, NSObject,
         NSObjectNSDelayedPerforming, NSObjectProtocol, NSPoint, NSRange, NSRect, NSSize, NSString,
         NSUserDefaults, ns_string,
     };
@@ -53,6 +53,203 @@ mod macos {
         format_register_value, int_value_for_bits, parse_register_value,
     };
     pub use rpn_layout::*;
+
+    /// Larghezza base di riferimento del contenuto della finestra a scala 1x (Fase 10c).
+    pub const BASE_CONTENT_WIDTH: f64 = 512.0;
+
+    /// Altezza base di riferimento del contenuto della finestra standard a scala 1x (Fase 10c).
+    pub const BASE_CONTENT_HEIGHT: f64 = 660.0;
+
+    /// Calcola il fattore di scala dell'interfaccia a partire dalle dimensioni del contenuto della finestra.
+    ///
+    /// L'aspetto dell'interfaccia è bloccato sulle proporzioni base:
+    /// la scala risultante è `min(w / 512.0, h / 660.0)`, con clamping all'intervallo `[Scale::MIN, Scale::MAX]`.
+    #[must_use]
+    pub fn scale_for_content_size(w: f64, h: f64) -> Scale {
+        if w <= 0.0 || h <= 0.0 {
+            return Scale::ONE;
+        }
+        let factor = (w / BASE_CONTENT_WIDTH).min(h / BASE_CONTENT_HEIGHT);
+        Scale::new(factor)
+    }
+
+    /// Calcola il fattore di scala considerando l'altezza base specifica della vista (Standard, Scientific, Programmer).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn scale_for_content_size_and_mode(mode: ViewMode, w: f64, h: f64) -> Scale {
+        if w <= 0.0 || h <= 0.0 {
+            return Scale::ONE;
+        }
+        let base_h = match mode {
+            ViewMode::Standard => 660.0,
+            ViewMode::Scientific => 780.0,
+            ViewMode::Programmer => 840.0,
+        };
+        let factor = (w / BASE_CONTENT_WIDTH).min(h / base_h);
+        Scale::new(factor)
+    }
+
+    /// Converte un `rpn_layout::scale::Rect` geometrico puro in un `NSRect` di AppKit/Foundation.
+    #[inline]
+    #[must_use]
+    pub fn to_nsrect(r: Rect) -> NSRect {
+        NSRect::new(NSPoint::new(r.x, r.y), NSSize::new(r.width, r.height))
+    }
+
+    /// Calcola il rettangolo geometrico scalato per la specifica di un pulsante.
+    #[inline]
+    #[must_use]
+    pub fn frame_per(spec: &ButtonSpec, scale: Scale) -> Rect {
+        Rect::new(
+            scale.apply(spec.x),
+            scale.apply(spec.y),
+            scale.apply(spec.width),
+            scale.apply(spec.height),
+        )
+    }
+
+    /// Restituisce la dimensione del font scalata per la dimensione base specificata.
+    #[allow(dead_code)]
+    #[inline]
+    #[must_use]
+    pub fn scaled_font_size(base_pt: f64, scale: Scale) -> f64 {
+        scale.apply(base_pt)
+    }
+
+    /// Calcola il rettangolo geometrico scalato per una riga del display (X, Y, Z o T).
+    #[must_use]
+    pub fn display_row_frame(mode: ViewMode, row_idx: usize, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = mode.display_rows();
+        let y = display_rows[row_idx.min(3)];
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(y),
+            scale.apply(display_width),
+            scale.apply(31.0),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per l'etichetta identificativa di riga (X:, Y:, Z:, T:).
+    #[must_use]
+    pub fn display_label_frame(mode: ViewMode, row_idx: usize, scale: Scale) -> Rect {
+        let display_rows = mode.display_rows();
+        let y = display_rows[row_idx.min(3)];
+        Rect::new(
+            scale.apply(20.0),
+            scale.apply(y),
+            scale.apply(32.0),
+            scale.apply(31.0),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per l'etichetta del contatore dello stack (`STACK: n`).
+    #[must_use]
+    pub fn stack_label_frame(mode: ViewMode, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = mode.display_rows();
+        let y = display_rows[3] + 31.0 + 4.0;
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(y),
+            scale.apply(display_width - 20.0),
+            scale.apply(18.0),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per l'etichetta dell'indicatore di memoria (`M`).
+    #[must_use]
+    pub fn memory_label_frame(mode: ViewMode, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = mode.display_rows();
+        let y = display_rows[3] + 31.0 + 4.0;
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(y),
+            scale.apply(display_width),
+            scale.apply(18.0),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per l'etichetta dell'indicatore di formato (es. `FIX 2`).
+    #[must_use]
+    pub fn format_label_frame(mode: ViewMode, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = mode.display_rows();
+        let y = display_rows[3] + 31.0 + 4.0;
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(y),
+            scale.apply(display_width - 100.0),
+            scale.apply(18.0),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per l'etichetta della fascia del messaggio d'errore.
+    #[must_use]
+    pub fn error_label_frame(mode: ViewMode, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_rows = mode.display_rows();
+        let y = display_rows[3] + 31.0 + 4.0;
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(y),
+            scale.apply(display_width),
+            scale.apply(ERROR_NOTICE_BOX_HEIGHT as f64),
+        )
+    }
+
+    /// Calcola il rettangolo geometrico scalato per uno dei separatori orizzontali del display.
+    #[must_use]
+    pub fn separator_frame(mode: ViewMode, sep_idx: usize, scale: Scale) -> Rect {
+        let display_width = if mode == ViewMode::Standard {
+            DISPLAY_WIDTH_STANDARD
+        } else {
+            DISPLAY_WIDTH_SCIENTIFIC
+        };
+        let display_base_y = mode.display_base_y();
+        let sep_y = display_base_y + (sep_idx + 1) as f64 * 31.0;
+        Rect::new(
+            scale.apply(16.0),
+            scale.apply(sep_y),
+            scale.apply(display_width),
+            scale.apply(1.0).max(1.0),
+        )
+    }
+
+    /// Configura l'aspect ratio e i limiti minimo/massimo di dimensione della finestra per la vista specificata.
+    pub fn update_window_aspect_and_limits(window: &NSWindow, mode: ViewMode) {
+        let base_h = match mode {
+            ViewMode::Standard => 660.0,
+            ViewMode::Scientific => 780.0,
+            ViewMode::Programmer => 840.0,
+        };
+        window.setContentAspectRatio(NSSize::new(BASE_CONTENT_WIDTH, base_h));
+        let min_s = Scale::MIN;
+        let max_s = Scale::MAX;
+        window.setContentMinSize(NSSize::new(BASE_CONTENT_WIDTH * min_s, base_h * min_s));
+        window.setContentMaxSize(NSSize::new(BASE_CONTENT_WIDTH * max_s, base_h * max_s));
+    }
 
     /// Misura la larghezza renderizzata di una stringa con NSFont di dimensione specificata.
     #[cfg(test)]
@@ -772,18 +969,15 @@ mod macos {
         }
     }
 
-    /// Crea il titolo attribuito a due righe per un tasto scientifico:
-    /// Crea il titolo attribuito a due righe per un tasto scientifico:
-    /// funzione livello 2 (14 pt, giallo a contrasto garantito WCAG AA, sopra) e funzione livello 1 (21 pt, sotto).
-    /// Lo scambio di enfasi (colore e peso) dipende da `is_second`:
-    /// - `is_second == false`: livello 1 a colore pieno, livello 2 giallo di sistema attenuato (~70% opacità in scuro, 100% in chiaro per contrasto >= 4.5);
-    /// - `is_second == true`: livello 2 giallo di sistema/ocra scuro pieno e in grassetto, livello 1 attenuato (~45% opacità).
+    /// Crea il titolo attribuito a due righe per un tasto scientifico con il fattore di scala specificato:
+    /// funzione livello 2 (14 pt * scale, giallo a contrasto garantito WCAG AA, sopra) e funzione livello 1 (21 pt * scale, sotto).
     #[must_use]
-    pub fn make_scientific_attributed_title(
+    pub fn make_scientific_attributed_title_scaled(
         top_text: &str,
         bot_text: &str,
         is_second: bool,
         is_dark: bool,
+        scale: Scale,
     ) -> Retained<NSAttributedString> {
         let top_ns = NSString::from_str(top_text);
         let bot_ns = NSString::from_str(bot_text);
@@ -804,24 +998,27 @@ mod macos {
         let top_range = NSRange::new(0, top_len);
         let bot_range = NSRange::new(top_len + 1, bot_len);
 
+        let top_font_size = scale.apply(FONT_SIZE_DUAL_SECONDARY as f64);
+        let bot_font_size = scale.apply(FONT_SIZE_DUAL_PRIMARY as f64);
+
         let (font_top, color_top, font_bot, color_bot) = if is_second {
-            let ft = NSFont::boldSystemFontOfSize(14.0);
+            let ft = NSFont::boldSystemFontOfSize(top_font_size);
             let ct = if is_dark {
                 second_label_dark_color()
             } else {
                 second_label_light_color()
             };
-            let fb = NSFont::systemFontOfSize(21.0);
+            let fb = NSFont::systemFontOfSize(bot_font_size);
             let cb = NSColor::labelColor().colorWithAlphaComponent(0.45);
             (ft, ct, fb, cb)
         } else {
-            let ft = NSFont::systemFontOfSize(14.0);
+            let ft = NSFont::systemFontOfSize(top_font_size);
             let ct = if is_dark {
                 second_label_dark_color().colorWithAlphaComponent(DARK_SECOND_REST_ALPHA)
             } else {
                 second_label_light_color().colorWithAlphaComponent(LIGHT_SECOND_REST_ALPHA)
             };
-            let fb = NSFont::systemFontOfSize(21.0);
+            let fb = NSFont::systemFontOfSize(bot_font_size);
             let cb = NSColor::labelColor();
             (ft, ct, fb, cb)
         };
@@ -837,6 +1034,40 @@ mod macos {
         Retained::into_super(attr)
     }
 
+    /// Crea il titolo attribuito a due righe per un tasto scientifico:
+    /// funzione livello 2 (14 pt, giallo a contrasto garantito WCAG AA, sopra) e funzione livello 1 (21 pt, sotto).
+    /// Lo scambio di enfasi (colore e peso) dipende da `is_second`:
+    /// - `is_second == false`: livello 1 a colore pieno, livello 2 giallo di sistema attenuato (~70% opacità in scuro, 100% in chiaro per contrasto >= 4.5);
+    /// - `is_second == true`: livello 2 giallo di sistema/ocra scuro pieno e in grassetto, livello 1 attenuato (~45% opacità).
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn make_scientific_attributed_title(
+        top_text: &str,
+        bot_text: &str,
+        is_second: bool,
+        is_dark: bool,
+    ) -> Retained<NSAttributedString> {
+        make_scientific_attributed_title_scaled(top_text, bot_text, is_second, is_dark, Scale::ONE)
+    }
+
+    /// Crea il titolo attribuito a due righe per un tasto scientifico risolvendo l'apparenza e la scala specificate.
+    #[must_use]
+    pub fn make_scientific_attributed_title_for_appearance_scaled(
+        top_text: &str,
+        bot_text: &str,
+        is_second: bool,
+        appearance: &NSAppearance,
+        scale: Scale,
+    ) -> Retained<NSAttributedString> {
+        make_scientific_attributed_title_scaled(
+            top_text,
+            bot_text,
+            is_second,
+            is_dark_appearance(appearance),
+            scale,
+        )
+    }
+
     /// Crea il titolo attribuito a due righe per un tasto scientifico risolvendo l'apparenza specificata.
     #[must_use]
     pub fn make_scientific_attributed_title_for_appearance(
@@ -845,11 +1076,12 @@ mod macos {
         is_second: bool,
         appearance: &NSAppearance,
     ) -> Retained<NSAttributedString> {
-        make_scientific_attributed_title(
+        make_scientific_attributed_title_for_appearance_scaled(
             top_text,
             bot_text,
             is_second,
-            is_dark_appearance(appearance),
+            appearance,
+            Scale::ONE,
         )
     }
 
@@ -902,6 +1134,7 @@ mod macos {
         pub(crate) programmer_base_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) programmer_bit_buttons: RefCell<Vec<Retained<NSButton>>>,
         pub(crate) view_mode_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
+        pub(crate) scale: RefCell<Scale>,
         pub(crate) appearance_mode: RefCell<AppearanceMode>,
         pub(crate) appearance_menu_item: RefCell<Option<Retained<NSMenuItem>>>,
     }
@@ -927,6 +1160,14 @@ mod macos {
                 _sender: &NSApplication,
             ) -> bool {
                 true
+            }
+        }
+
+        // SAFETY: `NSWindowDelegate` non ha requisiti di sicurezza particolari.
+        unsafe impl NSWindowDelegate for RpnController {
+            #[unsafe(method(windowDidResize:))]
+            fn window_did_resize(&self, _notification: &NSNotification) {
+                self.handle_window_resize();
             }
         }
 
@@ -1644,12 +1885,41 @@ mod macos {
                 programmer_base_buttons: RefCell::new(Vec::new()),
                 programmer_bit_buttons: RefCell::new(Vec::new()),
                 view_mode_menu_item: RefCell::new(None),
+                scale: RefCell::new(Scale::ONE),
                 appearance_mode: RefCell::new(initial_appearance),
                 appearance_menu_item: RefCell::new(None),
             };
             let this = Self::alloc(mtm).set_ivars(ivars);
             // SAFETY: La chiamata a `init` di `NSObject` è corretta e sicura.
             unsafe { msg_send![super(this), init] }
+        }
+
+        /// Restituisce il fattore di scala geometrico corrente dell'interfaccia (default 1.0).
+        #[allow(dead_code)]
+        #[inline]
+        #[must_use]
+        pub fn scale(&self) -> Scale {
+            *self.ivars().scale.borrow()
+        }
+
+        /// Gestisce l'evento di ridimensionamento della finestra ricalcolando la scala geometrica
+        /// dalle dimensioni del contenuto ed eseguendo il passo di layout e ridisegno.
+        pub(crate) fn handle_window_resize(&self) {
+            let scale = if let Some(ref window) = *self.ivars().window.borrow() {
+                let (content_w, content_h) = if let Some(content_view) = window.contentView() {
+                    let bounds = content_view.bounds();
+                    (bounds.size.width, bounds.size.height)
+                } else {
+                    let rect = window.contentLayoutRect();
+                    (rect.size.width, rect.size.height)
+                };
+                scale_for_content_size(content_w, content_h)
+            } else {
+                Scale::ONE
+            };
+            *self.ivars().scale.borrow_mut() = scale;
+            let current_mode = *self.ivars().view_mode.borrow();
+            self.apply_layout(current_mode, scale);
         }
 
         /// Restituisce le quattro etichette di riga nell'ordine dall'alto in basso: T:, Z:, Y:, X:.
@@ -2023,13 +2293,12 @@ mod macos {
                 save_pref_view_mode(new_mode);
             }
 
-            let is_sci = new_mode.is_scientific();
-            let is_prog = new_mode.is_programmer();
+            let current_scale = *self.ivars().scale.borrow();
 
             // 1. Finestra: ridimensiona e conserva l'angolo in alto a sinistra
             if let Some(ref window) = *self.ivars().window.borrow() {
-                let target_width = new_mode.window_width();
-                let target_height = new_mode.window_height();
+                let target_width = current_scale.apply(new_mode.window_width());
+                let target_height = current_scale.apply(new_mode.window_height());
                 let old_frame = window.frame();
                 let top_left = NSPoint::new(
                     old_frame.origin.x,
@@ -2037,26 +2306,35 @@ mod macos {
                 );
                 window.setContentSize(NSSize::new(target_width, target_height));
                 window.setFrameTopLeftPoint(top_left);
+                update_window_aspect_and_limits(window, new_mode);
             }
 
+            self.apply_layout(new_mode, current_scale);
+        }
+
+        /// Esegue il passo di layout geometrico posizionando tutti i widget e aggiornando i font
+        /// in base alla vista e al fattore di scala specificati.
+        pub(crate) fn apply_layout(&self, new_mode: ViewMode, scale: Scale) {
+            let is_sci = new_mode.is_scientific();
+            let is_prog = new_mode.is_programmer();
+
             // 2. Mostra/nascondi i 12 tasti scientifici e posiziona il tasto 2º
+            let sci_specs = scientific_button_specs();
             for (idx, btn) in self.ivars().scientific_buttons.borrow().iter().enumerate() {
                 btn.setHidden(!is_sci);
-                if is_sci && idx < SCI_SLOTS.len() {
-                    let slot = &SCI_SLOTS[idx];
-                    btn.setFrame(NSRect::new(
-                        NSPoint::new(slot.x, slot.y),
-                        NSSize::new(SCI_BUTTON_WIDTH, SCI_BUTTON_HEIGHT),
-                    ));
+                if is_sci && idx < sci_specs.len() {
+                    let spec = &sci_specs[idx];
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
                 }
             }
             if let Some(ref btn) = *self.ivars().second_button.borrow() {
                 btn.setHidden(false);
                 let spec = second_button_spec_for_mode(new_mode);
-                btn.setFrame(NSRect::new(
-                    NSPoint::new(spec.x, spec.y),
-                    NSSize::new(spec.width, spec.height),
-                ));
+                btn.setFrame(to_nsrect(frame_per(&spec, scale)));
+                let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                btn.setFont(Some(&btn_font));
                 btn.setToolTip(Some(&NSString::from_str(spec.tooltip)));
                 update_second_button_appearance(btn, *self.ivars().second_function.borrow());
             }
@@ -2070,118 +2348,125 @@ mod macos {
             for (idx, btn) in keypad_btns.iter().enumerate() {
                 if idx < kp_specs.len() {
                     let spec = &kp_specs[idx];
-                    btn.setFrame(NSRect::new(
-                        NSPoint::new(spec.x, spec.y),
-                        NSSize::new(spec.width, spec.height),
-                    ));
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    if idx != BACKSPACE_BUTTON_INDEX
+                        && idx != DIGIT_1_BUTTON_INDEX
+                        && idx != DIGIT_2_BUTTON_INDEX
+                    {
+                        let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                        btn.setFont(Some(&btn_font));
+                    }
                     btn.setHidden(false);
                 } else {
                     btn.setHidden(true);
                 }
             }
 
-            // 4. Sposta le 5 capsule — dalla tavola, come il tastierino: la posizione non si
-            // ricalcola qui. C'era un 8.0 scritto a mano al posto di CAPSULE_SPACING, e con la
-            // larghezza scesa a 38 le capsule finivano a passo 46 invece di 44 (9m2g).
+            // 4. Sposta le 5 capsule
             let cap_specs = capsule_button_specs_for_mode(new_mode);
             let capsule_btns = self.ivars().capsule_buttons.borrow();
             for (idx, btn) in capsule_btns.iter().enumerate() {
                 if let Some(spec) = cap_specs.get(idx) {
-                    btn.setFrame(NSRect::new(
-                        NSPoint::new(spec.x, spec.y),
-                        NSSize::new(spec.width, spec.height),
-                    ));
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
                 }
             }
 
-            // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−) nella posizione della vista:
-            // nel Programmatore sono raggruppati a destra, dopo i tasti base.
-            let memory_y = new_mode.memory_y();
-            let mem_cols = memory_button_specs_for_mode(new_mode);
+            // 4b. Sposta i 4 tasti di memoria (MS, MR, M+, M−)
+            let mem_specs = memory_button_specs_for_mode(new_mode);
             let mem_btns = self.ivars().memory_buttons.borrow();
             for (idx, btn) in mem_btns.iter().enumerate() {
-                let x = mem_cols[idx].x;
-                btn.setFrame(NSRect::new(
-                    NSPoint::new(x, memory_y),
-                    NSSize::new(MEMORY_BUTTON_WIDTH, MEMORY_BUTTON_HEIGHT),
-                ));
+                if let Some(spec) = mem_specs.get(idx) {
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
+                }
             }
 
             // 5. Sposta e aggiorna il pulsante di commutazione
             let toggle_spec = toggle_button_spec(new_mode);
             if let Some(ref toggle_btn) = *self.ivars().toggle_button.borrow() {
-                toggle_btn.setFrame(NSRect::new(
-                    NSPoint::new(toggle_spec.x, toggle_spec.y),
-                    NSSize::new(toggle_spec.width, toggle_spec.height),
-                ));
+                toggle_btn.setFrame(to_nsrect(frame_per(&toggle_spec, scale)));
+                let btn_font = NSFont::systemFontOfSize(scale.apply(toggle_spec.font_size));
+                toggle_btn.setFont(Some(&btn_font));
                 toggle_btn.setTitle(&NSString::from_str(toggle_spec.title));
                 toggle_btn.setToolTip(Some(&NSString::from_str(toggle_spec.tooltip)));
             }
 
-            // 6. Ridimensiona e posiziona display e separatori
-            let display_width = if new_mode == ViewMode::Standard {
-                DISPLAY_WIDTH_STANDARD
-            } else {
-                DISPLAY_WIDTH_SCIENTIFIC
-            };
-            let display_base_y = new_mode.display_base_y();
-            let display_rows = new_mode.display_rows();
-            self.ivars().display_x.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[0]),
-                NSSize::new(display_width, 31.0),
-            ));
-            self.ivars().display_y.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[1]),
-                NSSize::new(display_width, 31.0),
-            ));
-            self.ivars().display_z.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[2]),
-                NSSize::new(display_width, 31.0),
-            ));
-            self.ivars().display_t.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[3]),
-                NSSize::new(display_width, 31.0),
-            ));
+            // 6. Ridimensiona e posiziona display e separatori con font scalati
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let main_font = NSFont::monospacedDigitSystemFontOfSize_weight(
+                scale.apply(FONT_SIZE_DISPLAY_MAIN as f64),
+                weight,
+            );
+            let label_font = NSFont::monospacedDigitSystemFontOfSize_weight(
+                scale.apply(FONT_SIZE_DISPLAY_PREFIX as f64),
+                weight,
+            );
+            let stack_font = NSFont::systemFontOfSize(scale.apply(FONT_SIZE_STACK_LABEL as f64));
+            let format_font =
+                NSFont::systemFontOfSize(scale.apply(FONT_SIZE_FORMAT_INDICATOR as f64));
+            let error_font = NSFont::systemFontOfSize(scale.apply(FONT_SIZE_ERROR_NOTICE as f64));
 
-            self.ivars().display_label_x.setFrame(NSRect::new(
-                NSPoint::new(20.0, display_rows[0]),
-                NSSize::new(32.0, 31.0),
-            ));
-            self.ivars().display_label_y.setFrame(NSRect::new(
-                NSPoint::new(20.0, display_rows[1]),
-                NSSize::new(32.0, 31.0),
-            ));
-            self.ivars().display_label_z.setFrame(NSRect::new(
-                NSPoint::new(20.0, display_rows[2]),
-                NSSize::new(32.0, 31.0),
-            ));
-            self.ivars().display_label_t.setFrame(NSRect::new(
-                NSPoint::new(20.0, display_rows[3]),
-                NSSize::new(32.0, 31.0),
-            ));
-            self.ivars().stack_label.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
-                NSSize::new(display_width - 20.0, 18.0),
-            ));
-            self.ivars().memory_label.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
-                NSSize::new(display_width, 18.0),
-            ));
-            self.ivars().format_indicator_label.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
-                NSSize::new(display_width - 100.0, 18.0),
-            ));
-            self.ivars().error_label.setFrame(NSRect::new(
-                NSPoint::new(16.0, display_rows[3] + 31.0 + 4.0),
-                NSSize::new(display_width, ERROR_NOTICE_BOX_HEIGHT as f64),
-            ));
+            self.ivars()
+                .display_x
+                .setFrame(to_nsrect(display_row_frame(new_mode, 0, scale)));
+            self.ivars().display_x.setFont(Some(&main_font));
+            self.ivars()
+                .display_y
+                .setFrame(to_nsrect(display_row_frame(new_mode, 1, scale)));
+            self.ivars().display_y.setFont(Some(&main_font));
+            self.ivars()
+                .display_z
+                .setFrame(to_nsrect(display_row_frame(new_mode, 2, scale)));
+            self.ivars().display_z.setFont(Some(&main_font));
+            self.ivars()
+                .display_t
+                .setFrame(to_nsrect(display_row_frame(new_mode, 3, scale)));
+            self.ivars().display_t.setFont(Some(&main_font));
+
+            self.ivars()
+                .display_label_x
+                .setFrame(to_nsrect(display_label_frame(new_mode, 0, scale)));
+            self.ivars().display_label_x.setFont(Some(&label_font));
+            self.ivars()
+                .display_label_y
+                .setFrame(to_nsrect(display_label_frame(new_mode, 1, scale)));
+            self.ivars().display_label_y.setFont(Some(&label_font));
+            self.ivars()
+                .display_label_z
+                .setFrame(to_nsrect(display_label_frame(new_mode, 2, scale)));
+            self.ivars().display_label_z.setFont(Some(&label_font));
+            self.ivars()
+                .display_label_t
+                .setFrame(to_nsrect(display_label_frame(new_mode, 3, scale)));
+            self.ivars().display_label_t.setFont(Some(&label_font));
+
+            self.ivars()
+                .stack_label
+                .setFrame(to_nsrect(stack_label_frame(new_mode, scale)));
+            self.ivars().stack_label.setFont(Some(&stack_font));
+
+            self.ivars()
+                .memory_label
+                .setFrame(to_nsrect(memory_label_frame(new_mode, scale)));
+            self.ivars().memory_label.setFont(Some(&stack_font));
+
+            self.ivars()
+                .format_indicator_label
+                .setFrame(to_nsrect(format_label_frame(new_mode, scale)));
+            self.ivars()
+                .format_indicator_label
+                .setFont(Some(&format_font));
+
+            self.ivars()
+                .error_label
+                .setFrame(to_nsrect(error_label_frame(new_mode, scale)));
+            self.ivars().error_label.setFont(Some(&error_font));
 
             for (idx, sep) in self.ivars().separators.borrow().iter().enumerate() {
-                let sep_y = display_base_y + (idx + 1) as f64 * 31.0;
-                sep.setFrame(NSRect::new(
-                    NSPoint::new(16.0, sep_y),
-                    NSSize::new(display_width, 1.0),
-                ));
+                sep.setFrame(to_nsrect(separator_frame(new_mode, idx, scale)));
             }
 
             // 7. Mostra angle button (presente in tutte le modalità, grigio se non scientifica)
@@ -2189,27 +2474,75 @@ mod macos {
                 btn.setHidden(false);
                 let current_angle = self.ivars().engine.borrow().angle_mode();
                 let angle_spec = angle_button_spec_for_mode(new_mode, current_angle);
-                btn.setFrame(NSRect::new(
-                    NSPoint::new(angle_spec.x, angle_spec.y),
-                    NSSize::new(angle_spec.width, angle_spec.height),
-                ));
+                btn.setFrame(to_nsrect(frame_per(&angle_spec, scale)));
+                let btn_font = NSFont::systemFontOfSize(scale.apply(angle_spec.font_size));
+                btn.setFont(Some(&btn_font));
                 let eff = btn.effectiveAppearance();
                 let is_dark = is_dark_appearance(&eff);
                 update_angle_button_appearance(btn, new_mode, current_angle, is_dark);
             }
 
-            // 8. Mostra/nascondi i widget specifici di Programmer
-            for btn in self.ivars().programmer_hex_buttons.borrow().iter() {
+            // 8. Mostra/nascondi e posiziona i widget specifici di Programmer
+            let all_specs = all_button_specs();
+            for (idx, btn) in self
+                .ivars()
+                .programmer_hex_buttons
+                .borrow()
+                .iter()
+                .enumerate()
+            {
                 btn.setHidden(!is_prog);
+                if is_prog && idx < 6 {
+                    let spec = &all_specs[44 + idx];
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
+                }
             }
-            for btn in self.ivars().programmer_bit_op_buttons.borrow().iter() {
+            for (idx, btn) in self
+                .ivars()
+                .programmer_bit_op_buttons
+                .borrow()
+                .iter()
+                .enumerate()
+            {
                 btn.setHidden(!is_prog);
+                if is_prog && idx < 9 {
+                    let spec = &all_specs[50 + idx];
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
+                }
             }
-            for btn in self.ivars().programmer_base_buttons.borrow().iter() {
+            for (idx, btn) in self
+                .ivars()
+                .programmer_base_buttons
+                .borrow()
+                .iter()
+                .enumerate()
+            {
                 btn.setHidden(!is_prog);
+                if is_prog && idx < 4 {
+                    let spec = &all_specs[59 + idx];
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
+                }
             }
-            for btn in self.ivars().programmer_bit_buttons.borrow().iter() {
+            for (idx, btn) in self
+                .ivars()
+                .programmer_bit_buttons
+                .borrow()
+                .iter()
+                .enumerate()
+            {
                 btn.setHidden(!is_prog);
+                if is_prog && idx < 64 {
+                    let spec = &all_specs[63 + idx];
+                    btn.setFrame(to_nsrect(frame_per(spec, scale)));
+                    let btn_font = NSFont::systemFontOfSize(scale.apply(spec.font_size));
+                    btn.setFont(Some(&btn_font));
+                }
             }
 
             // 9. Aggiorna voce di menu
@@ -2270,56 +2603,64 @@ mod macos {
             self.update_display_with(&engine, &buffer, pending);
         }
 
-        /// Aggiorna l'enfasi visiva delle due etichette nei 12 tasti scientifici.
+        /// Aggiorna l'enfasi visiva delle due etichette nei 12 tasti scientifici con la scala corrente.
         fn update_scientific_titles(&self, is_second: bool) {
+            let scale = *self.ivars().scale.borrow();
             let sci_btns = self.ivars().scientific_buttons.borrow();
             for (idx, btn) in sci_btns.iter().enumerate() {
                 if idx < SCI_SLOTS.len() {
                     let slot = &SCI_SLOTS[idx];
                     let eff = btn.effectiveAppearance();
-                    let attr_title = make_scientific_attributed_title_for_appearance(
+                    let attr_title = make_scientific_attributed_title_for_appearance_scaled(
                         slot.level2_title,
                         slot.level1_title,
                         is_second,
                         &eff,
+                        scale,
                     );
                     btn.setAttributedTitle(&attr_title);
                 }
             }
         }
 
-        /// Aggiorna l'enfasi visiva delle due etichette del tasto ⌫ / CLX.
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto ⌫ / CLX con la scala corrente.
         fn update_backspace_title(&self, is_second: bool) {
+            let scale = *self.ivars().scale.borrow();
             let keypad = self.ivars().keypad_buttons.borrow();
             if keypad.len() > BACKSPACE_BUTTON_INDEX {
                 let btn = &keypad[BACKSPACE_BUTTON_INDEX];
                 let eff = btn.effectiveAppearance();
-                let attr_title =
-                    make_scientific_attributed_title_for_appearance("CLX", "⌫", is_second, &eff);
+                let attr_title = make_scientific_attributed_title_for_appearance_scaled(
+                    "CLX", "⌫", is_second, &eff, scale,
+                );
                 btn.setAttributedTitle(&attr_title);
             }
         }
 
-        /// Aggiorna l'enfasi visiva delle due etichette del tasto 1 / π.
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto 1 / π con la scala corrente.
         fn update_digit1_title(&self, is_second: bool) {
+            let scale = *self.ivars().scale.borrow();
             let keypad = self.ivars().keypad_buttons.borrow();
             if keypad.len() > DIGIT_1_BUTTON_INDEX {
                 let btn = &keypad[DIGIT_1_BUTTON_INDEX];
                 let eff = btn.effectiveAppearance();
-                let attr_title =
-                    make_scientific_attributed_title_for_appearance("π", "1", is_second, &eff);
+                let attr_title = make_scientific_attributed_title_for_appearance_scaled(
+                    "π", "1", is_second, &eff, scale,
+                );
                 btn.setAttributedTitle(&attr_title);
             }
         }
 
-        /// Aggiorna l'enfasi visiva delle due etichette del tasto 2 / e.
+        /// Aggiorna l'enfasi visiva delle due etichette del tasto 2 / e con la scala corrente.
         fn update_digit2_title(&self, is_second: bool) {
+            let scale = *self.ivars().scale.borrow();
             let keypad = self.ivars().keypad_buttons.borrow();
             if keypad.len() > DIGIT_2_BUTTON_INDEX {
                 let btn = &keypad[DIGIT_2_BUTTON_INDEX];
                 let eff = btn.effectiveAppearance();
-                let attr_title =
-                    make_scientific_attributed_title_for_appearance("e", "2", is_second, &eff);
+                let attr_title = make_scientific_attributed_title_for_appearance_scaled(
+                    "e", "2", is_second, &eff, scale,
+                );
                 btn.setAttributedTitle(&attr_title);
             }
         }
@@ -3034,6 +3375,11 @@ mod macos {
                     self.ivars().controller.select_decimals(d);
                 }
             }
+
+            #[unsafe(method(viewDidEndLiveResize))]
+            fn view_did_end_live_resize(&self) {
+                self.ivars().controller.handle_window_resize();
+            }
         }
     );
 
@@ -3703,14 +4049,15 @@ mod macos {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&window_menu));
 
-        // Finestra principale con dimensioni della modalità salvata, centrata, stile Titled | Closable | Miniaturizable.
+        // Finestra principale con dimensioni della modalità salvata, centrata, stile Titled | Closable | Miniaturizable | Resizable.
         let window_rect = NSRect::new(
             NSPoint::new(0.0, 0.0),
             NSSize::new(saved_mode.window_width(), saved_mode.window_height()),
         );
         let window_style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
-            | NSWindowStyleMask::Miniaturizable;
+            | NSWindowStyleMask::Miniaturizable
+            | NSWindowStyleMask::Resizable;
 
         // SAFETY: Creiamo la finestra specificando le opzioni corrette di backing store e stile.
         let window = unsafe {
@@ -3727,6 +4074,11 @@ mod macos {
         window.setTitle(ns_string!("RPN"));
         // Colore semantico di sistema per lo sfondo della finestra.
         window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+
+        update_window_aspect_and_limits(&window, saved_mode);
+        let window_delegate: &ProtocolObject<dyn NSWindowDelegate> =
+            ProtocolObject::from_ref(&*controller);
+        window.setDelegate(Some(window_delegate));
 
         let Some(content_view) = window.contentView() else {
             eprintln!("rpn-app: errore: contentView mancante");
@@ -10111,5 +10463,329 @@ mod tests {
         // 5. Un tasto cancella l'errore
         controller.handle_action("8");
         assert_eq!(controller.error_message(), None);
+    }
+
+    // =========================================================================
+    // Test Fase 10c — Ridimensionamento e scala UI macOS
+    // =========================================================================
+
+    /// Fase 10c: calcolo della scala da larghezza e altezza del contenuto della finestra.
+    ///
+    /// L'aspetto dell'interfaccia è bloccato sulle proporzioni base 512:660:
+    /// `s = min(content_w / 512, content_h / 660)` con clamping tra 0.6 e 2.5.
+    #[test]
+    fn test_fase_10c_scala_per_dimensione_contenuto_e_aspetto_bloccato() {
+        // 1. Dimensioni base 512x660 producono esattamente scala 1.0
+        let s_1x = scale_for_content_size(512.0, 660.0);
+        assert_eq!(s_1x, Scale::ONE);
+        assert_eq!(s_1x.factor(), 1.0);
+
+        // 2. Proporzioni 1.5x (768x990) producono scala 1.5
+        let s_1_5x = scale_for_content_size(768.0, 990.0);
+        assert_eq!(s_1_5x, Scale::new(1.5));
+        assert_eq!(s_1_5x.factor(), 1.5);
+
+        // 3. Aspetto rotto (768x1200): la scala è vincolata dalla larghezza (min tra 1.5 e 1.818...)
+        let s_rotto_h = scale_for_content_size(768.0, 1200.0);
+        assert_eq!(s_rotto_h, Scale::new(1.5));
+        assert_eq!(s_rotto_h.factor(), 1.5);
+
+        // 4. Aspetto rotto orizzontale (1000x660): la scala è vincolata dall'altezza (min tra 1.953 e 1.0)
+        let s_rotto_w = scale_for_content_size(1000.0, 660.0);
+        assert_eq!(s_rotto_w, Scale::ONE);
+
+        // 5. Clamping al limite inferiore Scale::MIN (0.6)
+        let s_min = scale_for_content_size(100.0, 100.0);
+        assert_eq!(s_min.factor(), Scale::MIN);
+
+        // 6. Clamping al limite superiore Scale::MAX (2.5)
+        let s_max = scale_for_content_size(5000.0, 5000.0);
+        assert_eq!(s_max.factor(), Scale::MAX);
+
+        // 7. Valori non positivi o degeneri ricadono su Scale::ONE (nessun crash né divisione per zero)
+        assert_eq!(scale_for_content_size(0.0, 0.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(-500.0, 660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(512.0, -660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(f64::NAN, 660.0), Scale::ONE);
+
+        // 8. Test con scale_for_content_size_and_mode per Scientifica (base_h = 780) e Programmatore (base_h = 840)
+        let s_sci = scale_for_content_size_and_mode(ViewMode::Scientific, 512.0, 780.0);
+        assert_eq!(s_sci, Scale::ONE);
+        let s_sci_1_5 = scale_for_content_size_and_mode(ViewMode::Scientific, 768.0, 1170.0);
+        assert_eq!(s_sci_1_5, Scale::new(1.5));
+
+        let s_prog = scale_for_content_size_and_mode(ViewMode::Programmer, 512.0, 840.0);
+        assert_eq!(s_prog, Scale::ONE);
+        let s_prog_1_5 = scale_for_content_size_and_mode(ViewMode::Programmer, 768.0, 1260.0);
+        assert_eq!(s_prog_1_5, Scale::new(1.5));
+    }
+
+    /// Fase 10c: a s = 1.0 (Scale::ONE), i frame e le y del display coincidono al 100%
+    /// con la tavola 1x canonica e i font corrispondono alle costanti base.
+    #[test]
+    fn test_fase_10c_scala_1_identita_con_tavola_1x() {
+        for &mode in &[
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            // 1. I frame di tutti i pulsanti della vista a scala 1.0 coincidono con spec.x, y, width, height
+            let specs = buttons_for_view(mode);
+            for spec in &specs {
+                let frame = frame_per(spec, Scale::ONE);
+                assert_eq!(frame.x, spec.x, "spec {} x a s=1.0", spec.title);
+                assert_eq!(frame.y, spec.y, "spec {} y a s=1.0", spec.title);
+                assert_eq!(frame.width, spec.width, "spec {} width a s=1.0", spec.title);
+                assert_eq!(
+                    frame.height, spec.height,
+                    "spec {} height a s=1.0",
+                    spec.title
+                );
+                assert_eq!(
+                    scaled_font_size(spec.font_size, Scale::ONE),
+                    spec.font_size,
+                    "spec {} font_size a s=1.0",
+                    spec.title
+                );
+            }
+
+            // 2. Le 4 righe del display coincidono con le coordinate 1x
+            let expected_width = if mode == ViewMode::Standard {
+                DISPLAY_WIDTH_STANDARD
+            } else {
+                DISPLAY_WIDTH_SCIENTIFIC
+            };
+            let expected_rows = mode.display_rows();
+            for (row, &expected_y) in expected_rows.iter().enumerate().take(4) {
+                let row_frame = display_row_frame(mode, row, Scale::ONE);
+                assert_eq!(row_frame.x, 16.0);
+                assert_eq!(row_frame.y, expected_y);
+                assert_eq!(row_frame.width, expected_width);
+                assert_eq!(row_frame.height, 31.0);
+
+                let label_frame = display_label_frame(mode, row, Scale::ONE);
+                assert_eq!(label_frame.x, 20.0);
+                assert_eq!(label_frame.y, expected_y);
+                assert_eq!(label_frame.width, 32.0);
+                assert_eq!(label_frame.height, 31.0);
+            }
+
+            // 3. Fascia in alto del display: stack, memoria, formato, errore
+            let fascia_y = expected_rows[3] + 31.0 + 4.0;
+            let stack_frame = stack_label_frame(mode, Scale::ONE);
+            assert_eq!(stack_frame.x, 16.0);
+            assert_eq!(stack_frame.y, fascia_y);
+            assert_eq!(stack_frame.width, expected_width - 20.0);
+            assert_eq!(stack_frame.height, 18.0);
+
+            let mem_frame = memory_label_frame(mode, Scale::ONE);
+            assert_eq!(mem_frame.x, 16.0);
+            assert_eq!(mem_frame.y, fascia_y);
+            assert_eq!(mem_frame.width, expected_width);
+            assert_eq!(mem_frame.height, 18.0);
+
+            let fmt_frame = format_label_frame(mode, Scale::ONE);
+            assert_eq!(fmt_frame.x, 16.0);
+            assert_eq!(fmt_frame.y, fascia_y);
+            assert_eq!(fmt_frame.width, expected_width - 100.0);
+            assert_eq!(fmt_frame.height, 18.0);
+
+            let err_frame = error_label_frame(mode, Scale::ONE);
+            assert_eq!(err_frame.x, 16.0);
+            assert_eq!(err_frame.y, fascia_y);
+            assert_eq!(err_frame.width, expected_width);
+            assert_eq!(err_frame.height, ERROR_NOTICE_BOX_HEIGHT as f64);
+
+            // 4. I 3 separatori orizzontali del display
+            let base_y = mode.display_base_y();
+            for sep_idx in 0..3 {
+                let sep_frame = separator_frame(mode, sep_idx, Scale::ONE);
+                assert_eq!(sep_frame.x, 16.0);
+                assert_eq!(sep_frame.y, base_y + (sep_idx + 1) as f64 * 31.0);
+                assert_eq!(sep_frame.width, expected_width);
+                assert_eq!(sep_frame.height, 1.0);
+            }
+
+            // 5. Font di sistema: i valori a scala 1.0 corrispondono esattamente alle costanti
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_DISPLAY_MAIN as f64, Scale::ONE),
+                22.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_DISPLAY_PREFIX as f64, Scale::ONE),
+                13.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_STACK_LABEL as f64, Scale::ONE),
+                11.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_FORMAT_INDICATOR as f64, Scale::ONE),
+                11.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_ERROR_NOTICE as f64, Scale::ONE),
+                17.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_DUAL_PRIMARY as f64, Scale::ONE),
+                21.0
+            );
+            assert_eq!(
+                scaled_font_size(FONT_SIZE_DUAL_SECONDARY as f64, Scale::ONE),
+                14.0
+            );
+        }
+    }
+
+    /// Fase 10c: a s = 1.5 e s = 0.75 i frame dei tasti sono scalati come da tavola,
+    /// nessuna coppia di pulsanti si sovrappone, il display resta dentro i confini della
+    /// finestra scalata e i font sono rigorosamente proporzionati.
+    #[test]
+    fn test_fase_10c_scala_1_5_e_0_75_frame_proporzioni_e_non_sovrapposizione() {
+        let scale_cases = [Scale::new(1.5), Scale::new(0.75)];
+
+        for scale in scale_cases {
+            let s = scale.factor();
+
+            for &mode in &[
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let win_w = scale.apply(mode.window_width());
+                let win_h = scale.apply(mode.window_height());
+                let display_base_y = scale.apply(mode.display_base_y());
+
+                // 1. Verifica display e separatori scalati
+                for row in 0..4 {
+                    let row_frame = display_row_frame(mode, row, scale);
+                    assert!(row_frame.x >= 0.0);
+                    assert!(row_frame.x + row_frame.width <= win_w);
+                    assert!(row_frame.y + row_frame.height <= win_h);
+                    assert!((row_frame.height - scale.apply(31.0)).abs() < 1e-9);
+
+                    let label_frame = display_label_frame(mode, row, scale);
+                    assert!(label_frame.x >= row_frame.x);
+                    assert!(label_frame.x + label_frame.width <= row_frame.x + row_frame.width);
+                }
+
+                let stack_frame = stack_label_frame(mode, scale);
+                assert!(stack_frame.x >= 0.0);
+                assert!(stack_frame.x + stack_frame.width <= win_w);
+                assert!(stack_frame.y + stack_frame.height <= win_h);
+
+                let err_frame = error_label_frame(mode, scale);
+                assert!(err_frame.x >= 0.0);
+                assert!(err_frame.x + err_frame.width <= win_w);
+                assert!(err_frame.y + err_frame.height <= win_h);
+
+                // 2. Verifica proporzionalità font
+                assert!((scaled_font_size(22.0, scale) - 22.0 * s).abs() < 1e-9);
+                assert!((scaled_font_size(13.0, scale) - 13.0 * s).abs() < 1e-9);
+                assert!((scaled_font_size(11.0, scale) - 11.0 * s).abs() < 1e-9);
+                assert!((scaled_font_size(17.0, scale) - 17.0 * s).abs() < 1e-9);
+                assert!((scaled_font_size(21.0, scale) - 21.0 * s).abs() < 1e-9);
+                assert!((scaled_font_size(14.0, scale) - 14.0 * s).abs() < 1e-9);
+
+                // 3. Frame dei pulsanti: calcolo scalato esatto e contenimento sotto il display
+                let specs = buttons_for_view(mode);
+                let frames: Vec<Rect> = specs.iter().map(|spec| frame_per(spec, scale)).collect();
+
+                for (idx, frame) in frames.iter().enumerate() {
+                    let spec = &specs[idx];
+                    assert_eq!(frame.x, scale.apply(spec.x));
+                    assert_eq!(frame.y, scale.apply(spec.y));
+                    assert_eq!(frame.width, scale.apply(spec.width));
+                    assert_eq!(frame.height, scale.apply(spec.height));
+
+                    // Il tasto sta dentro la finestra scalata e sotto la base del display
+                    assert!(frame.x >= 0.0, "tasto {} s={s} x negativo", spec.title);
+                    assert!(
+                        frame.x + frame.width <= win_w + 1e-9,
+                        "tasto {} s={s} sborda a destra (x+w={}, win_w={})",
+                        spec.title,
+                        frame.x + frame.width,
+                        win_w
+                    );
+                    assert!(
+                        frame.y + frame.height <= display_base_y + 1e-9,
+                        "tasto {} s={s} invade il display (y+h={}, base_y={})",
+                        spec.title,
+                        frame.y + frame.height,
+                        display_base_y
+                    );
+                }
+
+                // 4. Invariante di non sovrapposizione: nessun paio di tasti diversi si interseca
+                for i in 0..frames.len() {
+                    for j in (i + 1)..frames.len() {
+                        let r1 = frames[i];
+                        let r2 = frames[j];
+                        let separate = r1.x + r1.width <= r2.x + 1e-9
+                            || r2.x + r2.width <= r1.x + 1e-9
+                            || r1.y + r1.height <= r2.y + 1e-9
+                            || r2.y + r2.height <= r1.y + 1e-9;
+                        assert!(
+                            separate,
+                            "in vista {:?} a scala {s} i tasti '{}' e '{}' si sovrappongono! r1={:?}, r2={:?}",
+                            mode, specs[i].title, specs[j].title, r1, r2
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fase 10c: il controller applica il layout geometrico scalato,
+    /// aggiornando i frame e i font di display e widget per le scale richieste.
+    #[test]
+    fn test_fase_10c_controller_layout_scalato_e_aggiornamento_widget() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedDigitSystemFontOfSize_weight(22.0, weight);
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            assert_eq!(controller.scale(), Scale::ONE);
+
+            // A scala 1.5, applica il layout e verifica che i frame del display siano scalati
+            let scale_1_5 = Scale::new(1.5);
+            *controller.ivars().scale.borrow_mut() = scale_1_5;
+            controller.apply_layout(ViewMode::Standard, scale_1_5);
+            assert_eq!(controller.scale(), scale_1_5);
+
+            let frame_x = controller.ivars().display_x.frame();
+            let expected_x = display_row_frame(ViewMode::Standard, 0, scale_1_5);
+            assert_eq!(frame_x.origin.x, expected_x.x);
+            assert_eq!(frame_x.origin.y, expected_x.y);
+            assert_eq!(frame_x.size.width, expected_x.width);
+            assert_eq!(frame_x.size.height, expected_x.height);
+
+            // A scala 0.75, applica il layout e verifica che i frame siano scalati
+            let scale_0_75 = Scale::new(0.75);
+            *controller.ivars().scale.borrow_mut() = scale_0_75;
+            controller.apply_layout(ViewMode::Standard, scale_0_75);
+            assert_eq!(controller.scale(), scale_0_75);
+
+            let frame_t = controller.ivars().display_t.frame();
+            let expected_t = display_row_frame(ViewMode::Standard, 3, scale_0_75);
+            assert_eq!(frame_t.origin.x, expected_t.x);
+            assert_eq!(frame_t.origin.y, expected_t.y);
+            assert_eq!(frame_t.size.width, expected_t.width);
+            assert_eq!(frame_t.size.height, expected_t.height);
+        });
     }
 }
