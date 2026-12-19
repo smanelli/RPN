@@ -4,7 +4,7 @@
 # Perché sorgente e non binario: e' il formato atteso su Arch, compila col toolchain dell'utente
 # e non lega il pacchetto a un binario precompilato da terzi.
 pkgname=rpn
-pkgver=0.9.3
+pkgver=0.9.4
 pkgrel=1
 pkgdesc="Calcolatrice RPN con tre interfacce native (GTK4 su Linux, AppKit su macOS, Win32 su Windows) e CLI"
 arch=('x86_64' 'aarch64')
