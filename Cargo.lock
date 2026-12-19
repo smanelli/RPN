@@ -695,11 +695,11 @@ dependencies = [
 
 [[package]]
 name = "rpn-catalog"
-version = "0.8.2"
+version = "0.9.0"
 
 [[package]]
 name = "rpn-cli"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "rpn-catalog",
  "rpn-core",
@@ -707,21 +707,21 @@ dependencies = [
 
 [[package]]
 name = "rpn-core"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "rpn-catalog",
 ]
 
 [[package]]
 name = "rpn-layout"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "rpn-core",
 ]
 
 [[package]]
 name = "rpn-prefs"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "rpn-core",
  "rpn-layout",
@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "rpn-ui-gtk"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "gtk4",
  "libadwaita",
@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "rpn-ui-macos"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "objc2",
  "objc2-app-kit",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "rpn-ui-win32"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
  "rpn-core",
  "rpn-layout",
