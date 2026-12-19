@@ -18,6 +18,7 @@ fn main() {
     // o variabili d'ambiente (RPN_DUMP_PNG, RPN_VIEW, RPN_APPEARANCE).
     let mut dump_arg = None;
     let mut view_arg = None;
+    let mut scale_arg = None;
     let mut appearance_arg = None;
     let mut verify_themes_arg = None;
     let mut verify_invariants_arg = false;
@@ -31,6 +32,12 @@ fn main() {
             }
         } else if let Some(path) = arg.strip_prefix("--dump-png=") {
             dump_arg = Some(path.to_string());
+        } else if arg == "--scale" {
+            if let Some(val) = iter.next() {
+                scale_arg = Some(val);
+            }
+        } else if let Some(s) = arg.strip_prefix("--scale=") {
+            scale_arg = Some(s.to_string());
         } else if arg == "--view" {
             if let Some(val) = iter.next() {
                 view_arg = Some(val);
@@ -136,6 +143,7 @@ fn main() {
 
     let dump_path_opt = dump_arg.or_else(|| std::env::var("RPN_DUMP_PNG").ok());
     let view_str_opt = view_arg.or_else(|| std::env::var("RPN_VIEW").ok());
+    let scale_str_opt = scale_arg.or_else(|| std::env::var("RPN_SCALE").ok());
     let appearance_str_opt = appearance_arg.or_else(|| std::env::var("RPN_APPEARANCE").ok());
     let prefs = prefs::load_preferences();
     let initial_view = if let Some(ref view) = view_str_opt {
@@ -145,6 +153,10 @@ fn main() {
     } else {
         prefs.view_mode
     };
+    let initial_scale = scale_str_opt
+        .and_then(|s| s.parse::<f64>().ok())
+        .map(rpn_layout::scale::Scale::new)
+        .unwrap_or(rpn_layout::scale::Scale::ONE);
     let initial_angle = std::env::var("RPN_ANGLE_MODE")
         .ok()
         .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
@@ -162,7 +174,7 @@ fn main() {
         .build();
 
     app.connect_activate(move |app| {
-        let (window, _controller) = ui::build_ui(
+        let (window, controller) = ui::build_ui(
             app,
             initial_view,
             initial_angle,
@@ -170,6 +182,12 @@ fn main() {
             initial_appearance,
             initial_registers,
         );
+        if initial_scale != rpn_layout::scale::Scale::ONE {
+            controller.set_scale(initial_scale);
+            let w = initial_scale.apply(initial_view.window_width()) as i32;
+            let h = initial_scale.apply(initial_view.window_height()) as i32;
+            window.set_default_size(w, h);
+        }
         window.present();
 
         // Modalità "fotografa e esci" per verifica visiva senza display permanente

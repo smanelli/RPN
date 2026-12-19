@@ -12,6 +12,13 @@ use rpn_core::{
     AngleMode, Base, Command, DisplayFormat, DisplayStyle, Engine, NumberMode, Op, Value,
 };
 
+use rpn_layout::scale::Scale;
+
+#[allow(unused_imports)]
+pub use crate::placement::{
+    BASE_CONTENT_HEIGHT, BASE_CONTENT_WIDTH, scale_for_content_size,
+    scale_for_content_size_and_mode,
+};
 use crate::prefs::{
     AppearanceMode, load_preferences, save_pref_angle_mode, save_pref_appearance,
     save_pref_display_style, save_pref_programmer_base, save_pref_view_mode,
@@ -44,8 +51,8 @@ use crate::spec::{
     toggle_button_spec,
 };
 
-/// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design`.
-fn build_css_data() -> String {
+/// Costruisce il foglio di stile CSS dell'applicazione dai token condivisi di `rpn_layout::design` e dalla scala indicata.
+pub fn build_css_data(scale: Scale) -> String {
     format!(
         r#"/* Stile base contenitore */
 window, .background {{
@@ -185,8 +192,8 @@ button.calc-btn.toggle-btn {{
     background-color: {dark_btn_bg};
     color: {white};
     border-radius: {radius_tog:.0}px;
-    min-width: 40px;
-    min-height: 28px;
+    min-width: {toggle_w:.0}px;
+    min-height: {toggle_h:.0}px;
 }}
 
 /* Tasto 2º: a riposo giallo (#ffcc00), testo scuro; attivo bezel scuro e testo giallo */
@@ -195,8 +202,8 @@ button.calc-btn.second-btn {{
     color: {dark_win_bg};
     border-radius: {radius_sec:.0}px;
     font-weight: {weight_bold};
-    min-width: 40px;
-    min-height: 28px;
+    min-width: {sec_w:.0}px;
+    min-height: {sec_h:.0}px;
 }}
 
 button.calc-btn.second-btn label {{
@@ -224,7 +231,7 @@ button.calc-btn.capsule-btn {{
     color: {white};
     border-radius: {radius_cap:.0}px;
     min-width: {capsule_w:.0}px;
-    min-height: 28px;
+    min-height: {cap_h:.0}px;
     padding: 0;
 }}
 
@@ -235,7 +242,7 @@ button.calc-btn.capsule-btn label {{
 
 /* Tasti scientifici (due etichette stabili, corpi derivati dalla tavola) */
 button.calc-btn.sci-btn {{
-    min-width: 76px;
+    min-width: {sci_min_w:.0}px;
     border-radius: {radius_std:.0}px;
     padding: 0;
 }}
@@ -261,7 +268,7 @@ button.calc-btn.angle-btn {{
     color: {white};
     border-radius: {radius_ang:.0}px;
     min-width: {angle_w:.0}px;
-    min-height: 28px;
+    min-height: {ang_h:.0}px;
 }}
 
 button.calc-btn.angle-btn.angle-muted label {{
@@ -297,15 +304,15 @@ button.calc-btn.bit-btn label {{
 
 /* Pulsanti operazioni bit (76x42, 14px font) */
 button.calc-btn.bit-op-btn {{
-    min-width: 76px;
-    min-height: 42px;
+    min-width: {bit_op_min_w:.0}px;
+    min-height: {bit_op_min_h:.0}px;
     border-radius: {radius_std:.0}px;
 }}
 
 /* Tasti esadecimali A-F (76x76, 24px font) */
 button.calc-btn.hex-btn {{
-    min-width: 76px;
-    min-height: 76px;
+    min-width: {hex_min_w:.0}px;
+    min-height: {hex_min_h:.0}px;
     border-radius: {radius_std:.0}px;
 }}
 
@@ -498,43 +505,43 @@ button.calc-btn.orange-btn.key-flash,
 
 /* Dimensioni del testo dei pulsanti */
 button.calc-btn.font-24 label {{
-    font-size: 24px;
+    font-size: {font_24:.0}px;
 }}
 
 button.calc-btn.font-21 label {{
-    font-size: 21px;
+    font-size: {font_21:.0}px;
 }}
 
 button.calc-btn.font-20 label {{
-    font-size: 20px;
+    font-size: {font_20:.0}px;
 }}
 
 button.calc-btn.font-18 label {{
-    font-size: 18px;
+    font-size: {font_18:.0}px;
 }}
 
 button.calc-btn.font-16 label {{
-    font-size: 16px;
+    font-size: {font_16:.0}px;
 }}
 
 button.calc-btn.font-14 label {{
-    font-size: 14px;
+    font-size: {font_14:.0}px;
 }}
 
 button.calc-btn.font-13 label {{
-    font-size: 13px;
+    font-size: {font_13:.0}px;
 }}
 
 button.calc-btn.font-12 label {{
-    font-size: 12px;
+    font-size: {font_12:.0}px;
 }}
 
 button.calc-btn.font-11 label {{
-    font-size: 11px;
+    font-size: {font_11:.0}px;
 }}
 
 button.calc-btn.font-9 label {{
-    font-size: 9px;
+    font-size: {font_9:.0}px;
 }}
 "#,
         dark_win_bg = DARK_WINDOW_BG.as_hex(),
@@ -563,38 +570,59 @@ button.calc-btn.font-9 label {{
         orange_bg = ORANGE_OPERATOR_BG.as_hex(),
         orange_hov = ORANGE_OPERATOR_HOVER.as_hex(),
         orange_act = ORANGE_OPERATOR_ACTIVE.as_hex(),
-        disp_m_x = DISPLAY_MARGIN_HORIZONTAL,
-        disp_m_top = DISPLAY_MARGIN_TOP,
-        disp_m_bottom = DISPLAY_MARGIN_BOTTOM,
-        font_disp_pfx = FONT_SIZE_DISPLAY_PREFIX,
-        disp_pfx_min_w = DISPLAY_PREFIX_MIN_WIDTH,
-        disp_row_min_h = DISPLAY_ROW_MIN_HEIGHT,
-        font_disp_main = FONT_SIZE_DISPLAY_MAIN,
-        font_stack = FONT_SIZE_STACK_LABEL,
-        font_format = FONT_SIZE_FORMAT_INDICATOR,
-        font_error = FONT_SIZE_ERROR_NOTICE,
-        box_error = ERROR_NOTICE_BOX_HEIGHT,
-        font_cap = FONT_SIZE_CAPSULE,
-        font_bit = FONT_SIZE_BIT,
-        font_dual_primary = FONT_SIZE_DUAL_PRIMARY,
-        font_dual_secondary = FONT_SIZE_DUAL_SECONDARY,
-        radius_disp_x = CORNER_RADIUS_DISPLAY_ROW_X,
-        radius_menu = CORNER_RADIUS_MENU,
-        radius_std = CORNER_RADIUS_STANDARD,
-        radius_base = CORNER_RADIUS_BASE,
-        radius_cap = CORNER_RADIUS_CAPSULE,
-        radius_tog = CORNER_RADIUS_TOGGLE,
-        radius_ang = CORNER_RADIUS_ANGLE,
-        radius_sec = CORNER_RADIUS_SECOND,
-        radius_bit = CORNER_RADIUS_BIT,
-        base_w = BASE_BUTTON_WIDTH,
-        base_h = BASE_BUTTON_HEIGHT,
-        capsule_w = CAPSULE_WIDTH,
-        angle_w = ANGLE_BUTTON_WIDTH,
-        bit_w = BIT_BUTTON_WIDTH,
-        bit_h = BIT_BUTTON_HEIGHT,
-        btn_border_w = BORDER_WIDTH_BUTTON,
-        sep_thick = SEPARATOR_THICKNESS,
+        disp_m_x = scale.apply(DISPLAY_MARGIN_HORIZONTAL as f64),
+        disp_m_top = scale.apply(DISPLAY_MARGIN_TOP as f64),
+        disp_m_bottom = scale.apply(DISPLAY_MARGIN_BOTTOM as f64),
+        font_disp_pfx = scale.apply(FONT_SIZE_DISPLAY_PREFIX as f64),
+        disp_pfx_min_w = scale.apply(DISPLAY_PREFIX_MIN_WIDTH as f64),
+        disp_row_min_h = scale.apply(DISPLAY_ROW_MIN_HEIGHT as f64),
+        font_disp_main = scale.apply(FONT_SIZE_DISPLAY_MAIN as f64),
+        font_stack = scale.apply(FONT_SIZE_STACK_LABEL as f64),
+        font_format = scale.apply(FONT_SIZE_FORMAT_INDICATOR as f64),
+        font_error = scale.apply(FONT_SIZE_ERROR_NOTICE as f64),
+        box_error = scale.apply(ERROR_NOTICE_BOX_HEIGHT as f64),
+        font_cap = scale.apply(FONT_SIZE_CAPSULE as f64),
+        font_bit = scale.apply(FONT_SIZE_BIT as f64),
+        font_dual_primary = scale.apply(FONT_SIZE_DUAL_PRIMARY as f64),
+        font_dual_secondary = scale.apply(FONT_SIZE_DUAL_SECONDARY as f64),
+        radius_disp_x = scale.apply(CORNER_RADIUS_DISPLAY_ROW_X as f64),
+        radius_menu = scale.apply(CORNER_RADIUS_MENU as f64),
+        radius_std = scale.apply(CORNER_RADIUS_STANDARD as f64),
+        radius_base = scale.apply(CORNER_RADIUS_BASE as f64),
+        radius_cap = scale.apply(CORNER_RADIUS_CAPSULE as f64),
+        radius_tog = scale.apply(CORNER_RADIUS_TOGGLE as f64),
+        radius_ang = scale.apply(CORNER_RADIUS_ANGLE as f64),
+        radius_sec = scale.apply(CORNER_RADIUS_SECOND as f64),
+        radius_bit = scale.apply(CORNER_RADIUS_BIT as f64),
+        base_w = scale.apply(BASE_BUTTON_WIDTH),
+        base_h = scale.apply(BASE_BUTTON_HEIGHT),
+        capsule_w = scale.apply(CAPSULE_WIDTH),
+        cap_h = scale.apply(28.0),
+        angle_w = scale.apply(ANGLE_BUTTON_WIDTH),
+        ang_h = scale.apply(28.0),
+        toggle_w = scale.apply(40.0),
+        toggle_h = scale.apply(28.0),
+        sec_w = scale.apply(40.0),
+        sec_h = scale.apply(28.0),
+        bit_w = scale.apply(BIT_BUTTON_WIDTH),
+        bit_h = scale.apply(BIT_BUTTON_HEIGHT),
+        sci_min_w = scale.apply(76.0),
+        bit_op_min_w = scale.apply(76.0),
+        bit_op_min_h = scale.apply(42.0),
+        hex_min_w = scale.apply(76.0),
+        hex_min_h = scale.apply(76.0),
+        btn_border_w = scale.apply(BORDER_WIDTH_BUTTON as f64),
+        sep_thick = scale.apply(SEPARATOR_THICKNESS as f64).max(1.0),
+        font_24 = scale.apply(24.0),
+        font_21 = scale.apply(21.0),
+        font_20 = scale.apply(20.0),
+        font_18 = scale.apply(18.0),
+        font_16 = scale.apply(16.0),
+        font_14 = scale.apply(14.0),
+        font_13 = scale.apply(13.0),
+        font_12 = scale.apply(12.0),
+        font_11 = scale.apply(11.0),
+        font_9 = scale.apply(9.0),
         weight_reg = FONT_WEIGHT_REGULAR,
         weight_med = FONT_WEIGHT_MEDIUM,
         weight_semi = FONT_WEIGHT_SEMIBOLD,
@@ -602,8 +630,8 @@ button.calc-btn.font-9 label {{
     )
 }
 
-/// Foglio di stile CSS dell'applicazione costruito dai token condivisi di `rpn_layout::design`.
-pub static CSS_DATA: LazyLock<String> = LazyLock::new(build_css_data);
+/// Foglio di stile CSS dell'applicazione costruito dai token condivisi di `rpn_layout::design` a scala 1x.
+pub static CSS_DATA: LazyLock<String> = LazyLock::new(|| build_css_data(Scale::ONE));
 
 /// Imposta o aggiorna la visualizzazione a due righe su un pulsante con Pango markup.
 pub fn update_dual_label(btn: &gtk4::Button, top_text: &str, bot_text: &str, is_second: bool) {
@@ -618,6 +646,18 @@ pub fn update_dual_label_styled(
     bot_text: &str,
     is_second: bool,
     is_dark: bool,
+) {
+    update_dual_label_scaled(btn, top_text, bot_text, is_second, is_dark, Scale::ONE);
+}
+
+/// Imposta o aggiorna la visualizzazione a due righe su un pulsante specificando tema e scala (Fase 10d).
+pub fn update_dual_label_scaled(
+    btn: &gtk4::Button,
+    top_text: &str,
+    bot_text: &str,
+    is_second: bool,
+    is_dark: bool,
+    scale: Scale,
 ) {
     let top_color = if is_second {
         DUAL_LABEL_TOP_ACTIVE.as_hex()
@@ -640,8 +680,9 @@ pub fn update_dual_label_styled(
     };
 
     let top_weight = if is_second { "weight=\"bold\"" } else { "" };
-    let top_size = (FONT_SIZE_DUAL_SECONDARY * 1024.0) as u32;
-    let bot_size = (FONT_SIZE_DUAL_PRIMARY * 1024.0) as u32;
+    let s = scale.factor();
+    let top_size = (FONT_SIZE_DUAL_SECONDARY as f64 * 1024.0 * s) as u32;
+    let bot_size = (FONT_SIZE_DUAL_PRIMARY as f64 * 1024.0 * s) as u32;
     let top_markup =
         format!("<span size=\"{top_size}\" color=\"{top_color}\" {top_weight}>{top_text}</span>");
     let bot_markup = format!("<span size=\"{bot_size}\" color=\"{bot_color}\">{bot_text}</span>");
@@ -701,6 +742,7 @@ pub struct UiWidgets {
     pub memory_label: gtk4::Label,
     pub error_label: gtk4::Label,
     pub top_spacer: gtk4::Box,
+    pub top_box: gtk4::Box,
     pub menu_button: gtk4::MenuButton,
     pub format_action: gio::SimpleAction,
     pub decimals_action: gio::SimpleAction,
@@ -736,11 +778,14 @@ pub struct AppState {
     pub buffer: RefCell<String>,
     pub pending: RefCell<PendingState>,
     pub view_mode: RefCell<ViewMode>,
+    pub scale: RefCell<Scale>,
+    pub last_css_scale: RefCell<Scale>,
     pub appearance_mode: RefCell<AppearanceMode>,
     pub second_function: RefCell<bool>,
     pub error_message: RefCell<Option<String>>,
     pub widgets: UiWidgets,
     pub window: gtk4::ApplicationWindow,
+    pub css_provider: gtk4::CssProvider,
     /// I tasti della tavola con l'azione che eseguono: serve a far lampeggiare il tasto
     /// giusto quando l'azione arriva da una scorciatoia di tastiera.
     pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
@@ -989,6 +1034,7 @@ pub fn compute_fascia_text(engine: &Engine, error_message: Option<&str>) -> Stri
 }
 
 impl AppController {
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn new(
         initial_view: ViewMode,
@@ -998,6 +1044,7 @@ impl AppController {
         initial_registers: [Value; 10],
         widgets: UiWidgets,
         window: gtk4::ApplicationWindow,
+        css_provider: gtk4::CssProvider,
     ) -> Self {
         let mut engine = Engine::new();
         engine.restore_registers(initial_registers);
@@ -1009,13 +1056,81 @@ impl AppController {
             buffer: RefCell::new(String::new()),
             pending: RefCell::new(PendingState::None),
             view_mode: RefCell::new(initial_view),
+            scale: RefCell::new(Scale::ONE),
+            last_css_scale: RefCell::new(Scale::ONE),
             appearance_mode: RefCell::new(initial_appearance),
             second_function: RefCell::new(false),
             error_message: RefCell::new(None),
             key_buttons: RefCell::new(Vec::new()),
+            css_provider,
             widgets,
             window,
         }))
+    }
+
+    /// Restituisce la scala corrente della UI.
+    #[allow(dead_code)]
+    #[must_use]
+    pub fn scale(&self) -> Scale {
+        *self.0.scale.borrow()
+    }
+
+    /// Imposta il fattore di scala dell'interfaccia riapplicando layout e CSS se necessario (Fase 10d).
+    pub fn set_scale(&self, new_scale: Scale) {
+        let old_scale = *self.0.scale.borrow();
+        if (new_scale.factor() - old_scale.factor()).abs() < 1e-6 {
+            return;
+        }
+        *self.0.scale.borrow_mut() = new_scale;
+
+        // Se la scala è cambiata di almeno 0.01 rispetto all'ultimo CSS applicato,
+        // ricarica il CSS provider con i nuovi font scalati
+        let last_css = *self.0.last_css_scale.borrow();
+        if (new_scale.factor() - last_css.factor()).abs() >= 0.01 {
+            *self.0.last_css_scale.borrow_mut() = new_scale;
+            self.0
+                .css_provider
+                .load_from_data(&build_css_data(new_scale));
+        }
+
+        let mode = *self.0.view_mode.borrow();
+        self.apply_layout(mode, new_scale);
+    }
+
+    /// Gestisce il ridimensionamento della finestra ricalcolando la scala geometrica (Fase 10d).
+    pub fn handle_window_resize(&self, w: f64, h: f64) {
+        let mode = *self.0.view_mode.borrow();
+        let s = scale_for_content_size_and_mode(mode, w, h);
+        self.set_scale(s);
+    }
+
+    /// Applica il passo di layout per la vista e la scala specificate (Fase 10d).
+    pub fn apply_layout(&self, mode: ViewMode, scale: Scale) {
+        // 1. Fascia display (y e altezze scalate da rpn_layout)
+        let display_h = rpn_layout::display_height_for_view(mode, scale) as i32;
+        let target_w = rpn_layout::window_width_for_view(mode, scale) as i32;
+        self.0
+            .widgets
+            .display_box
+            .set_size_request(target_w, display_h);
+        self.0
+            .widgets
+            .root_fixed
+            .move_(&self.0.widgets.display_box, 0.0, 0.0);
+
+        // 2. Box errore in fascia (17 pt con altezza minima scalata)
+        let error_box_h = scale.apply(ERROR_NOTICE_BOX_HEIGHT as f64) as i32;
+        self.0.widgets.top_box.set_size_request(-1, error_box_h);
+        self.0.widgets.error_label.set_size_request(-1, error_box_h);
+
+        // 3. Riposizionamento tasti
+        self.reposition_keys_scaled(mode, scale);
+
+        // 4. Etichette doppie con Pango markup scalato
+        let is_second = *self.0.second_function.borrow();
+        self.update_second_function_appearance(is_second);
+
+        self.update_display();
     }
 
     /// Restituisce la modalità dell'aspetto corrente.
@@ -1319,20 +1434,18 @@ impl AppController {
         }
 
         // 2. Dimensioni finestra e contenitore principale
-        let (target_w, target_h) = match new_mode {
-            ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
-            ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
-            ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
-        };
-        self.0.window.set_default_size(target_w, target_h);
-        self.0.window.set_size_request(target_w, target_h);
-        self.0
-            .widgets
-            .root_fixed
-            .set_size_request(target_w, target_h);
+        let scale = *self.0.scale.borrow();
+        let target_w = scale.apply(new_mode.window_width()) as i32;
+        let target_h = scale.apply(new_mode.window_height()) as i32;
+        let min_w = (Scale::new(Scale::MIN).apply(new_mode.window_width())) as i32;
+        let min_h = (Scale::new(Scale::MIN).apply(new_mode.window_height())) as i32;
 
-        // 3. Fascia display (180 px in ogni vista)
-        let display_h = (new_mode.window_height() - new_mode.display_base_y()) as i32;
+        self.0.window.set_default_size(target_w, target_h);
+        self.0.window.set_size_request(min_w, min_h);
+        self.0.widgets.root_fixed.set_size_request(min_w, min_h);
+
+        // 3. Fascia display (y e altezze scalate da rpn_layout)
+        let display_h = rpn_layout::display_height_for_view(new_mode, scale) as i32;
         self.0
             .widgets
             .display_box
@@ -1341,6 +1454,10 @@ impl AppController {
             .widgets
             .root_fixed
             .move_(&self.0.widgets.display_box, 0.0, 0.0);
+
+        let error_box_h = scale.apply(ERROR_NOTICE_BOX_HEIGHT as f64) as i32;
+        self.0.widgets.top_box.set_size_request(-1, error_box_h);
+        self.0.widgets.error_label.set_size_request(-1, error_box_h);
 
         // 4. Commutatore della vista corrente e unità angolare
         let toggle_spec = toggle_button_spec(new_mode);
@@ -1370,14 +1487,24 @@ impl AppController {
             .set_tooltip_text(Some(sec_spec.tooltip));
 
         // 5. Riposizionamento e visibilità di tutti i tasti
-        self.reposition_keys(new_mode);
+        self.reposition_keys_scaled(new_mode, scale);
+
+        // 6. Etichette doppie scalate
+        let is_second = *self.0.second_function.borrow();
+        self.update_second_function_appearance(is_second);
 
         self.update_display();
     }
 
     /// Riposiziona e imposta la visibilità dei tasti ricavando le coordinate dalla tavola condivisa.
+    #[allow(dead_code)]
     fn reposition_keys(&self, mode: ViewMode) {
-        let key_rects = crate::placement::key_rects_for_view(mode);
+        self.reposition_keys_scaled(mode, *self.0.scale.borrow());
+    }
+
+    /// Riposiziona e imposta la visibilità dei tasti scalando le coordinate con il fattore indicato (Fase 10d).
+    fn reposition_keys_scaled(&self, mode: ViewMode, scale: Scale) {
+        let key_rects = crate::placement::key_rects_for_view_scaled(mode, scale);
         let mut rect_iter = key_rects.iter();
 
         // 1. Toggle
@@ -1566,32 +1693,48 @@ impl AppController {
                 .remove_css_class("second-btn-active");
         }
 
+        let is_dark = libadwaita::StyleManager::default().is_dark();
+        let scale = *self.0.scale.borrow();
+
         // Aggiorna i 12 tasti scientifici stabili
         for (slot, btn) in self.0.widgets.scientific_buttons.iter().enumerate() {
             if slot < SCI_SLOTS.len() {
                 let s = &SCI_SLOTS[slot];
-                update_dual_label(btn, s.level2_title, s.level1_title, is_second);
+                update_dual_label_scaled(
+                    btn,
+                    s.level2_title,
+                    s.level1_title,
+                    is_second,
+                    is_dark,
+                    scale,
+                );
             }
         }
 
         // Aggiorna i 3 tasti bivalenti del tastierino (⌫/CLX, 1/π, 2/e)
-        update_dual_label(
+        update_dual_label_scaled(
             &self.0.widgets.bivalent_keypad_buttons[0],
             "CLX",
             "⌫",
             is_second,
+            is_dark,
+            scale,
         );
-        update_dual_label(
+        update_dual_label_scaled(
             &self.0.widgets.bivalent_keypad_buttons[1],
             "π",
             "1",
             is_second,
+            is_dark,
+            scale,
         );
-        update_dual_label(
+        update_dual_label_scaled(
             &self.0.widgets.bivalent_keypad_buttons[2],
             "e",
             "2",
             is_second,
+            is_dark,
+            scale,
         );
     }
 
@@ -1944,8 +2087,12 @@ pub fn build_ui(
         .title("RPN")
         .default_width(init_w)
         .default_height(init_h)
-        .resizable(false)
+        .resizable(true)
         .build();
+
+    let min_w = (Scale::new(Scale::MIN).apply(initial_view.window_width())) as i32;
+    let min_h = (Scale::new(Scale::MIN).apply(initial_view.window_height())) as i32;
+    window.set_size_request(min_w, min_h);
 
     // Creazione delle azioni per il menu Formato numerico e Aspetto
     let format_action = gio::SimpleAction::new_stateful(
@@ -2253,6 +2400,7 @@ pub fn build_ui(
         memory_label,
         error_label,
         top_spacer,
+        top_box: top_box.clone(),
         menu_button: menu_btn,
         format_action: format_action.clone(),
         decimals_action: decimals_action.clone(),
@@ -2295,6 +2443,7 @@ pub fn build_ui(
         initial_registers,
         widgets,
         window.clone(),
+        provider.clone(),
     );
 
     // Collega l'azione di cambio formato numerico (Norm, Fix, Sci, Eng)
@@ -2640,6 +2789,47 @@ pub fn build_ui(
 
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
+
+    // Ascolta notifiche di ridimensionamento della finestra per ricalcolare la scala
+    let ctrl_for_w = controller.clone();
+    window.connect_default_width_notify(move |win| {
+        let w = if win.width() > 0 {
+            win.width() as f64
+        } else {
+            win.default_width() as f64
+        };
+        let h = if win.height() > 0 {
+            win.height() as f64
+        } else {
+            win.default_height() as f64
+        };
+        ctrl_for_w.handle_window_resize(w, h);
+    });
+
+    let ctrl_for_h = controller.clone();
+    window.connect_default_height_notify(move |win| {
+        let w = if win.width() > 0 {
+            win.width() as f64
+        } else {
+            win.default_width() as f64
+        };
+        let h = if win.height() > 0 {
+            win.height() as f64
+        } else {
+            win.default_height() as f64
+        };
+        ctrl_for_h.handle_window_resize(w, h);
+    });
+
+    let ctrl_for_realize = controller.clone();
+    window.connect_realize(move |win| {
+        if let Some(surface) = win.surface() {
+            let ctrl = ctrl_for_realize.clone();
+            surface.connect_layout(move |_surface, width, height| {
+                ctrl.handle_window_resize(width as f64, height as f64);
+            });
+        }
+    });
 
     // Configura l'aspetto iniziale
     controller.set_appearance(initial_appearance);
@@ -3030,5 +3220,164 @@ mod tests {
             "il lampo si e' spento troppo presto: {} ms contro i {KEY_PRESS_FLASH_MS} ms attesi",
             inizio.elapsed().as_millis()
         );
+    }
+
+    /// Fase 10d: a scala 1.0 (Scale::ONE), il CSS generato e i rettangoli coincidono
+    /// esattamente con la tavola 1x canonica e con le regole storiche.
+    #[test]
+    fn test_fase_10d_scale_1_0_css_e_rect_coincidono_con_tavola_1x() {
+        let css_1x = build_css_data(Scale::ONE);
+        assert_eq!(css_1x, *CSS_DATA);
+
+        // Verifica che le regole dei font a 1x contengano i valori interi standard
+        assert!(css_1x.contains("button.calc-btn.font-24 label {\n    font-size: 24px;\n}"));
+        assert!(css_1x.contains("button.calc-btn.font-18 label {\n    font-size: 18px;\n}"));
+        assert!(css_1x.contains("button.calc-btn.font-12 label {\n    font-size: 12px;\n}"));
+        assert!(css_1x.contains("button.calc-btn.font-9 label {\n    font-size: 9px;\n}"));
+
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let rects_1x = crate::placement::key_rects_for_view(mode);
+            let rects_scaled_1 = crate::placement::key_rects_for_view_scaled(mode, Scale::ONE);
+            assert_eq!(rects_1x, rects_scaled_1);
+        }
+    }
+
+    /// Fase 10d: a scala 1.5 e 0.75, le regole CSS dei font emettono esattamente (N * s)px,
+    /// e l'altezza del display rimane rigorosamente all'interno della finestra scalata.
+    #[test]
+    fn test_fase_10d_scale_1_5_e_0_75_css_fonts_e_display_bounds() {
+        // --- 1. Scala 1.5x ---
+        let scale_1_5 = Scale::new(1.5);
+        let css_1_5 = build_css_data(scale_1_5);
+
+        // Font tasti a 1.5x
+        assert!(
+            css_1_5.contains("button.calc-btn.font-24 label {\n    font-size: 36px;\n}"),
+            "font-24 a 1.5x deve essere 36px"
+        );
+        assert!(
+            css_1_5.contains("button.calc-btn.font-18 label {\n    font-size: 27px;\n}"),
+            "font-18 a 1.5x deve essere 27px"
+        );
+        assert!(
+            css_1_5.contains("button.calc-btn.font-16 label {\n    font-size: 24px;\n}"),
+            "font-16 a 1.5x deve essere 24px"
+        );
+        assert!(
+            css_1_5.contains("button.calc-btn.font-12 label {\n    font-size: 18px;\n}"),
+            "font-12 a 1.5x deve essere 18px"
+        );
+
+        // Display e fascia a 1.5x
+        let expected_disp_main_1_5 = format!(
+            "font-size: {:.0}px;",
+            scale_1_5.apply(FONT_SIZE_DISPLAY_MAIN as f64)
+        );
+        assert!(
+            css_1_5.contains(&expected_disp_main_1_5),
+            "display-label font a 1.5x deve essere {expected_disp_main_1_5}"
+        );
+        let expected_disp_pfx_1_5 = format!(
+            "font-size: {:.0}px;",
+            scale_1_5.apply(FONT_SIZE_DISPLAY_PREFIX as f64)
+        );
+        assert!(
+            css_1_5.contains(&expected_disp_pfx_1_5),
+            "display-label-prefix font a 1.5x deve essere {expected_disp_pfx_1_5}"
+        );
+        let expected_error_1_5 = format!(
+            "font-size: {:.0}px;",
+            scale_1_5.apply(FONT_SIZE_ERROR_NOTICE as f64)
+        );
+        assert!(
+            css_1_5.contains(&expected_error_1_5),
+            "error-label font a 1.5x deve essere {expected_error_1_5}"
+        );
+        let expected_error_box_1_5 = format!(
+            "min-height: {:.0}px;",
+            scale_1_5.apply(ERROR_NOTICE_BOX_HEIGHT as f64)
+        );
+        assert!(
+            css_1_5.contains(&expected_error_box_1_5),
+            "error-label min-height a 1.5x deve essere {expected_error_box_1_5}"
+        );
+
+        // --- 2. Scala 0.75x ---
+        let scale_0_75 = Scale::new(0.75);
+        let css_0_75 = build_css_data(scale_0_75);
+
+        // Font tasti a 0.75x
+        assert!(
+            css_0_75.contains("button.calc-btn.font-24 label {\n    font-size: 18px;\n}"),
+            "font-24 a 0.75x deve essere 18px"
+        );
+        assert!(
+            css_0_75.contains("button.calc-btn.font-16 label {\n    font-size: 12px;\n}"),
+            "font-16 a 0.75x deve essere 12px"
+        );
+        assert!(
+            css_0_75.contains("button.calc-btn.font-12 label {\n    font-size: 9px;\n}"),
+            "font-12 a 0.75x deve essere 9px"
+        );
+
+        // Display e fascia a 0.75x
+        let expected_disp_main_0_75 = format!(
+            "font-size: {:.0}px;",
+            scale_0_75.apply(FONT_SIZE_DISPLAY_MAIN as f64)
+        );
+        assert!(
+            css_0_75.contains(&expected_disp_main_0_75),
+            "display-label font a 0.75x deve essere {expected_disp_main_0_75}"
+        );
+        let expected_disp_pfx_0_75 = format!(
+            "font-size: {:.0}px;",
+            scale_0_75.apply(FONT_SIZE_DISPLAY_PREFIX as f64)
+        );
+        assert!(
+            css_0_75.contains(&expected_disp_pfx_0_75),
+            "display-label-prefix font a 0.75x deve essere {expected_disp_pfx_0_75}"
+        );
+        let expected_error_0_75 = format!(
+            "font-size: {:.0}px;",
+            scale_0_75.apply(FONT_SIZE_ERROR_NOTICE as f64)
+        );
+        assert!(
+            css_0_75.contains(&expected_error_0_75),
+            "error-label font a 0.75x deve essere {expected_error_0_75}"
+        );
+        let expected_error_box_0_75 = format!(
+            "min-height: {:.0}px;",
+            scale_0_75.apply(ERROR_NOTICE_BOX_HEIGHT as f64)
+        );
+        assert!(
+            css_0_75.contains(&expected_error_box_0_75),
+            "error-label min-height a 0.75x deve essere {expected_error_box_0_75}"
+        );
+
+        // --- 3. Verifica contenimento display per tutte le viste e scale ---
+        for scale in [scale_1_5, scale_0_75] {
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let win_w = rpn_layout::window_width_for_view(mode, scale);
+                let win_h = rpn_layout::window_height_for_view(mode, scale);
+                let disp_h = rpn_layout::display_height_for_view(mode, scale);
+
+                assert!(disp_h > 0.0);
+                assert!(
+                    disp_h < win_h,
+                    "altezza display {} deve essere inferiore all'altezza finestra {}",
+                    disp_h,
+                    win_h
+                );
+                assert!(win_w > 0.0);
+            }
+        }
     }
 }

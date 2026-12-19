@@ -6,12 +6,21 @@
 //! È un modulo puro: non dipende da GTK né da display server.
 
 use rpn_core::AngleMode;
+use rpn_layout::scale::Scale;
 use rpn_layout::{
     ButtonSpec, ViewMode, angle_button_spec_for_mode, base_button_specs, bit_op_button_specs,
     bit_row_specs, capsule_button_specs, capsule_button_specs_for_mode, hex_button_specs,
     keypad_button_specs_for_mode, memory_button_specs_for_mode, scientific_button_specs,
     second_button_spec_for_mode, toggle_button_spec,
 };
+
+/// Larghezza base di riferimento del contenuto della finestra standard a scala 1x (Fase 10d).
+#[allow(dead_code)]
+pub const BASE_CONTENT_WIDTH: f64 = 512.0;
+
+/// Altezza base di riferimento del contenuto della finestra standard a scala 1x (Fase 10d).
+#[allow(dead_code)]
+pub const BASE_CONTENT_HEIGHT: f64 = 660.0;
 
 /// Rettangolo con coordinate e dimensioni nel sistema GTK (origine in alto a sinistra).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,6 +29,45 @@ pub struct Rect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl Rect {
+    /// Restituisce una copia del rettangolo con coordinate e dimensioni moltiplicate per `scale`.
+    #[inline]
+    #[must_use]
+    pub fn scaled(self, scale: Scale) -> Self {
+        Self {
+            x: scale.apply(self.x),
+            y: scale.apply(self.y),
+            width: scale.apply(self.width),
+            height: scale.apply(self.height),
+        }
+    }
+}
+
+/// Calcola il fattore di scala dell'interfaccia a partire dalle dimensioni del contenuto della finestra (Fase 10d).
+///
+/// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni standard 512×660:
+/// la scala risultante è `min(w / 512.0, h / 660.0)`, con clamping all'intervallo `[Scale::MIN, Scale::MAX]`.
+#[allow(dead_code)]
+#[must_use]
+pub fn scale_for_content_size(w: f64, h: f64) -> Scale {
+    if w <= 0.0 || h <= 0.0 {
+        return Scale::ONE;
+    }
+    let factor = (w / BASE_CONTENT_WIDTH).min(h / BASE_CONTENT_HEIGHT);
+    Scale::new(factor)
+}
+
+/// Calcola il fattore di scala considerando l'altezza base specifica della vista (Standard, Scientific, Programmer).
+#[allow(dead_code)]
+#[must_use]
+pub fn scale_for_content_size_and_mode(mode: ViewMode, w: f64, h: f64) -> Scale {
+    if w <= 0.0 || h <= 0.0 {
+        return Scale::ONE;
+    }
+    let factor = (w / BASE_CONTENT_WIDTH).min(h / mode.window_height());
+    Scale::new(factor)
 }
 
 /// Converte la specifica di un pulsante (con origine in basso a sinistra)
@@ -38,7 +86,20 @@ pub fn rect_from_spec(spec: &ButtonSpec, window_height: f64) -> Rect {
     }
 }
 
-/// Restituisce l'elenco completo dei tasti disegnati per la vista indicata,
+/// Restituisce l'elenco completo dei tasti disegnati per la vista e la scala indicate,
+/// nell'ordine canonico di creazione dei widget (Fase 10d).
+#[must_use]
+pub fn key_rects_for_view_scaled(mode: ViewMode, scale: Scale) -> Vec<(&'static str, Rect)> {
+    let window_h = mode.window_height();
+    let specs = button_specs_in_creation_order(mode);
+
+    specs
+        .into_iter()
+        .map(|spec| (spec.title, rect_from_spec(&spec, window_h).scaled(scale)))
+        .collect()
+}
+
+/// Restituisce l'elenco completo dei tasti disegnati per la vista indicata a scala 1x,
 /// nell'ordine canonico di creazione dei widget:
 /// 1. `toggle`
 /// 2. `angle`
@@ -47,15 +108,10 @@ pub fn rect_from_spec(spec: &ButtonSpec, window_height: f64) -> Rect {
 /// 5. tastierino numerico (`keypad_button_specs_for_mode`)
 /// 6. se scientifica: 12 scientifici
 /// 7. se programmatore: 9 operazioni sui bit, 6 esadecimali A-F, 4 basi, 64 bit.
+#[allow(dead_code)]
 #[must_use]
 pub fn key_rects_for_view(mode: ViewMode) -> Vec<(&'static str, Rect)> {
-    let window_h = mode.window_height();
-    let specs = button_specs_in_creation_order(mode);
-
-    specs
-        .into_iter()
-        .map(|spec| (spec.title, rect_from_spec(&spec, window_h)))
-        .collect()
+    key_rects_for_view_scaled(mode, Scale::ONE)
 }
 
 /// Raccoglie le specifiche dei pulsanti della vista nell'ordine canonico di creazione.
@@ -406,6 +462,203 @@ mod tests {
                 "Non tutti i tasti corrispondono al ruolo cromatico in {:?}",
                 mode
             );
+        }
+    }
+
+    /// Fase 10d: calcolo della scala da larghezza e altezza del contenuto della finestra.
+    ///
+    /// L'aspetto dell'interfaccia è proporzionato rispetto alle dimensioni base 512×660:
+    /// `s = min(content_w / 512, content_h / 660)` con clamping tra 0.6 e 2.5.
+    #[test]
+    fn test_fase_10d_scale_for_content_size() {
+        // 1. Dimensioni base 512x660 producono esattamente scala 1.0
+        let s_1x = scale_for_content_size(512.0, 660.0);
+        assert_eq!(s_1x, Scale::ONE);
+        assert_eq!(s_1x.factor(), 1.0);
+
+        // 2. Proporzioni 1.5x (768x990) producono scala 1.5
+        let s_1_5x = scale_for_content_size(768.0, 990.0);
+        assert_eq!(s_1_5x, Scale::new(1.5));
+        assert_eq!(s_1_5x.factor(), 1.5);
+
+        // 3. Aspetto rotto verticale (768x1200): la scala è vincolata dalla larghezza (min tra 1.5 e 1.818...)
+        let s_rotto_h = scale_for_content_size(768.0, 1200.0);
+        assert_eq!(s_rotto_h, Scale::new(1.5));
+        assert_eq!(s_rotto_h.factor(), 1.5);
+
+        // 4. Aspetto rotto orizzontale (1000x660): la scala è vincolata dall'altezza (min tra 1.953 e 1.0)
+        let s_rotto_w = scale_for_content_size(1000.0, 660.0);
+        assert_eq!(s_rotto_w, Scale::ONE);
+
+        // 5. Clamping al limite inferiore Scale::MIN (0.6)
+        let s_min = scale_for_content_size(100.0, 100.0);
+        assert_eq!(s_min.factor(), Scale::MIN);
+
+        // 6. Clamping al limite superiore Scale::MAX (2.5)
+        let s_max = scale_for_content_size(5000.0, 5000.0);
+        assert_eq!(s_max.factor(), Scale::MAX);
+
+        // 7. Valori non positivi o degeneri ricadono su Scale::ONE (nessun crash né divisione per zero)
+        assert_eq!(scale_for_content_size(0.0, 0.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(-500.0, 660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(512.0, -660.0), Scale::ONE);
+        assert_eq!(scale_for_content_size(f64::NAN, 660.0), Scale::ONE);
+
+        // 8. Test con scale_for_content_size_and_mode per Scientifica (base_h = 780) e Programmatore (base_h = 840)
+        let s_sci = scale_for_content_size_and_mode(ViewMode::Scientific, 512.0, 780.0);
+        assert_eq!(s_sci, Scale::ONE);
+        let s_sci_1_5 = scale_for_content_size_and_mode(ViewMode::Scientific, 768.0, 1170.0);
+        assert_eq!(s_sci_1_5, Scale::new(1.5));
+
+        let s_prog = scale_for_content_size_and_mode(ViewMode::Programmer, 512.0, 840.0);
+        assert_eq!(s_prog, Scale::ONE);
+        let s_prog_1_5 = scale_for_content_size_and_mode(ViewMode::Programmer, 768.0, 1260.0);
+        assert_eq!(s_prog_1_5, Scale::new(1.5));
+    }
+
+    /// Fase 10d: a s = 1.0 (Scale::ONE), i rect calcolati con `key_rects_for_view_scaled`
+    /// coincidono esattamente al 100% con quelli di `key_rects_for_view` (tavola 1x canonica).
+    #[test]
+    fn test_fase_10d_scale_1_0_coincide_con_tavola_1x() {
+        let views = [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ];
+
+        for &mode in &views {
+            let orig = key_rects_for_view(mode);
+            let scaled = key_rects_for_view_scaled(mode, Scale::ONE);
+            assert_eq!(
+                orig.len(),
+                scaled.len(),
+                "conteggio tasti mismatch per {:?}",
+                mode
+            );
+
+            for (idx, ((title_o, rect_o), (title_s, rect_s))) in
+                orig.iter().zip(scaled.iter()).enumerate()
+            {
+                assert_eq!(
+                    title_o, title_s,
+                    "titolo mismatch all'indice {idx} per vista {:?}",
+                    mode
+                );
+                assert_eq!(
+                    rect_o, rect_s,
+                    "rect mismatch all'indice {idx} per '{title_o}' in vista {:?}",
+                    mode
+                );
+            }
+        }
+    }
+
+    /// Fase 10d: a s = 1.5 e s = 0.75, i rect derivano rigorosamente dalla tavola scalata,
+    /// nessuno invade la fascia display (y >= display_height), nessuno sborda dalla finestra
+    /// e non vi è alcuna sovrapposizione tra tasti.
+    #[test]
+    fn test_fase_10d_scale_1_5_e_0_75_rect_e_nessuna_sovrapposizione() {
+        let test_scales = [Scale::new(1.5), Scale::new(0.75)];
+        let views = [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ];
+
+        for scale in test_scales {
+            let s_factor = scale.factor();
+
+            for &mode in &views {
+                let win_w = scale.apply(mode.window_width());
+                let win_h = scale.apply(mode.window_height());
+                let display_h = scale.apply(mode.window_height() - mode.display_base_y());
+
+                let orig_rects = key_rects_for_view(mode);
+                let scaled_rects = key_rects_for_view_scaled(mode, scale);
+                assert_eq!(orig_rects.len(), scaled_rects.len());
+
+                // 1. Verifica proporzionalità esatta dei rect
+                for ((title_o, r_o), (title_s, r_s)) in orig_rects.iter().zip(scaled_rects.iter()) {
+                    assert_eq!(title_o, title_s);
+                    assert!(
+                        (r_s.x - r_o.x * s_factor).abs() < 1e-9,
+                        "x mismatch per '{title_o}' in {:?}: {} vs {}",
+                        mode,
+                        r_s.x,
+                        r_o.x * s_factor
+                    );
+                    assert!(
+                        (r_s.y - r_o.y * s_factor).abs() < 1e-9,
+                        "y mismatch per '{title_o}' in {:?}: {} vs {}",
+                        mode,
+                        r_s.y,
+                        r_o.y * s_factor
+                    );
+                    assert!(
+                        (r_s.width - r_o.width * s_factor).abs() < 1e-9,
+                        "width mismatch per '{title_o}' in {:?}: {} vs {}",
+                        mode,
+                        r_s.width,
+                        r_o.width * s_factor
+                    );
+                    assert!(
+                        (r_s.height - r_o.height * s_factor).abs() < 1e-9,
+                        "height mismatch per '{title_o}' in {:?}: {} vs {}",
+                        mode,
+                        r_s.height,
+                        r_o.height * s_factor
+                    );
+                    assert_eq!(*r_s, r_o.scaled(scale));
+                }
+
+                // 2. Nessun tasto esce dalla finestra scalata o invade la fascia display
+                for (title, r) in &scaled_rects {
+                    assert!(
+                        r.x >= 0.0,
+                        "tasto '{title}' esce a sinistra a scala {s_factor}: x = {}",
+                        r.x
+                    );
+                    assert!(
+                        r.x + r.width <= win_w + 1e-4,
+                        "tasto '{title}' esce a destra a scala {s_factor}: x+w = {}, win_w = {}",
+                        r.x + r.width,
+                        win_w
+                    );
+                    assert!(
+                        r.y >= display_h - 1e-4,
+                        "tasto '{title}' invade la fascia display a scala {s_factor}: y = {}, display_h = {}",
+                        r.y,
+                        display_h
+                    );
+                    assert!(
+                        r.y + r.height <= win_h + 1e-4,
+                        "tasto '{title}' esce in basso a scala {s_factor}: y+h = {}, win_h = {}",
+                        r.y + r.height,
+                        win_h
+                    );
+                }
+
+                // 3. Nessuna sovrapposizione tra tasti
+                for i in 0..scaled_rects.len() {
+                    for j in (i + 1)..scaled_rects.len() {
+                        let (name_a, a) = &scaled_rects[i];
+                        let (name_b, b) = &scaled_rects[j];
+
+                        let overlap_x =
+                            a.x < (b.x + b.width - 1e-4) && (a.x + a.width) > (b.x + 1e-4);
+                        let overlap_y =
+                            a.y < (b.y + b.height - 1e-4) && (a.y + a.height) > (b.y + 1e-4);
+
+                        assert!(
+                            !(overlap_x && overlap_y),
+                            "sovrapposizione a scala {s_factor} tra '{name_a}' ({:?}) e '{name_b}' ({:?}) in vista {:?}",
+                            a,
+                            b,
+                            mode
+                        );
+                    }
+                }
+            }
         }
     }
 }
