@@ -38,8 +38,11 @@ jobs:
         # Su macOS la crate `rpn-ui-gtk` non si compila (i runner non hanno GTK e la crate è per Linux):
         # la sua verifica Linux la fa la gamba ubuntu, che ha le librerie vere.
         # Su Ubuntu i test girano sotto xvfb-run: l'app GTK avviata dai test (fase 9g) ha bisogno
-        # di un display; senza, esce senza stampare nulla e il test fallisce.
-        run: xvfb-run -a bash scripts/check.sh
+        # di un display; senza, esce senza stampare nulla e il test fallisce. Ma xvfb-run esiste
+        # SOLO su Linux: il passo e' condiviso con macOS, e la prima versione lo lanciava anche
+        # li' (la gamba macOS cadde con "xvfb-run: command not found"). Per questo si antepone
+        # solo su Linux, come l'env qui sotto.
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bash scripts/check.sh
         env:
           RPN_SKIP_GTK: ${{ runner.os == 'Linux' && '0' || '1' }}
 
