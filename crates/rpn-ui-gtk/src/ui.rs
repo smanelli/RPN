@@ -1142,7 +1142,24 @@ impl AppController {
     }
 
     /// Imposta il fattore di scala dell'interfaccia riapplicando layout e CSS se necessario (Fase 10d).
+    /// Imposta la scala richiesta dall'esterno (preferenze, avvio, test) e riallinea lo stato
+    /// del ridimensionamento con aspetto bloccato alla dimensione teorica della vista.
     pub fn set_scale(&self, new_scale: Scale) {
+        self.cancel_settle_timer();
+        self.0.pending_content.set((0, 0));
+        self.0.stale_content.set((0, 0));
+        if self.0.window_chrome_known.get() {
+            let mode = *self.0.view_mode.borrow();
+            let tw = new_scale.apply(mode.window_width()).round() as i32;
+            let th = new_scale.apply(mode.window_height()).round() as i32;
+            self.0.settled_content.set((tw, th));
+            self.0.last_content_event.set((tw, th));
+        }
+        self.apply_scale(new_scale);
+    }
+
+    /// Applica la scala geometrica senza toccare lo stato del ridimensionamento.
+    fn apply_scale(&self, new_scale: Scale) {
         let old_scale = *self.0.scale.borrow();
         if (new_scale.factor() - old_scale.factor()).abs() < 1e-6 {
             return;
@@ -1182,8 +1199,8 @@ impl AppController {
         }
         if !self.0.window_chrome_known.get() {
             // Prima di conoscere la cornice la misura del contenuto non e' affidabile (e' la
-            // dimensione predefinita meno barra e ombre): si misura la cornice e si rimanda
-            // il calcolo della scala al giro successivo.
+            // dimensione predefinita meno barra e ombre): si misura la cornice, si chiede la
+            // dimensione attesa e si rimanda il calcolo della scala al giro successivo.
             let Some(surface) = self.0.window.surface() else {
                 return;
             };
@@ -1202,6 +1219,8 @@ impl AppController {
             let tw = s.apply(mode.window_width()) as i32;
             let th = s.apply(mode.window_height()) as i32;
             if (tw, th) != (w, h) {
+                self.0.stale_content.set((w, h));
+                self.0.pending_content.set((tw, th));
                 self.set_window_content_size(tw, th);
                 return;
             }
@@ -1220,7 +1239,7 @@ impl AppController {
                     (w as f64 / BASE_CONTENT_WIDTH + h as f64 / mode.window_height()) / 2.0,
                 );
                 if (avg.factor() - self.scale().factor()).abs() >= 0.0005 {
-                    self.set_scale(avg);
+                    self.apply_scale(avg);
                     self.schedule_save_scale();
                 }
                 return;
@@ -1231,29 +1250,29 @@ impl AppController {
             }
             // Nuova azione mentre la correzione era in volo: si riparte dalla nuova misura.
             self.0.pending_content.set((0, 0));
-        }
-        if (w, h) == self.0.settled_content.get() {
-            return;
+            self.0.stale_content.set((0, 0));
         }
         if self.0.window.is_maximized() || self.0.window.is_fullscreen() {
             // Massimizzata o a schermo intero: nessun vincolo d'aspetto, si usa il lato piu'
-            // stretto (la finestra non puo' essere riportata alla proporzione).
+            // stretto (la finestra non puo' essere riportata alla proporzione). La baseline
+            // resta quella della finestra normale: al ripristino la scala torna coerente.
             self.cancel_settle_timer();
             let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
             if (s.factor() - self.scale().factor()).abs() >= 0.0005 {
-                self.set_scale(s);
+                self.apply_scale(s);
                 self.schedule_save_scale();
             }
             return;
         }
         if crate::placement::is_proportional(mode, w, h) {
-            // Dimensione gia' nella proporzione della vista: e' la nuova baseline.
+            // Dimensione gia' nella proporzione della vista: e' la nuova baseline e riallinea
+            // la scala (serve anche dopo il ripristino da massimizzata o un cambio di vista).
             self.cancel_settle_timer();
             self.0.settled_content.set((w, h));
             let avg =
                 Scale::new((w as f64 / BASE_CONTENT_WIDTH + h as f64 / mode.window_height()) / 2.0);
             if (avg.factor() - self.scale().factor()).abs() >= 0.0005 {
-                self.set_scale(avg);
+                self.apply_scale(avg);
                 self.schedule_save_scale();
             }
             return;
@@ -1263,7 +1282,7 @@ impl AppController {
         // all'aspetto della vista (Fase 0.9.3).
         let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
         if (s.factor() - self.scale().factor()).abs() >= 0.0005 {
-            self.set_scale(s);
+            self.apply_scale(s);
         }
         self.schedule_save_scale();
         self.0.last_content_event.set((w, h));
@@ -1308,14 +1327,15 @@ impl AppController {
             crate::placement::aspect_target_from_baseline(mode, self.0.settled_content.get(), w, h);
         if !res.snap {
             self.0.settled_content.set((w, h));
-            self.set_scale(res.scale);
+            self.apply_scale(res.scale);
             self.schedule_save_scale();
             return;
         }
+        // Non si applica la scala adesso: la dimensione e' solo richiesta. La scala (e il
+        // salvataggio) arrivano con l'eco della dimensione target; se il Window Manager non
+        // concede la dimensione, l'interfaccia resta su quella che sta davvero nella finestra.
         self.0.stale_content.set((w, h));
         self.0.pending_content.set((res.target_w, res.target_h));
-        self.set_scale(res.scale);
-        self.schedule_save_scale();
         self.set_window_content_size(res.target_w, res.target_h);
     }
 
@@ -1661,11 +1681,16 @@ impl AppController {
         // iniziale la cornice non e' ancora nota e la prima misura non e' affidabile: in quel
         // caso si lascia che la misura vera della cornice faccia da riferimento.
         self.cancel_settle_timer();
-        self.0.pending_content.set((0, 0));
-        self.0.stale_content.set((0, 0));
         if self.0.window_chrome_known.get() {
+            // La dimensione della vista precedente e' "vecchia" e va scartata; l'eco della
+            // nuova dimensione (uguale al target) diventa la baseline.
+            self.0.stale_content.set(self.0.settled_content.get());
+            self.0.pending_content.set((target_w, target_h));
             self.0.settled_content.set((target_w, target_h));
             self.0.last_content_event.set((target_w, target_h));
+        } else {
+            self.0.pending_content.set((0, 0));
+            self.0.stale_content.set((0, 0));
         }
         self.set_window_content_size(target_w, target_h);
         let (min_win_w, min_win_h) =

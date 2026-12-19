@@ -906,6 +906,88 @@ mod tests {
             assert!(r.snap);
         }
 
+        // 10b. Tolleranza: 1 px su entrambi i lati e' proporzione, 2 px no
+        assert!(is_proportional(ViewMode::Standard, 529, 660));
+        assert!(is_proportional(ViewMode::Standard, 527, 660));
+        assert!(is_proportional(ViewMode::Standard, 528, 661));
+        assert!(is_proportional(ViewMode::Standard, 528, 659));
+        assert!(!is_proportional(ViewMode::Standard, 530, 660));
+        assert!(!is_proportional(ViewMode::Standard, 528, 662));
+        // proporzione a un'altra scala (1.5x)
+        assert!(is_proportional(ViewMode::Standard, 792, 990));
+        assert!(!is_proportional(ViewMode::Standard, 792, 1000));
+
+        // 10c. Se is_proportional e' vero il target non chiede correzioni; il target calcolato
+        //      e' sempre ritenuto proporzionale (invariante fra le due funzioni)
+        for (w, h) in [
+            (528, 661),
+            (700, 875),
+            (400, 500),
+            (317, 396),
+            (1320, 1650),
+            (640, 800),
+        ] {
+            let base = (528, 660);
+            let r = aspect_target_from_baseline(ViewMode::Standard, base, w, h);
+            assert!(
+                is_proportional(ViewMode::Standard, r.target_w, r.target_h),
+                "il target {w}x{h} -> {}x{} deve essere proporzionale",
+                r.target_w,
+                r.target_h
+            );
+            if is_proportional(ViewMode::Standard, w, h) {
+                let r2 = aspect_target_from_baseline(ViewMode::Standard, (w, h), w, h);
+                assert!(
+                    !r2.snap,
+                    "dimensione {w}x{h} gia' proporzionale non deve chiedere snap"
+                );
+            }
+        }
+
+        // 10d. Pareggio: allargare e allungare della stessa percentuale non corregge; un lato
+        //      che cresce e l'altro che cala della stessa percentuale sceglie la larghezza
+        let r = aspect_target_from_baseline(ViewMode::Standard, (528, 660), 580, 725);
+        assert!(
+            !r.snap,
+            "580x725 e' proporzionale (stesso +9,8% su entrambi i lati)"
+        );
+        let r = aspect_target_from_baseline(ViewMode::Standard, (528, 660), 581, 594);
+        assert!(
+            r.snap,
+            "581x594 non e' proporzionale: larghezza +10%, altezza -10%"
+        );
+        assert_eq!((r.target_w, r.target_h), (581, 726));
+
+        // 10e. Altezza che guida per Scientifica (780) e Programmatore (840)
+        let r = aspect_target_from_baseline(ViewMode::Scientific, (528, 780), 528, 900);
+        assert!(r.snap);
+        assert!((r.scale.factor() - 900.0 / 780.0).abs() < 1e-4);
+        assert_eq!((r.target_w, r.target_h), (609, 900));
+        let r = aspect_target_from_baseline(ViewMode::Programmer, (528, 840), 528, 1000);
+        assert!(r.snap);
+        assert!((r.scale.factor() - 1000.0 / 840.0).abs() < 1e-4);
+        assert_eq!((r.target_w, r.target_h), (629, 1000));
+
+        // 10f. Baseline parzialmente degenere: si usa la proporzione base della vista
+        let r = aspect_target_from_baseline(ViewMode::Standard, (0, 660), 700, 660);
+        assert!(r.snap);
+        assert_eq!((r.target_w, r.target_h), (700, 875));
+        // coordinate negative: nessuna correzione, nessun panico
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, -10, 660);
+        assert!(!r.snap);
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 528, -5);
+        assert!(!r.snap);
+
+        // 10g. Al limite Scale::MAX il target e' esattamente la vista scalata a 2.5
+        let r = aspect_target_from_baseline(ViewMode::Standard, base, 3000, 3000);
+        assert_eq!(
+            (r.target_w, r.target_h),
+            (
+                (std_w * Scale::MAX).round() as i32,
+                (std_h * Scale::MAX).round() as i32
+            )
+        );
+
         // 11. Dimensioni degeneri: nessun panico, nessuna correzione
         let r = aspect_target_from_baseline(ViewMode::Standard, base, 0, 660);
         assert!(!r.snap);
