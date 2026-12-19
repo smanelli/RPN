@@ -12,6 +12,7 @@ pub mod design;
 pub mod genre;
 pub mod geometry;
 pub mod inverse;
+pub mod scale;
 pub mod spec;
 
 pub use action::{Action, action_to_op, key_to_action, option_key_to_action};
@@ -27,6 +28,7 @@ pub use design::*;
 pub use genre::KeyGenre;
 pub use geometry::*;
 pub use inverse::{INVERSE_PAIRS, InversePair};
+pub use scale::*;
 pub use spec::*;
 
 #[cfg(test)]
@@ -1112,6 +1114,109 @@ mod tests {
                     mode,
                     mem.title
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn test_fase_10a_scale_model_invariants() {
+        // Fase 10a: Il modello di scala in rpn-layout.
+        // 1. Scale::new(1.0) riproduce la tavola: nessun ButtonSpec e nessuna finestra cambia
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let orig = buttons_for_view(mode);
+            let scaled = buttons_for_view_scaled(mode, Scale::ONE);
+            assert_eq!(orig, scaled);
+
+            assert_eq!(mode.window_width_scaled(Scale::ONE), mode.window_width());
+            assert_eq!(mode.window_height_scaled(Scale::ONE), mode.window_height());
+            assert_eq!(
+                mode.display_base_y_scaled(Scale::ONE),
+                mode.display_base_y()
+            );
+        }
+
+        // 2. Limiti e robustezza NaN/inf
+        assert_eq!(Scale::MIN, 0.6);
+        assert_eq!(Scale::MAX, 2.5);
+        assert_eq!(Scale::new(0.1).factor(), 0.6);
+        assert_eq!(Scale::new(9.0).factor(), 2.5);
+        assert_eq!(Scale::new(f64::NAN), Scale::ONE);
+        assert_eq!(Scale::new(f64::INFINITY), Scale::ONE);
+
+        // 3. Proporzione esatta a 2.0x e 0.75x
+        let s2 = Scale::new(2.0);
+        let s075 = Scale::new(0.75);
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let orig = buttons_for_view(mode);
+            let scaled_2 = buttons_for_view_scaled(mode, s2);
+            let scaled_075 = buttons_for_view_scaled(mode, s075);
+
+            for i in 0..orig.len() {
+                let o = &orig[i];
+                let b2 = &scaled_2[i];
+                let b075 = &scaled_075[i];
+
+                // Coordinate e misure moltiplicate
+                assert_eq!(b2.x, o.x * 2.0);
+                assert_eq!(b2.y, o.y * 2.0);
+                assert_eq!(b2.width, o.width * 2.0);
+                assert_eq!(b2.height, o.height * 2.0);
+                assert_eq!(b2.font_size, o.font_size * 2.0);
+
+                assert_eq!(b075.x, o.x * 0.75);
+                assert_eq!(b075.y, o.y * 0.75);
+                assert_eq!(b075.width, o.width * 0.75);
+                assert_eq!(b075.height, o.height * 0.75);
+                assert_eq!(b075.font_size, o.font_size * 0.75);
+
+                // Codice/testo intoccato
+                assert_eq!(b2.title, o.title);
+                assert_eq!(b2.tooltip, o.tooltip);
+                assert_eq!(b2.shortcut, o.shortcut);
+                assert_eq!(b2.is_orange, o.is_orange);
+            }
+        }
+
+        // 4. Invariante di non sovrapposizione e contenimento per diverse scale
+        for s in [0.75, 1.0, 1.5] {
+            let scale = Scale::new(s);
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let win_w = mode.window_width_scaled(scale);
+                let disp_y = mode.display_base_y_scaled(scale);
+                let btns = buttons_for_view_scaled(mode, scale);
+
+                for b in &btns {
+                    assert!(b.x >= 0.0 && b.x + b.width <= win_w + 1e-9);
+                    assert!(b.y >= 0.0 && b.y + b.height <= disp_y + 1e-9);
+                }
+
+                for i in 0..btns.len() {
+                    for j in (i + 1)..btns.len() {
+                        let b1 = &btns[i];
+                        let b2 = &btns[j];
+                        let disjoint = b1.x + b1.width <= b2.x + 1e-9
+                            || b2.x + b2.width <= b1.x + 1e-9
+                            || b1.y + b1.height <= b2.y + 1e-9
+                            || b2.y + b2.height <= b1.y + 1e-9;
+                        assert!(
+                            disjoint,
+                            "Sovrapposizione in {:?} a scala {}: '{}' e '{}'",
+                            mode, s, b1.title, b2.title
+                        );
+                    }
+                }
             }
         }
     }

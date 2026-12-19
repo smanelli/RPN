@@ -9,6 +9,7 @@ use crate::geometry::{
     WINDOW_HEIGHT_SCIENTIFIC, WINDOW_HEIGHT_STANDARD, WINDOW_WIDTH_PROGRAMMER,
     WINDOW_WIDTH_SCIENTIFIC, WINDOW_WIDTH_STANDARD,
 };
+use crate::scale::Scale;
 
 /// Modalità di visualizzazione dell'interfaccia ciclica: Standard → Scientific → Programmer → Standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -141,6 +142,39 @@ impl ViewMode {
     pub const fn display_rows(self) -> [f64; 4] {
         let base = self.display_base_y();
         [base, base + 31.0, base + 62.0, base + 93.0]
+    }
+
+    /// Larghezza della finestra per la modalità corrente scalata per `scale`.
+    #[must_use]
+    pub fn window_width_scaled(self, scale: Scale) -> f64 {
+        scale.apply(self.window_width())
+    }
+
+    /// Altezza della finestra per la modalità corrente scalata per `scale`.
+    #[must_use]
+    pub fn window_height_scaled(self, scale: Scale) -> f64 {
+        scale.apply(self.window_height())
+    }
+
+    /// Dimensioni `(larghezza, altezza)` della finestra per la modalità corrente scalate per `scale`.
+    #[must_use]
+    pub fn window_size_scaled(self, scale: Scale) -> (f64, f64) {
+        (
+            self.window_width_scaled(scale),
+            self.window_height_scaled(scale),
+        )
+    }
+
+    /// Coordinata verticale Y di base del display per la modalità corrente scalata per `scale`.
+    #[must_use]
+    pub fn display_base_y_scaled(self, scale: Scale) -> f64 {
+        scale.apply(self.display_base_y())
+    }
+
+    /// Altezza della fascia del display per la modalità corrente scalata per `scale`.
+    #[must_use]
+    pub fn display_height_scaled(self, scale: Scale) -> f64 {
+        scale.apply(self.window_height() - self.display_base_y())
     }
 }
 

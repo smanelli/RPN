@@ -5,6 +5,7 @@ use rpn_core::{AngleMode, Op};
 use crate::action::action_to_op;
 use crate::cycle::ViewMode;
 use crate::geometry::*;
+use crate::scale::{Rect, Scale};
 
 /// Specifica di configurazione e geometria per un pulsante dell'interfaccia.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +19,45 @@ pub struct ButtonSpec {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+impl ButtonSpec {
+    /// Restituisce una copia della specifica scalata per il fattore dato.
+    ///
+    /// Posizione (`x`, `y`), dimensioni (`width`, `height`) e corpo del carattere (`font_size`)
+    /// vengono moltiplicati per il fattore di scala.
+    /// Testi (`title`, `tooltip`, `shortcut`) e flag stilistici (`is_orange`) rimangono invariati.
+    #[must_use]
+    pub fn scaled(self, scale: Scale) -> Self {
+        Self {
+            title: self.title,
+            tooltip: self.tooltip,
+            shortcut: self.shortcut,
+            is_orange: self.is_orange,
+            font_size: scale.apply(self.font_size),
+            x: scale.apply(self.x),
+            y: scale.apply(self.y),
+            width: scale.apply(self.width),
+            height: scale.apply(self.height),
+        }
+    }
+
+    /// Alias di [`scaled`](Self::scaled) per comodità.
+    #[must_use]
+    pub fn scale(self, scale: Scale) -> Self {
+        self.scaled(scale)
+    }
+
+    /// Restituisce il rettangolo geometrico del pulsante.
+    #[must_use]
+    pub const fn rect(&self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
+    }
 }
 
 /// Definizione statica di un tasto nel tastierino numerico base.
