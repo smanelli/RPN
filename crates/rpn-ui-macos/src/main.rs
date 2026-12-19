@@ -508,6 +508,7 @@ mod macos {
     pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
     pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
     pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
+    pub const PREF_KEY_SCALE: &str = "scale";
     pub const PREF_KEY_REGISTERS: &str = "registers";
     pub const PREF_KEY_REGISTER_PREFIX: &str = "register_";
 
@@ -884,6 +885,28 @@ mod macos {
             })
     }
 
+    /// Salva il fattore di scala in `NSUserDefaults`.
+    pub fn save_pref_scale(scale: f64) {
+        let defaults = prefs_store();
+        let key = NSString::from_str(PREF_KEY_SCALE);
+        let val = NSString::from_str(&Scale::new(scale).factor().to_string());
+        unsafe { defaults.setObject_forKey(Some(&val), &key) };
+    }
+
+    /// Rilegge il fattore di scala da `NSUserDefaults` con fallback sicuro a 1.0 (e clamping con Scale::new).
+    #[must_use]
+    pub fn load_pref_scale() -> f64 {
+        let defaults = prefs_store();
+        let key = NSString::from_str(PREF_KEY_SCALE);
+        defaults.stringForKey(&key).map_or(1.0, |s| {
+            s.to_string()
+                .trim()
+                .parse::<f64>()
+                .map(|f| Scale::new(f).factor())
+                .unwrap_or(1.0)
+        })
+    }
+
     /// Applica l'aspetto specificato all'applicazione:
     /// - `System`: `setAppearance(None)` (segui il tema di macOS)
     /// - `Light`: `appearanceNamed(NSAppearanceNameAqua)`
@@ -1168,6 +1191,11 @@ mod macos {
             #[unsafe(method(windowDidResize:))]
             fn window_did_resize(&self, _notification: &NSNotification) {
                 self.handle_window_resize();
+            }
+
+            #[unsafe(method(windowDidEndLiveResize:))]
+            fn window_did_end_live_resize(&self, _notification: &NSNotification) {
+                self.handle_window_end_live_resize();
             }
         }
 
@@ -1885,7 +1913,7 @@ mod macos {
                 programmer_base_buttons: RefCell::new(Vec::new()),
                 programmer_bit_buttons: RefCell::new(Vec::new()),
                 view_mode_menu_item: RefCell::new(None),
-                scale: RefCell::new(Scale::ONE),
+                scale: RefCell::new(Scale::new(load_pref_scale())),
                 appearance_mode: RefCell::new(initial_appearance),
                 appearance_menu_item: RefCell::new(None),
             };
@@ -1894,12 +1922,26 @@ mod macos {
             unsafe { msg_send![super(this), init] }
         }
 
-        /// Restituisce il fattore di scala geometrico corrente dell'interfaccia (default 1.0).
+        /// Restituisce il fattore di scala geometrico corrente dell'interfaccia.
         #[allow(dead_code)]
         #[inline]
         #[must_use]
         pub fn scale(&self) -> Scale {
             *self.ivars().scale.borrow()
+        }
+
+        /// Imposta esplicitamente la scala geometrica della UI riapplicando il layout.
+        #[allow(dead_code)]
+        pub fn set_scale(&self, scale: Scale) {
+            *self.ivars().scale.borrow_mut() = scale;
+            let mode = *self.ivars().view_mode.borrow();
+            self.apply_layout(mode, scale);
+        }
+
+        /// Gestisce la conclusione del ridimensionamento della finestra salvando la scala nelle preferenze.
+        pub(crate) fn handle_window_end_live_resize(&self) {
+            let s = self.scale().factor();
+            save_pref_scale(s);
         }
 
         /// Gestisce l'evento di ridimensionamento della finestra ricalcolando la scala geometrica
@@ -3379,6 +3421,7 @@ mod macos {
             #[unsafe(method(viewDidEndLiveResize))]
             fn view_did_end_live_resize(&self) {
                 self.ivars().controller.handle_window_resize();
+                self.ivars().controller.handle_window_end_live_resize();
             }
         }
     );
@@ -4049,10 +4092,14 @@ mod macos {
         app.setMainMenu(Some(&main_menu));
         app.setWindowsMenu(Some(&window_menu));
 
-        // Finestra principale con dimensioni della modalità salvata, centrata, stile Titled | Closable | Miniaturizable | Resizable.
+        // Finestra principale con dimensioni della modalità e della scala salvate, centrata, stile Titled | Closable | Miniaturizable | Resizable.
+        let saved_scale = controller.scale();
         let window_rect = NSRect::new(
             NSPoint::new(0.0, 0.0),
-            NSSize::new(saved_mode.window_width(), saved_mode.window_height()),
+            NSSize::new(
+                saved_scale.apply(saved_mode.window_width()),
+                saved_scale.apply(saved_mode.window_height()),
+            ),
         );
         let window_style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
@@ -10786,6 +10833,130 @@ mod tests {
             assert_eq!(frame_t.origin.y, expected_t.y);
             assert_eq!(frame_t.size.width, expected_t.width);
             assert_eq!(frame_t.size.height, expected_t.height);
+        });
+    }
+
+    #[test]
+    fn test_fase_10e_macos_boot_reads_scale_preference() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+
+            // 1. Senza preferenza esplicita, la scala iniziale ripiega su 1.0
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // 2. Salvataggio della preferenza di scala a 1.5
+            save_pref_scale(1.5);
+            assert_eq!(load_pref_scale(), 1.5);
+
+            // 3. Al boot, il controller nasce con la scala letta dalle preferenze (1.5 e non 1.0)
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            assert_eq!(
+                controller.scale(),
+                Scale::new(1.5),
+                "Al boot il controller deve ripartire dalla scala 1.5 delle preferenze"
+            );
+
+            // 4. Verifica che le dimensioni della finestra non restino a 1x (528x660) ma siano scalate a 1.5x (792x990)
+            let (target_w, target_h) = window_size_for_view(ViewMode::Standard, controller.scale());
+            assert_eq!(target_w, 1.5 * ViewMode::Standard.window_width());
+            assert_eq!(target_h, 1.5 * ViewMode::Standard.window_height());
+            assert!(target_w > ViewMode::Standard.window_width());
+            assert!(target_h > ViewMode::Standard.window_height());
+        });
+    }
+
+    #[test]
+    fn test_fase_10e_macos_broken_and_out_of_bounds_preference() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+
+            // 1. Stringa corrotta in NSUserDefaults -> fallback a 1.0
+            let defaults = prefs_store();
+            let key = NSString::from_str(PREF_KEY_SCALE);
+            let corrupt_val = NSString::from_str("alien_corrupt_float_value");
+            unsafe { defaults.setObject_forKey(Some(&corrupt_val), &key) };
+
+            assert_eq!(
+                load_pref_scale(),
+                1.0,
+                "Una preferenza corrotta deve ripiegare su 1.0"
+            );
+
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            assert_eq!(controller.scale(), Scale::ONE);
+
+            // 2. Valore fuori dai limiti: sotto 0.6 viene clampato a Scale::MIN (0.6)
+            save_pref_scale(0.1);
+            assert_eq!(load_pref_scale(), Scale::MIN);
+
+            // 3. Valore sopra 2.5 viene clampato a Scale::MAX (2.5)
+            save_pref_scale(4.8);
+            assert_eq!(load_pref_scale(), Scale::MAX);
+        });
+    }
+
+    #[test]
+    fn test_fase_10e_macos_save_on_end_live_resize() {
+        with_prefs(|| {
+            let mtm = unsafe { MainThreadMarker::new_unchecked() };
+            let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+            let font = NSFont::monospacedSystemFontOfSize_weight(22.0, weight);
+
+            let display_x = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_y = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_z = create_display_row(NSRect::ZERO, &font, mtm);
+            let display_t = create_display_row(NSRect::ZERO, &font, mtm);
+
+            let controller = RpnController::new(
+                [display_x, display_y, display_z, display_t],
+                ViewMode::Standard,
+                AngleMode::Deg,
+                Base::Dec,
+                AppearanceMode::System,
+                DisplayStyle::default(),
+                mtm,
+            );
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // Simula fine trascinamento resize a scala 1.75
+            controller.set_scale(Scale::new(1.75));
+            assert_eq!(controller.scale(), Scale::new(1.75));
+
+            controller.handle_window_end_live_resize();
+            assert_eq!(
+                load_pref_scale(),
+                1.75,
+                "A fine live resize la nuova scala 1.75 deve essere stata salvata"
+            );
         });
     }
 }

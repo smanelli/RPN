@@ -534,6 +534,7 @@ pub struct Win32Controller {
     pub is_second: bool,
     pub auto_save_registers: bool,
     pub error_message: Option<String>,
+    pub scale: Scale,
 }
 
 impl Default for Win32Controller {
@@ -588,7 +589,18 @@ impl Win32Controller {
             is_second: false,
             auto_save_registers: false,
             error_message: None,
+            scale: Scale::new(crate::prefs::load_pref_scale()),
         }
+    }
+
+    /// Imposta la scala geometrica della UI.
+    pub fn set_scale(&mut self, scale: Scale) {
+        self.scale = scale;
+    }
+
+    /// Simula la ricezione dell'evento WM_EXITSIZEMOVE salvando la scala nelle preferenze.
+    pub fn handle_exit_size_move(&self) {
+        crate::prefs::save_pref_scale(self.scale.factor());
     }
 
     /// Indica se l'indicatore di memoria M deve essere visualizzato sul display (quando il registro 0 non è zero).
@@ -4188,5 +4200,146 @@ mod tests {
             calculate_scale_from_client_size(ViewMode::Programmer, 528, 840, 96),
             Scale::ONE
         );
+    }
+
+    #[test]
+    fn test_fase_10e_win32_boot_reads_scale_preference() {
+        use crate::prefs::{load_pref_scale, save_pref_scale, with_injected_config_dir};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(300);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_win32_scale_boot_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            // 1. Senza preferenza esplicita, la scala iniziale è 1.0
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // 2. Salvataggio della preferenza di scala a 1.5
+            save_pref_scale(1.5);
+            assert_eq!(load_pref_scale(), 1.5);
+
+            // 3. Al boot, il controller nasce con la scala letta dalle preferenze (1.5 e non 1.0)
+            let ctrl = Win32Controller::default();
+            assert_eq!(
+                ctrl.scale,
+                Scale::new(1.5),
+                "Al boot Win32Controller deve ripartire dalla scala 1.5 delle preferenze"
+            );
+
+            // 4. Verifica che le dimensioni della finestra non restino a 1x (528x660) ma siano scalate a 1.5x (792x990 a 96 DPI)
+            let (target_w, target_h) =
+                scaled_window_dimensions_for_view_and_scale(ViewMode::Standard, 96, ctrl.scale);
+            let (orig_w, orig_h) = scaled_window_dimensions_for_view(ViewMode::Standard, 96);
+            assert_eq!(orig_w, 528);
+            assert_eq!(orig_h, 660);
+            assert_eq!(target_w, 792);
+            assert_eq!(target_h, 990);
+            assert!(target_w > orig_w);
+            assert!(target_h > orig_h);
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_10e_win32_corrupt_and_out_of_bounds_preference() {
+        use crate::prefs::{
+            load_pref_scale, load_preferences, save_pref_scale, with_injected_config_dir,
+        };
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(400);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_win32_scale_corrupt_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            // 1. Scrittura manuale di un valore corrotto nel file INI
+            let ini_path = temp_dir.join("prefs.ini");
+            std::fs::write(
+                &ini_path,
+                "[preferences]\nview_mode = scientific\nscale = invalid_alien_float\n",
+            )
+            .expect("scrittura ini corrotto");
+
+            assert_eq!(
+                load_pref_scale(),
+                1.0,
+                "Una scala corrotta deve ripiegare su 1.0"
+            );
+            let ctrl = Win32Controller::default();
+            assert_eq!(ctrl.scale, Scale::ONE);
+
+            // Il resto delle preferenze sopravvive
+            let prefs = load_preferences();
+            assert_eq!(prefs.view_mode, ViewMode::Scientific);
+            assert_eq!(prefs.scale, 1.0);
+
+            // 2. Valore fuori dai limiti: sotto 0.6 viene clampato a Scale::MIN (0.6)
+            save_pref_scale(0.2);
+            assert_eq!(load_pref_scale(), Scale::MIN);
+
+            // 3. Valore sopra 2.5 viene clampato a Scale::MAX (2.5)
+            save_pref_scale(4.5);
+            assert_eq!(load_pref_scale(), Scale::MAX);
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_10e_win32_save_on_exit_size_move() {
+        use crate::prefs::{load_pref_scale, load_preferences, with_injected_config_dir};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(500);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_win32_scale_save_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            let mut ctrl = Win32Controller::default();
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // Simula ridimensionamento finestra a scala 1.75 e ricezione di WM_EXITSIZEMOVE
+            ctrl.set_scale(Scale::new(1.75));
+            assert_eq!(ctrl.scale, Scale::new(1.75));
+
+            ctrl.handle_exit_size_move();
+            assert_eq!(
+                load_pref_scale(),
+                1.75,
+                "Su WM_EXITSIZEMOVE la nuova scala 1.75 deve essere salvata nelle preferenze"
+            );
+            assert_eq!(load_preferences().scale, 1.75);
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

@@ -8,11 +8,17 @@ pub use rpn_layout::*;
 use rpn_core::{Command, Engine, Op, Value};
 
 // Costanti geometriche convertite in i32 per uso nativo con GTK4
+#[allow(dead_code)]
 pub const WINDOW_WIDTH_STANDARD_I32: i32 = WINDOW_WIDTH_STANDARD as i32;
+#[allow(dead_code)]
 pub const WINDOW_WIDTH_SCIENTIFIC_I32: i32 = WINDOW_WIDTH_SCIENTIFIC as i32;
+#[allow(dead_code)]
 pub const WINDOW_WIDTH_PROGRAMMER_I32: i32 = WINDOW_WIDTH_PROGRAMMER as i32;
+#[allow(dead_code)]
 pub const WINDOW_HEIGHT_STANDARD_I32: i32 = WINDOW_HEIGHT_STANDARD as i32;
+#[allow(dead_code)]
 pub const WINDOW_HEIGHT_SCIENTIFIC_I32: i32 = WINDOW_HEIGHT_SCIENTIFIC as i32;
+#[allow(dead_code)]
 pub const WINDOW_HEIGHT_PROGRAMMER_I32: i32 = WINDOW_HEIGHT_PROGRAMMER as i32;
 #[allow(dead_code)]
 pub const WINDOW_HEIGHT_I32: i32 = WINDOW_HEIGHT as i32;

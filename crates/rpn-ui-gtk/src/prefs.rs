@@ -73,6 +73,7 @@ mod tests {
                 max_denominator: 1000,
             },
             registers: [Value::Real(0.0); 10],
+            scale: 1.5,
         };
 
         save_to_path(&file_path, &prefs).expect("salvataggio riuscito");
@@ -191,6 +192,7 @@ mod tests {
                 max_denominator: 1000,
             },
             registers: [Value::Real(0.0); 10],
+            scale: 1.0,
         };
 
         save_preferences(&test_prefs).expect("salvataggio con override env");

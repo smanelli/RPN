@@ -42,9 +42,7 @@ use crate::spec::{
     ORANGE_OPERATOR_BG, ORANGE_OPERATOR_HOVER, PendingOutcome, PendingState, SCI_SLOTS,
     SECOND_BUTTON_ACTIVE_BORDER, SECOND_BUTTON_ACTIVE_TEXT, SECOND_BUTTON_DARK_ACTIVE_BG,
     SECOND_BUTTON_LIGHT_ACTIVE_BG, SECOND_BUTTON_REST_BG, SECOND_BUTTON_REST_HOVER,
-    SEPARATOR_THICKNESS, ViewMode, WINDOW_HEIGHT_PROGRAMMER_I32, WINDOW_HEIGHT_SCIENTIFIC_I32,
-    WINDOW_HEIGHT_STANDARD_I32, WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_WIDTH_SCIENTIFIC_I32,
-    WINDOW_WIDTH_STANDARD_I32, action_to_op, angle_button_spec_for_mode, base_button_specs,
+    SEPARATOR_THICKNESS, ViewMode, action_to_op, angle_button_spec_for_mode, base_button_specs,
     bit_op_button_specs, capsule_button_specs, compute_display_rows, hex_button_specs,
     key_to_action, keypad_button_specs, memory_button_specs_for_mode, next_angle_mode,
     option_key_to_action, scientific_action_for_slot, second_button_spec_for_mode,
@@ -789,6 +787,7 @@ pub struct AppState {
     /// I tasti della tavola con l'azione che eseguono: serve a far lampeggiare il tasto
     /// giusto quando l'azione arriva da una scorciatoia di tastiera.
     pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
+    pub resize_save_timer: RefCell<Option<glib::SourceId>>,
 }
 
 #[derive(Clone)]
@@ -1051,13 +1050,15 @@ impl AppController {
         engine.set_angle_mode(initial_angle);
         engine.set_display_style(initial_style);
 
+        let initial_scale = Scale::new(crate::prefs::load_pref_scale());
+
         Self(Rc::new(AppState {
             engine: RefCell::new(engine),
             buffer: RefCell::new(String::new()),
             pending: RefCell::new(PendingState::None),
             view_mode: RefCell::new(initial_view),
-            scale: RefCell::new(Scale::ONE),
-            last_css_scale: RefCell::new(Scale::ONE),
+            scale: RefCell::new(initial_scale),
+            last_css_scale: RefCell::new(initial_scale),
             appearance_mode: RefCell::new(initial_appearance),
             second_function: RefCell::new(false),
             error_message: RefCell::new(None),
@@ -1065,6 +1066,7 @@ impl AppController {
             css_provider,
             widgets,
             window,
+            resize_save_timer: RefCell::new(None),
         }))
     }
 
@@ -1073,6 +1075,30 @@ impl AppController {
     #[must_use]
     pub fn scale(&self) -> Scale {
         *self.0.scale.borrow()
+    }
+
+    /// Pianifica il salvataggio della scala nelle preferenze con un timer debounce di 400 ms.
+    pub fn schedule_save_scale(&self) {
+        if let Some(source_id) = self.0.resize_save_timer.borrow_mut().take() {
+            source_id.remove();
+        }
+        let ctrl = self.clone();
+        let source_id =
+            glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                let s = ctrl.scale().factor();
+                crate::prefs::save_pref_scale(s);
+            });
+        *self.0.resize_save_timer.borrow_mut() = Some(source_id);
+    }
+
+    /// Salva immediatamente la scala nelle preferenze annullando eventuali timer pendenti.
+    #[allow(dead_code)]
+    pub fn save_scale_now(&self) {
+        if let Some(source_id) = self.0.resize_save_timer.borrow_mut().take() {
+            source_id.remove();
+        }
+        let s = self.scale().factor();
+        crate::prefs::save_pref_scale(s);
     }
 
     /// Imposta il fattore di scala dell'interfaccia riapplicando layout e CSS se necessario (Fase 10d).
@@ -1102,6 +1128,7 @@ impl AppController {
         let mode = *self.0.view_mode.borrow();
         let s = scale_for_content_size_and_mode(mode, w, h);
         self.set_scale(s);
+        self.schedule_save_scale();
     }
 
     /// Applica il passo di layout per la vista e la scala specificate (Fase 10d).
@@ -2065,9 +2092,15 @@ pub fn build_ui(
     initial_appearance: AppearanceMode,
     initial_registers: [Value; 10],
 ) -> (gtk4::ApplicationWindow, AppController) {
+    let initial_scale = Scale::new(crate::prefs::load_pref_scale());
     // Inizializza il provider CSS per l'intero display
     let provider = gtk4::CssProvider::new();
-    provider.load_from_data(&CSS_DATA);
+    let css = if initial_scale == Scale::ONE {
+        CSS_DATA.as_str()
+    } else {
+        &build_css_data(initial_scale)
+    };
+    provider.load_from_data(css);
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
@@ -2076,11 +2109,10 @@ pub fn build_ui(
         );
     }
 
-    let (init_w, init_h) = match initial_view {
-        ViewMode::Standard => (WINDOW_WIDTH_STANDARD_I32, WINDOW_HEIGHT_STANDARD_I32),
-        ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC_I32, WINDOW_HEIGHT_SCIENTIFIC_I32),
-        ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER_I32, WINDOW_HEIGHT_PROGRAMMER_I32),
-    };
+    let (init_w, init_h) = (
+        initial_scale.apply(initial_view.window_width()) as i32,
+        initial_scale.apply(initial_view.window_height()) as i32,
+    );
 
     let window = gtk4::ApplicationWindow::builder()
         .application(app)
@@ -2204,11 +2236,11 @@ pub fn build_ui(
     header.set_title_widget(Some(&title_widget));
     header.pack_start(&menu_btn);
     window.set_titlebar(Some(&header));
-    window.set_size_request(init_w, init_h);
+    window.set_size_request(min_w, min_h);
 
     let root_fixed = gtk4::Fixed::new();
     root_fixed.add_css_class("main-container");
-    root_fixed.set_size_request(init_w, init_h);
+    root_fixed.set_size_request(min_w, min_h);
 
     // 1. Display e commutatori
     let display_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -2789,6 +2821,9 @@ pub fn build_ui(
 
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
+    if initial_scale != Scale::ONE {
+        controller.set_scale(initial_scale);
+    }
 
     // Ascolta notifiche di ridimensionamento della finestra per ricalcolare la scala
     let ctrl_for_w = controller.clone();

@@ -19,6 +19,7 @@ pub use rpn_core::{
     parse_register_value,
 };
 pub use rpn_layout::ViewMode;
+pub use rpn_layout::scale::Scale;
 
 pub const PREF_KEY_VIEW_MODE: &str = "view_mode";
 pub const PREF_KEY_ANGLE_MODE: &str = "angle_mode";
@@ -27,6 +28,7 @@ pub const PREF_KEY_APPEARANCE: &str = "appearance";
 pub const PREF_KEY_DISPLAY_FORMAT: &str = "display_format";
 pub const PREF_KEY_DISPLAY_DECIMALS: &str = "display_decimals";
 pub const PREF_KEY_DISPLAY_MAX_DENOMINATOR: &str = "display_max_denominator";
+pub const PREF_KEY_SCALE: &str = "scale";
 pub const PREF_KEY_REGISTER_PREFIX: &str = "register_";
 pub const PREF_KEY_REGISTERS: &str = "registers";
 
@@ -101,6 +103,7 @@ pub struct Preferences {
     pub appearance: AppearanceMode,
     pub display_style: DisplayStyle,
     pub registers: [Value; 10],
+    pub scale: f64,
 }
 
 impl Default for Preferences {
@@ -112,6 +115,7 @@ impl Default for Preferences {
             appearance: AppearanceMode::System,
             display_style: DisplayStyle::default(),
             registers: [Value::Real(0.0); 10],
+            scale: 1.0,
         }
     }
 }
@@ -316,6 +320,13 @@ pub fn parse_ini(content: &str) -> Preferences {
                     prefs.display_style.max_denominator = 1000;
                 }
             }
+            PREF_KEY_SCALE => {
+                if let Ok(val_f) = val.trim().parse::<f64>() {
+                    prefs.scale = Scale::new(val_f).factor();
+                } else {
+                    prefs.scale = 1.0;
+                }
+            }
             PREF_KEY_REGISTERS => {
                 // Supporto facoltativo per formato lista con prefisso per elemento:
                 // registers = int:42 real:1.5 ...
@@ -370,6 +381,7 @@ pub fn format_ini(prefs: &Preferences) -> String {
         "{PREF_KEY_DISPLAY_MAX_DENOMINATOR} = {}\n",
         prefs.display_style.max_denominator
     ));
+    out.push_str(&format!("{PREF_KEY_SCALE} = {}\n", prefs.scale));
     for (i, val) in prefs.registers.iter().enumerate() {
         out.push_str(&format!(
             "{PREF_KEY_REGISTER_PREFIX}{i} = {}\n",
@@ -475,6 +487,19 @@ pub fn load_pref_registers() -> [Value; 10] {
     load_preferences().registers
 }
 
+/// Salva il fattore di scala nelle preferenze (clampato tra 0.6 e 2.5).
+pub fn save_pref_scale(scale: f64) {
+    let mut prefs = load_preferences();
+    prefs.scale = Scale::new(scale).factor();
+    let _ = save_preferences(&prefs);
+}
+
+/// Rilegge il fattore di scala dalle preferenze (già clampato tra 0.6 e 2.5).
+#[must_use]
+pub fn load_pref_scale() -> f64 {
+    Scale::new(load_preferences().scale).factor()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -502,6 +527,7 @@ mod tests {
         assert_eq!(prefs.programmer_base, Base::Dec);
         assert_eq!(prefs.appearance, AppearanceMode::System);
         assert_eq!(prefs.display_style, DisplayStyle::default());
+        assert_eq!(prefs.scale, 1.0);
     }
 
     #[test]
@@ -517,6 +543,7 @@ mod tests {
             appearance = vaporwave
             display_format = unknown_alien_format
             display_decimals = 999
+            scale = not_a_valid_number_alien
             # comment
             ; another comment
         ";
@@ -525,6 +552,7 @@ mod tests {
         assert_eq!(prefs.angle_mode, AngleMode::Deg);
         assert_eq!(prefs.programmer_base, Base::Dec);
         assert_eq!(prefs.appearance, AppearanceMode::System);
+        assert_eq!(prefs.scale, 1.0);
         assert_eq!(
             prefs.display_style,
             DisplayStyle {
@@ -551,6 +579,7 @@ mod tests {
                 max_denominator: 1000,
             },
             registers: [Value::Real(0.0); 10],
+            scale: 1.5,
         };
 
         save_to_path(&file_path, &prefs).expect("salvataggio riuscito");
@@ -728,6 +757,7 @@ mod tests {
                     max_denominator: 1000,
                 },
                 registers: [Value::Real(0.0); 10],
+                scale: 1.25,
             };
 
             save_preferences(&test_prefs).expect("salvataggio in directory iniettata");
@@ -902,5 +932,122 @@ mod tests {
         assert_eq!(parsed.registers[3], Value::Real(40.0));
         assert_eq!(parsed.registers[4], Value::Real(0.0));
         assert_eq!(parsed.registers[9], Value::Real(0.0));
+    }
+
+    #[test]
+    fn test_fase_10e_scale_roundtrip() {
+        let isolated_dir = unique_test_dir("rpn_pref_scale_roundtrip");
+        let isolated_file = isolated_dir.join("prefs.ini");
+
+        with_injected_config_dir(&isolated_dir, || {
+            for test_val in [0.6, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5] {
+                save_pref_scale(test_val);
+                assert!(isolated_file.exists());
+                let loaded_scale = load_pref_scale();
+                assert!(
+                    (loaded_scale - test_val).abs() < 1e-6,
+                    "Scala {test_val} deve essere riletta fedelmente, letto: {loaded_scale}"
+                );
+                let prefs = load_preferences();
+                assert!(
+                    (prefs.scale - test_val).abs() < 1e-6,
+                    "prefs.scale deve coincidere con {test_val}, letto: {}",
+                    prefs.scale
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn test_fase_10e_scale_missing_defaults_to_one() {
+        let ini_without_scale = "
+            [preferences]
+            view_mode = standard
+            angle_mode = deg
+        ";
+        let parsed = parse_ini(ini_without_scale);
+        assert_eq!(parsed.scale, 1.0);
+    }
+
+    #[test]
+    fn test_fase_10e_scale_corrupt_value_fallback_to_one_and_others_survive() {
+        let ini_corrupt_scale = "
+            [preferences]
+            view_mode = scientific
+            angle_mode = rad
+            scale = corrupt_string_not_a_float
+            appearance = dark
+            register_0 = int:42
+        ";
+        let parsed = parse_ini(ini_corrupt_scale);
+        assert_eq!(
+            parsed.scale, 1.0,
+            "Scala corrotta deve ripiegare silenziosamente su 1.0"
+        );
+        assert_eq!(parsed.view_mode, ViewMode::Scientific);
+        assert_eq!(parsed.angle_mode, AngleMode::Rad);
+        assert_eq!(parsed.appearance, AppearanceMode::Dark);
+        assert_eq!(parsed.registers[0], Value::Int(42));
+
+        let ini_nan_scale = "
+            [preferences]
+            scale = NaN
+            view_mode = programmer
+        ";
+        let parsed_nan = parse_ini(ini_nan_scale);
+        assert_eq!(
+            parsed_nan.scale, 1.0,
+            "Scala NaN deve ripiegare su 1.0 tramite Scale::new"
+        );
+        assert_eq!(parsed_nan.view_mode, ViewMode::Programmer);
+
+        let ini_inf_scale = "
+            [preferences]
+            scale = inf
+        ";
+        let parsed_inf = parse_ini(ini_inf_scale);
+        assert_eq!(
+            parsed_inf.scale, 1.0,
+            "Scala inf deve ripiegare su 1.0 tramite Scale::new"
+        );
+    }
+
+    #[test]
+    fn test_fase_10e_scale_out_of_bounds_clamped() {
+        // Valori sotto Scale::MIN (0.6) vengono clampati a 0.6
+        let ini_sub_min = "
+            [preferences]
+            scale = 0.1
+        ";
+        let parsed_sub = parse_ini(ini_sub_min);
+        assert!(
+            (parsed_sub.scale - Scale::MIN).abs() < 1e-6,
+            "Valore 0.1 deve essere clampato a Scale::MIN (0.6), ottenuto: {}",
+            parsed_sub.scale
+        );
+
+        // Valori negativi vengono clampati a Scale::MIN (0.6)
+        let ini_negative = "
+            [preferences]
+            scale = -5.0
+        ";
+        let parsed_neg = parse_ini(ini_negative);
+        assert!(
+            (parsed_neg.scale - Scale::MIN).abs() < 1e-6,
+            "Valore negativo deve essere clampato a Scale::MIN (0.6), ottenuto: {}",
+            parsed_neg.scale
+        );
+
+        // Valori sopra Scale::MAX (2.5) vengono clampati a 2.5
+        let ini_super_max = "
+            [preferences]
+            scale = 4.2
+        ";
+        let parsed_super = parse_ini(ini_super_max);
+        assert!(
+            (parsed_super.scale - Scale::MAX).abs() < 1e-6,
+            "Valore 4.2 deve essere clampato a Scale::MAX (2.5), ottenuto: {}",
+            parsed_super.scale
+        );
     }
 }

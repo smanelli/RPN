@@ -222,7 +222,7 @@ fn main() {
     });
     let initial_scale = scale_opt
         .map(rpn_layout::scale::Scale::new)
-        .unwrap_or(rpn_layout::scale::Scale::ONE);
+        .unwrap_or_else(|| rpn_layout::scale::Scale::new(prefs.scale));
 
     let hwnd = match ui::win::create_main_window_with_scale(&prefs, initial_scale) {
         Ok(h) => h,

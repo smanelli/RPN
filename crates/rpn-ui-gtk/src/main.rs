@@ -156,7 +156,7 @@ fn main() {
     let initial_scale = scale_str_opt
         .and_then(|s| s.parse::<f64>().ok())
         .map(rpn_layout::scale::Scale::new)
-        .unwrap_or(rpn_layout::scale::Scale::ONE);
+        .unwrap_or_else(|| rpn_layout::scale::Scale::new(prefs.scale));
     let initial_angle = std::env::var("RPN_ANGLE_MODE")
         .ok()
         .map(|s| rpn_layout::angle_mode_from_str_lossy(&s))
@@ -182,7 +182,7 @@ fn main() {
             initial_appearance,
             initial_registers,
         );
-        if initial_scale != rpn_layout::scale::Scale::ONE {
+        if initial_scale != controller.scale() {
             controller.set_scale(initial_scale);
             let w = initial_scale.apply(initial_view.window_width()) as i32;
             let h = initial_scale.apply(initial_view.window_height()) as i32;
@@ -1932,6 +1932,138 @@ button.calc-btn.font-9 label {
             assert_eq!(engine.register(0), Some(Value::Real(42.0)));
             assert_eq!(engine.register(7), Some(Value::Real(15.0)));
             assert!(engine.register(0).is_some_and(|v| !v.is_zero()));
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_10e_gtk_boot_reads_scale_preference() {
+        use crate::prefs::{
+            load_pref_scale, load_preferences, save_pref_scale, with_injected_config_dir,
+        };
+        use rpn_layout::scale::Scale;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(600);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_gtk_scale_boot_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            // 1. Senza preferenza esplicita, la scala iniziale è 1.0
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // 2. Salvataggio della preferenza di scala a 1.5
+            save_pref_scale(1.5);
+            assert_eq!(load_pref_scale(), 1.5);
+
+            // 3. Al boot, la scala letta da load_preferences() è 1.5 e non 1.0
+            let prefs = load_preferences();
+            assert_eq!(prefs.scale, 1.5);
+            let s = Scale::new(prefs.scale);
+            assert_eq!(s, Scale::new(1.5));
+
+            // 4. Verifica che le dimensioni della finestra per ViewMode::Standard non restino a 1x (528x660) ma siano scalate a 1.5x (792x990)
+            let w = s.apply(ViewMode::Standard.window_width()) as i32;
+            let h = s.apply(ViewMode::Standard.window_height()) as i32;
+            assert_eq!(w, (1.5 * ViewMode::Standard.window_width()) as i32);
+            assert_eq!(h, (1.5 * ViewMode::Standard.window_height()) as i32);
+            assert_eq!(w, 792);
+            assert_eq!(h, 990);
+            assert!(w > 528);
+            assert!(h > 660);
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_10e_gtk_corrupt_and_out_of_bounds_preference() {
+        use crate::prefs::{
+            load_pref_scale, load_preferences, save_pref_scale, with_injected_config_dir,
+        };
+        use rpn_layout::scale::Scale;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(700);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_gtk_scale_corrupt_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            // 1. Scrittura di un file INI con valore scale corrotto
+            let ini_path = temp_dir.join("prefs.ini");
+            std::fs::write(
+                &ini_path,
+                "[preferences]\nview_mode = programmer\nscale = invalid_alien_string\nappearance = dark\n",
+            )
+            .expect("scrittura file ini corrotto");
+
+            assert_eq!(
+                load_pref_scale(),
+                1.0,
+                "Una scala corrotta deve ripiegare su 1.0"
+            );
+            let prefs = load_preferences();
+            assert_eq!(prefs.scale, 1.0);
+            assert_eq!(prefs.view_mode, ViewMode::Programmer);
+            assert_eq!(prefs.appearance, crate::prefs::AppearanceMode::Dark);
+
+            // 2. Valori fuori dai limiti: clampati
+            save_pref_scale(0.1);
+            assert_eq!(load_pref_scale(), Scale::MIN);
+
+            save_pref_scale(5.0);
+            assert_eq!(load_pref_scale(), Scale::MAX);
+        });
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_fase_10e_gtk_save_scale_persistence() {
+        use crate::prefs::{
+            load_pref_scale, load_preferences, save_pref_scale, with_injected_config_dir,
+        };
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(800);
+        let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_gtk_scale_save_{}_{now}_{n}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        with_injected_config_dir(&temp_dir, || {
+            assert_eq!(load_pref_scale(), 1.0);
+
+            // Salvataggio della scala (come avviene alla scadenza del timer di size-allocate)
+            save_pref_scale(1.75);
+            assert_eq!(load_pref_scale(), 1.75);
+            assert_eq!(load_preferences().scale, 1.75);
         });
 
         let _ = std::fs::remove_dir_all(&temp_dir);

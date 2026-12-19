@@ -48,9 +48,10 @@ pub mod win {
         PeekMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
         SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         TranslateMessage, WINDOW_STYLE, WM_CHAR, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
-        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT, WM_SIZE,
-        WM_SIZING, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN,
-        WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
+        WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT,
+        WM_PRINTCLIENT, WM_SIZE, WM_SIZING, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION,
+        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+        WS_VISIBLE,
     };
     use windows::core::{PCWSTR, Result, s, w};
 
@@ -1764,6 +1765,14 @@ pub mod win {
                 }
                 LRESULT(0)
             }
+            WM_EXITSIZEMOVE => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &*state_ptr };
+                    crate::prefs::save_pref_scale(state.scale.factor());
+                }
+                LRESULT(0)
+            }
             WM_TIMER => {
                 // Scaduto il lampo: il tasto torna a riposo.
                 if wparam.0 == KEY_FLASH_TIMER_ID {
@@ -2163,7 +2172,7 @@ pub mod win {
     }
 
     pub fn create_main_window(prefs: &Preferences) -> Result<HWND> {
-        create_main_window_with_scale(prefs, Scale::ONE)
+        create_main_window_with_scale(prefs, Scale::new(prefs.scale))
     }
 
     pub fn create_main_window_with_scale(
