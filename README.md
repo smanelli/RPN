@@ -11,7 +11,7 @@ $ rpn "frac 1000 3.14159265358979"
 3 16/113
 ```
 
-Versione pubblicata: **0.8.0**.
+Versione pubblicata: **0.8.1**.
 
 ## Struttura
 
