@@ -31,11 +31,15 @@ jobs:
         run: rustc --version && cargo --version
       - name: Installa librerie GTK4 e libadwaita (solo Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+        # xvfb: i test di integrazione della GTK avviano l'app (--verify-gtk-invariants) e
+        # senza un display esce muta — la CI non ha un window manager, ma un display le serve.
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev xvfb
       - name: Verifica (fmt, clippy, test)
         # Su macOS la crate `rpn-ui-gtk` non si compila (i runner non hanno GTK e la crate è per Linux):
         # la sua verifica Linux la fa la gamba ubuntu, che ha le librerie vere.
-        run: bash scripts/check.sh
+        # Su Ubuntu i test girano sotto xvfb-run: l'app GTK avviata dai test (fase 9g) ha bisogno
+        # di un display; senza, esce senza stampare nulla e il test fallisce.
+        run: xvfb-run -a bash scripts/check.sh
         env:
           RPN_SKIP_GTK: ${{ runner.os == 'Linux' && '0' || '1' }}
 
