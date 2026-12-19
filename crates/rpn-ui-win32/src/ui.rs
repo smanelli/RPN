@@ -48,9 +48,9 @@ pub mod win {
         PeekMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SWP_NOMOVE, SWP_NOZORDER,
         SetForegroundWindow, SetMenu, SetTimer, SetWindowLongPtrW, SetWindowPos, ShowWindow,
         TranslateMessage, WINDOW_STYLE, WM_CHAR, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DPICHANGED,
-        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT,
-        WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
-        WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
+        WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_PAINT, WM_PRINTCLIENT, WM_SIZE,
+        WM_SIZING, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME, WS_VISIBLE,
     };
     use windows::core::{PCWSTR, Result, s, w};
 
@@ -159,6 +159,7 @@ pub mod win {
             | WS_CAPTION.0
             | WS_SYSMENU.0
             | WS_MINIMIZEBOX.0
+            | WS_THICKFRAME.0
             | WS_CLIPCHILDREN.0
             | WS_CLIPSIBLINGS.0,
     );
@@ -450,6 +451,7 @@ pub mod win {
         pub controller: Win32Controller,
         pub appearance_mode: AppearanceMode,
         pub dpi: u32,
+        pub scale: Scale,
         pub menu_bar: HMENU,
         pub palette: ThemePalette,
         pub pressed_key_id: Option<String>,
@@ -458,7 +460,12 @@ pub mod win {
     }
 
     impl AppState {
+        #[allow(dead_code)]
         pub fn new(prefs: &Preferences) -> Self {
+            Self::new_with_scale(prefs, Scale::ONE)
+        }
+
+        pub fn new_with_scale(prefs: &Preferences, scale: Scale) -> Self {
             let mut controller = Win32Controller::new(
                 prefs.view_mode,
                 prefs.angle_mode,
@@ -475,6 +482,7 @@ pub mod win {
                 controller,
                 appearance_mode: prefs.appearance,
                 dpi: 96,
+                scale,
                 menu_bar: HMENU(std::ptr::null_mut()),
                 palette,
                 pressed_key_id: None,
@@ -638,17 +646,18 @@ pub mod win {
     }
 
     unsafe fn draw_display_gdiplus(graphics: *mut c_void, state: &AppState) {
+        let scale = state.scale;
         let disp_w_dip = if state.controller.view_mode == ViewMode::Standard {
             DISPLAY_WIDTH_STANDARD
         } else {
             DISPLAY_WIDTH_SCIENTIFIC
         };
 
-        let x = scale_dip_f32(16.0, state.dpi);
-        let y = scale_dip_f32(16.0, state.dpi);
-        let w = scale_dip_f32(disp_w_dip, state.dpi);
-        let h = scale_dip_f32(164.0, state.dpi);
-        let r = scale_dip_f32(12.0, state.dpi);
+        let x = scale_dip_f32(scale.apply(16.0), state.dpi);
+        let y = scale_dip_f32(scale.apply(16.0), state.dpi);
+        let w = scale_dip_f32(scale.apply(disp_w_dip), state.dpi);
+        let h = scale_dip_f32(scale.apply(164.0), state.dpi);
+        let r = scale_dip_f32(scale.apply(12.0), state.dpi);
 
         let disp_bg = if state.palette.is_dark {
             to_gdiplus_argb(DARK_WINDOW_BG, 255)
@@ -666,26 +675,29 @@ pub mod win {
             r,
             disp_bg,
             Some(border_col),
-            scale_dip_f32(1.0, state.dpi),
+            scale_dip_f32(scale.apply(1.0), state.dpi),
         );
 
         // Header superiore: Messaggio d'errore (se presente) oppure Indicatore di formato e contatore STACK: n
-        let pad = scale_dip_f32(12.0, state.dpi);
-        let top_header_y = y + scale_dip_f32(6.0, state.dpi);
-        let top_header_h = scale_dip_f32(18.0, state.dpi);
+        let pad = scale_dip_f32(scale.apply(12.0), state.dpi);
+        let top_header_y = y + scale_dip_f32(scale.apply(6.0), state.dpi);
+        let top_header_h = scale_dip_f32(scale.apply(18.0), state.dpi);
 
         if let Some(err_msg) = state.controller.error_message() {
             let err_rect = RectF {
                 x: x + pad,
                 y,
                 width: w - pad * 2.0,
-                height: scale_dip_f32(WIN32_ERROR_NOTICE_RECT_HEIGHT as f64, state.dpi),
+                height: scale_dip_f32(
+                    scale.apply(WIN32_ERROR_NOTICE_RECT_HEIGHT as f64),
+                    state.dpi,
+                ),
             };
             draw_string_aligned(
                 graphics,
                 err_msg,
                 "Segoe UI",
-                scale_dip_f32(WIN32_FONT_SIZE_ERROR_NOTICE as f64, state.dpi),
+                scale_dip_f32(scale.apply(WIN32_FONT_SIZE_ERROR_NOTICE as f64), state.dpi),
                 0,
                 to_gdiplus_argb(state.palette.display.error_text, 255),
                 &err_rect,
@@ -694,7 +706,7 @@ pub mod win {
             );
         } else {
             // Contatore STACK: n a destra, riservando 20 DIP per l'indicatore M
-            let m_pad = scale_dip_f32(20.0, state.dpi);
+            let m_pad = scale_dip_f32(scale.apply(20.0), state.dpi);
             let stack_text = format!("STACK: {}", state.controller.engine.stack().len());
             let stack_rect = RectF {
                 x: x + pad,
@@ -706,7 +718,7 @@ pub mod win {
                 graphics,
                 &stack_text,
                 "Segoe UI",
-                scale_dip_f32(11.0, state.dpi),
+                scale_dip_f32(scale.apply(11.0), state.dpi),
                 0,
                 to_gdiplus_argb(state.palette.display.text_secondary, 255),
                 &stack_rect,
@@ -726,7 +738,7 @@ pub mod win {
                     graphics,
                     "M",
                     "Segoe UI",
-                    scale_dip_f32(11.0, state.dpi),
+                    scale_dip_f32(scale.apply(11.0), state.dpi),
                     0,
                     to_gdiplus_argb(state.palette.display.text_secondary, 255),
                     &m_rect,
@@ -740,7 +752,7 @@ pub mod win {
                 let ind_rect = RectF {
                     x: x + pad,
                     y: top_header_y,
-                    width: w - pad * 2.0 - scale_dip_f32(80.0, state.dpi) - m_pad,
+                    width: w - pad * 2.0 - scale_dip_f32(scale.apply(80.0), state.dpi) - m_pad,
                     height: top_header_h,
                 };
                 let accent_col = if state.palette.is_dark {
@@ -752,7 +764,7 @@ pub mod win {
                     graphics,
                     &indicator,
                     "Segoe UI",
-                    scale_dip_f32(11.0, state.dpi),
+                    scale_dip_f32(scale.apply(11.0), state.dpi),
                     1, // Bold
                     accent_col,
                     &ind_rect,
@@ -765,8 +777,8 @@ pub mod win {
         // Righe dello stack (T, Z, Y, X)
         let (row_x, row_y, row_z, row_t) = state.controller.display_rows();
 
-        let row_h = scale_dip_f32(31.0, state.dpi);
-        let rows_base_y = y + scale_dip_f32(24.0, state.dpi);
+        let row_h = scale_dip_f32(scale.apply(31.0), state.dpi);
+        let rows_base_y = y + scale_dip_f32(scale.apply(24.0), state.dpi);
 
         let rows = [
             ("T:", row_t, false),
@@ -776,7 +788,12 @@ pub mod win {
         ];
 
         let mut sep_pen: *mut c_void = std::ptr::null_mut();
-        let _ = GdipCreatePen1(border_col, scale_dip_f32(1.0, state.dpi), 2, &mut sep_pen);
+        let _ = GdipCreatePen1(
+            border_col,
+            scale_dip_f32(scale.apply(1.0), state.dpi),
+            2,
+            &mut sep_pen,
+        );
 
         for (idx, (prefix, value, is_primary)) in rows.into_iter().enumerate() {
             let cur_y = rows_base_y + row_h * (idx as f32);
@@ -786,9 +803,9 @@ pub mod win {
                 let _ = GdipDrawLine(
                     graphics,
                     sep_pen,
-                    x + scale_dip_f32(8.0, state.dpi),
+                    x + scale_dip_f32(scale.apply(8.0), state.dpi),
                     cur_y,
-                    x + w - scale_dip_f32(8.0, state.dpi),
+                    x + w - scale_dip_f32(scale.apply(8.0), state.dpi),
                     cur_y,
                 );
             }
@@ -796,14 +813,14 @@ pub mod win {
             let prefix_rect = RectF {
                 x: x + pad,
                 y: cur_y,
-                width: scale_dip_f32(28.0, state.dpi),
+                width: scale_dip_f32(scale.apply(28.0), state.dpi),
                 height: row_h,
             };
 
             let val_rect = RectF {
-                x: x + pad + scale_dip_f32(30.0, state.dpi),
+                x: x + pad + scale_dip_f32(scale.apply(30.0), state.dpi),
                 y: cur_y,
-                width: w - pad * 2.0 - scale_dip_f32(30.0, state.dpi),
+                width: w - pad * 2.0 - scale_dip_f32(scale.apply(30.0), state.dpi),
                 height: row_h,
             };
 
@@ -817,7 +834,7 @@ pub mod win {
                     graphics,
                     prefix,
                     "Segoe UI",
-                    scale_dip_f32(13.0, state.dpi),
+                    scale_dip_f32(scale.apply(13.0), state.dpi),
                     1, // Bold
                     accent_col,
                     &prefix_rect,
@@ -829,7 +846,7 @@ pub mod win {
                     graphics,
                     &value,
                     "Segoe UI",
-                    scale_dip_f32(22.0, state.dpi),
+                    scale_dip_f32(scale.apply(22.0), state.dpi),
                     1, // Bold
                     to_gdiplus_argb(state.palette.display.text_x, 255),
                     &val_rect,
@@ -841,7 +858,7 @@ pub mod win {
                     graphics,
                     prefix,
                     "Segoe UI",
-                    scale_dip_f32(13.0, state.dpi),
+                    scale_dip_f32(scale.apply(13.0), state.dpi),
                     0,
                     to_gdiplus_argb(state.palette.display.text_secondary, 255),
                     &prefix_rect,
@@ -853,7 +870,7 @@ pub mod win {
                     graphics,
                     &value,
                     "Segoe UI",
-                    scale_dip_f32(22.0, state.dpi),
+                    scale_dip_f32(scale.apply(22.0), state.dpi),
                     0,
                     to_gdiplus_argb(state.palette.display.text_secondary, 255),
                     &val_rect,
@@ -869,12 +886,13 @@ pub mod win {
     }
 
     unsafe fn draw_keys_gdiplus(graphics: *mut c_void, state: &AppState) {
-        let keys = interactive_keys_for_view(
+        let scale = state.scale;
+        let keys = interactive_keys_for_view_scaled(
             state.controller.view_mode,
             state.controller.engine.angle_mode(),
+            scale,
         );
-        let (_, win_h) = window_dimensions_for_view(state.controller.view_mode);
-        let win_h_f64 = win_h as f64;
+        let win_h_f64 = window_height_for_view(state.controller.view_mode, scale);
         let bit_display_val = bit_value_for_display(&state.controller);
 
         for key in &keys {
@@ -920,7 +938,7 @@ pub mod win {
 
             let style = role_style(key.role, state.palette.appearance, v_state);
             let corner_radius = corner_radius_for_role(key.role);
-            let r = scale_dip_f32(corner_radius as f64, state.dpi);
+            let r = scale_dip_f32(scale.apply(corner_radius as f64), state.dpi);
 
             let bg_color = if is_pressed {
                 to_gdiplus_argb(style.pressed_background, 255)
@@ -929,7 +947,7 @@ pub mod win {
             };
 
             let border_col = style.border.map(|b| to_gdiplus_argb(b, 255));
-            let border_w = scale_dip_f32(style.border_width as f64, state.dpi);
+            let border_w = scale_dip_f32(scale.apply(style.border_width as f64), state.dpi);
 
             // Disegna il rettangolo arrotondato del tasto
             fill_and_stroke_rounded_rect(graphics, x, y, w, h, r, bg_color, border_col, border_w);
@@ -953,7 +971,7 @@ pub mod win {
                     graphics,
                     bit_label,
                     "Segoe UI",
-                    scale_dip_f32(8.0, state.dpi),
+                    scale_dip_f32(scale.apply(8.0), state.dpi),
                     0,
                     text_col,
                     &rect,
@@ -972,11 +990,11 @@ pub mod win {
                     )
                 };
                 let sec_font_name = font_for_text(sec_text);
-                let sec_font_size = scale_dip_f32(13.0, state.dpi);
+                let sec_font_size = scale_dip_f32(scale.apply(13.0), state.dpi);
                 let sec_style = if state.controller.is_second { 1 } else { 0 };
                 let sec_rect = RectF {
                     x,
-                    y: y + scale_dip_f32(3.0, state.dpi),
+                    y: y + scale_dip_f32(scale.apply(3.0), state.dpi),
                     width: w,
                     height: h * 0.42,
                 };
@@ -1000,7 +1018,7 @@ pub mod win {
                     to_gdiplus_argb(style.text, 255)
                 };
                 let prim_font_name = font_for_text(prim_text);
-                let prim_font_size = scale_dip_f32(20.0, state.dpi);
+                let prim_font_size = scale_dip_f32(scale.apply(20.0), state.dpi);
                 let prim_rect = RectF {
                     x,
                     y: y + h * 0.38,
@@ -1023,7 +1041,7 @@ pub mod win {
                 let text = key.spec.title;
                 let font_name = font_for_text(text);
                 let font_size = if key.role == KeyRole::Angle {
-                    scale_dip_f32(9.5, state.dpi)
+                    scale_dip_f32(scale.apply(9.5), state.dpi)
                 } else {
                     scale_dip_f32(key.spec.font_size, state.dpi)
                 };
@@ -1583,9 +1601,10 @@ pub mod win {
                     let state = unsafe { &mut *state_ptr };
                     let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
                     let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                    if let Some(key) = hit_test_pixel(
+                    if let Some(key) = hit_test_pixel_scaled(
                         state.controller.view_mode,
                         state.controller.engine.angle_mode(),
+                        state.scale,
                         x_px,
                         y_px,
                         state.dpi,
@@ -1615,9 +1634,10 @@ pub mod win {
                     let pressed_id = state.pressed_key_id.clone();
                     let x_px = (lparam.0 & 0xFFFF) as i16 as i32;
                     let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                    if let Some(key) = hit_test_pixel(
+                    if let Some(key) = hit_test_pixel_scaled(
                         state.controller.view_mode,
                         state.controller.engine.angle_mode(),
+                        state.scale,
                         x_px,
                         y_px,
                         state.dpi,
@@ -1634,6 +1654,112 @@ pub mod win {
                             None,
                         );
                         let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_SIZING => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &mut *state_ptr };
+                    let rect = unsafe { &mut *(lparam.0 as *mut RECT) };
+
+                    let mut client_rc = RECT::default();
+                    let _ = unsafe { GetClientRect(hwnd, &mut client_rc) };
+                    let mut win_rc = RECT::default();
+                    let _ = unsafe { GetWindowRect(hwnd, &mut win_rc) };
+
+                    let nc_w = (win_rc.right - win_rc.left) - (client_rc.right - client_rc.left);
+                    let nc_h = (win_rc.bottom - win_rc.top) - (client_rc.bottom - client_rc.top);
+
+                    let win_w = rect.right - rect.left;
+                    let win_h = rect.bottom - rect.top;
+                    let proposed_cw = (win_w - nc_w).max(1);
+                    let proposed_ch = (win_h - nc_h).max(1);
+
+                    let dpi_factor = dpi_scale_factor(state.dpi);
+                    let cw_dip = proposed_cw as f64 / dpi_factor;
+                    let ch_dip = proposed_ch as f64 / dpi_factor;
+                    let (base_w, base_h) =
+                        window_size_for_view(state.controller.view_mode, Scale::ONE);
+
+                    // Aspetto bloccato sulle proporzioni della vista (528:660, 528:780, 528:840)
+                    let edge = wparam.0 as u32;
+                    let raw_scale = match edge {
+                        1 | 2 => cw_dip / base_w,                    // WMSZ_LEFT | WMSZ_RIGHT
+                        3 | 6 => ch_dip / base_h,                    // WMSZ_TOP | WMSZ_BOTTOM
+                        _ => (cw_dip / base_w).min(ch_dip / base_h), // Angoli
+                    };
+                    let scale = Scale::new(raw_scale);
+
+                    let target_cw = scale_dip(scale.apply(base_w), state.dpi);
+                    let target_ch = scale_dip(scale.apply(base_h), state.dpi);
+                    let target_win_w = target_cw + nc_w;
+                    let target_win_h = target_ch + nc_h;
+
+                    match edge {
+                        1 => {
+                            // WMSZ_LEFT
+                            rect.left = rect.right - target_win_w;
+                            rect.bottom = rect.top + target_win_h;
+                        }
+                        2 => {
+                            // WMSZ_RIGHT
+                            rect.right = rect.left + target_win_w;
+                            rect.bottom = rect.top + target_win_h;
+                        }
+                        3 => {
+                            // WMSZ_TOP
+                            rect.top = rect.bottom - target_win_h;
+                            rect.right = rect.left + target_win_w;
+                        }
+                        4 => {
+                            // WMSZ_TOPLEFT
+                            rect.left = rect.right - target_win_w;
+                            rect.top = rect.bottom - target_win_h;
+                        }
+                        5 => {
+                            // WMSZ_TOPRIGHT
+                            rect.right = rect.left + target_win_w;
+                            rect.top = rect.bottom - target_win_h;
+                        }
+                        6 => {
+                            // WMSZ_BOTTOM
+                            rect.bottom = rect.top + target_win_h;
+                            rect.right = rect.left + target_win_w;
+                        }
+                        7 => {
+                            // WMSZ_BOTTOMLEFT
+                            rect.left = rect.right - target_win_w;
+                            rect.bottom = rect.top + target_win_h;
+                        }
+                        8 => {
+                            // WMSZ_BOTTOMRIGHT
+                            rect.right = rect.left + target_win_w;
+                            rect.bottom = rect.top + target_win_h;
+                        }
+                        _ => {}
+                    }
+                    return LRESULT(1);
+                }
+                LRESULT(0)
+            }
+            WM_SIZE => {
+                let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut AppState };
+                if !state_ptr.is_null() {
+                    let state = unsafe { &mut *state_ptr };
+                    let cw = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let ch = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    if cw > 0 && ch > 0 {
+                        state.scale = calculate_scale_from_client_size(
+                            state.controller.view_mode,
+                            cw,
+                            ch,
+                            state.dpi,
+                        );
+                        unsafe {
+                            let _ = InvalidateRect(Some(hwnd), None, false);
+                        }
                     }
                 }
                 LRESULT(0)
@@ -1901,7 +2027,8 @@ pub mod win {
         state.controller.switch_view(new_mode);
         save_pref_view_mode(new_mode);
 
-        let (win_w, win_h) = scaled_window_dimensions_for_view(new_mode, state.dpi);
+        let (win_w, win_h) =
+            scaled_window_dimensions_for_view_and_scale(new_mode, state.dpi, state.scale);
         let style = WINDOW_STYLE_RPN;
         let mut rc = RECT {
             left: 0,
@@ -2036,12 +2163,19 @@ pub mod win {
     }
 
     pub fn create_main_window(prefs: &Preferences) -> Result<HWND> {
+        create_main_window_with_scale(prefs, Scale::ONE)
+    }
+
+    pub fn create_main_window_with_scale(
+        prefs: &Preferences,
+        initial_scale: Scale,
+    ) -> Result<HWND> {
         let _ = init_dpi_awareness();
         let class_name = w!("RPNCalculatorClass");
 
         unsafe {
             let instance = HINSTANCE(GetModuleHandleW(None).unwrap_or_default().0);
-            let state = Box::new(AppState::new(prefs));
+            let state = Box::new(AppState::new_with_scale(prefs, initial_scale));
             let state_ptr = Box::into_raw(state);
 
             let wc = WNDCLASSEXW {
@@ -2065,8 +2199,11 @@ pub mod win {
             let style = WINDOW_STYLE_RPN;
 
             let system_dpi = get_window_dpi(HWND(std::ptr::null_mut()));
-            let (target_w, target_h) =
-                scaled_window_dimensions_for_view((*state_ptr).controller.view_mode, system_dpi);
+            let (target_w, target_h) = scaled_window_dimensions_for_view_and_scale(
+                (*state_ptr).controller.view_mode,
+                system_dpi,
+                (*state_ptr).scale,
+            );
 
             let mut rc = RECT {
                 left: 0,
@@ -2103,9 +2240,10 @@ pub mod win {
             let actual_dpi = get_window_dpi(hwnd);
             if actual_dpi != system_dpi {
                 (*state_ptr).update_fonts(actual_dpi);
-                let (scaled_w, scaled_h) = scaled_window_dimensions_for_view(
+                let (scaled_w, scaled_h) = scaled_window_dimensions_for_view_and_scale(
                     (*state_ptr).controller.view_mode,
                     actual_dpi,
+                    (*state_ptr).scale,
                 );
                 let mut rc2 = RECT {
                     left: 0,

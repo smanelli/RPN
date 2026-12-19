@@ -69,15 +69,28 @@ pub fn scale_dip(value: f64, dpi: u32) -> i32 {
 }
 
 /// Restituisce la dimensione scalata (larghezza, altezza) dell'area cliente in pixel
+/// per una determinata modalità di visualizzazione, un valore DPI e un fattore di scala dell'app.
+#[must_use]
+pub fn scaled_window_dimensions_for_view_and_scale(
+    mode: ViewMode,
+    dpi: u32,
+    scale: Scale,
+) -> (i32, i32) {
+    let (w, h) = window_size_for_view(mode, scale);
+    (scale_dip(w, dpi), scale_dip(h, dpi))
+}
+
+/// Restituisce la dimensione scalata (larghezza, altezza) dell'area cliente in pixel
 /// per una determinata modalità di visualizzazione e un valore DPI.
 #[must_use]
 pub fn scaled_window_dimensions_for_view(mode: ViewMode, dpi: u32) -> (i32, i32) {
-    let (w, h) = match mode {
-        ViewMode::Standard => (WINDOW_WIDTH_STANDARD, WINDOW_HEIGHT_STANDARD),
-        ViewMode::Scientific => (WINDOW_WIDTH_SCIENTIFIC, WINDOW_HEIGHT_SCIENTIFIC),
-        ViewMode::Programmer => (WINDOW_WIDTH_PROGRAMMER, WINDOW_HEIGHT_PROGRAMMER),
-    };
-    (scale_dip(w, dpi), scale_dip(h, dpi))
+    scaled_window_dimensions_for_view_and_scale(mode, dpi, Scale::ONE)
+}
+
+/// Restituisce la dimensione (larghezza, altezza) dell'area cliente in DIP per ciascuna vista e fattore di scala.
+#[must_use]
+pub fn window_dimensions_for_view_scaled(mode: ViewMode, scale: Scale) -> (f64, f64) {
+    window_size_for_view(mode, scale)
 }
 
 /// Converte la coordinata Y dal sistema con origine in basso a sinistra (DIP)
@@ -459,6 +472,30 @@ impl InteractiveKey {
             return sec;
         }
         self.primary_action
+    }
+
+    /// Restituisce una copia dell'elemento interattivo con la specifica geometrica scalata per `scale`.
+    #[must_use]
+    pub fn scaled(mut self, scale: Scale) -> Self {
+        self.spec = self.spec.scaled(scale);
+        self
+    }
+
+    /// Restituisce il rettangolo geometrico del tasto (`Rect`).
+    #[must_use]
+    pub const fn rect(&self) -> Rect {
+        self.spec.rect()
+    }
+
+    /// Restituisce il rettangolo del tasto in coordinate Win32 DIP (origine in alto a sinistra).
+    #[must_use]
+    pub fn win_rect_dip(&self, window_height: f64) -> Rect {
+        Rect::new(
+            self.spec.x,
+            window_height - self.spec.y - self.spec.height,
+            self.spec.width,
+            self.spec.height,
+        )
     }
 
     /// Calcola il centro del tasto in coordinate logiche DIP Win32 (origine in alto a sinistra).
@@ -926,9 +963,29 @@ pub fn bit_value_for_display(controller: &Win32Controller) -> Option<u64> {
     })
 }
 
-/// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista.
+/// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista e un fattore di scala.
+#[must_use]
+pub fn interactive_keys_for_view_scaled(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    scale: Scale,
+) -> Vec<InteractiveKey> {
+    interactive_keys_for_view_1x(view, angle_mode)
+        .into_iter()
+        .map(|k| k.scaled(scale))
+        .collect()
+}
+
+/// Restituisce l'elenco completo e ordinato di tutti i tasti interattivi presenti sulla superficie per una vista a scala 1x.
 #[must_use]
 pub fn interactive_keys_for_view(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+) -> Vec<InteractiveKey> {
+    interactive_keys_for_view_scaled(view, angle_mode, Scale::ONE)
+}
+
+fn interactive_keys_for_view_1x(
     view: ViewMode,
     angle_mode: rpn_core::AngleMode,
 ) -> Vec<InteractiveKey> {
@@ -1362,7 +1419,25 @@ pub fn interactive_keys_for_view(
     keys
 }
 
-/// Esegue l'hit-testing sulle coordinate logiche DIP (x_dip, y_win_dip con origine in alto a sinistra).
+/// Esegue l'hit-testing sulle coordinate logiche DIP (x_dip, y_win_dip con origine in alto a sinistra)
+/// per una data modalità di visualizzazione e un fattore di scala.
+///
+/// Restituisce il tasto interattivo che contiene il punto, o `None` se il clic cade nello spazio vuoto o sul display.
+#[must_use]
+pub fn hit_test_dip_scaled(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    scale: Scale,
+    x_dip: f64,
+    y_win_dip: f64,
+) -> Option<InteractiveKey> {
+    let win_h = window_height_for_view(view, scale);
+    let keys = interactive_keys_for_view_scaled(view, angle_mode, scale);
+    keys.into_iter()
+        .find(|key| key.contains_dip(win_h, x_dip, y_win_dip))
+}
+
+/// Esegue l'hit-testing sulle coordinate logiche DIP (x_dip, y_win_dip con origine in alto a sinistra) a scala neutra 1x.
 ///
 /// Restituisce il tasto interattivo che contiene il punto, o `None` se il clic cade nello spazio vuoto o sul display.
 #[must_use]
@@ -1372,14 +1447,26 @@ pub fn hit_test_dip(
     x_dip: f64,
     y_win_dip: f64,
 ) -> Option<InteractiveKey> {
-    let (_, win_h) = window_dimensions_for_view(view);
-    let win_h_f64 = win_h as f64;
-    let keys = interactive_keys_for_view(view, angle_mode);
-    keys.into_iter()
-        .find(|key| key.contains_dip(win_h_f64, x_dip, y_win_dip))
+    hit_test_dip_scaled(view, angle_mode, Scale::ONE, x_dip, y_win_dip)
 }
 
-/// Esegue l'hit-testing sulle coordinate fisiche in pixel per una data risoluzione DPI.
+/// Esegue l'hit-testing sulle coordinate fisiche in pixel per una data risoluzione DPI e un fattore di scala.
+#[must_use]
+pub fn hit_test_pixel_scaled(
+    view: ViewMode,
+    angle_mode: rpn_core::AngleMode,
+    scale: Scale,
+    x_px: i32,
+    y_px: i32,
+    dpi: u32,
+) -> Option<InteractiveKey> {
+    let dpi_factor = dpi_scale_factor(dpi);
+    let x_dip = x_px as f64 / dpi_factor;
+    let y_dip = y_px as f64 / dpi_factor;
+    hit_test_dip_scaled(view, angle_mode, scale, x_dip, y_dip)
+}
+
+/// Esegue l'hit-testing sulle coordinate fisiche in pixel per una data risoluzione DPI a scala neutra 1x.
 #[must_use]
 pub fn hit_test_pixel(
     view: ViewMode,
@@ -1388,10 +1475,29 @@ pub fn hit_test_pixel(
     y_px: i32,
     dpi: u32,
 ) -> Option<InteractiveKey> {
-    let scale = dpi_scale_factor(dpi);
-    let x_dip = x_px as f64 / scale;
-    let y_dip = y_px as f64 / scale;
-    hit_test_dip(view, angle_mode, x_dip, y_dip)
+    hit_test_pixel_scaled(view, angle_mode, Scale::ONE, x_px, y_px, dpi)
+}
+
+/// Calcola il fattore di scala dell'interfaccia a partire dalle dimensioni dell'area cliente in pixel e dal DPI.
+///
+/// L'aspetto dell'interfaccia è bloccato sulle proporzioni della vista:
+/// la scala risultante è `min(cw_dip / base_w, ch_dip / base_h)`, con clamping automatico all'intervallo `[Scale::MIN, Scale::MAX]` (0.6..2.5).
+#[must_use]
+pub fn calculate_scale_from_client_size(
+    view: ViewMode,
+    client_width_px: i32,
+    client_height_px: i32,
+    dpi: u32,
+) -> Scale {
+    if client_width_px <= 0 || client_height_px <= 0 {
+        return Scale::ONE;
+    }
+    let dpi_factor = dpi_scale_factor(dpi);
+    let cw_dip = client_width_px as f64 / dpi_factor;
+    let ch_dip = client_height_px as f64 / dpi_factor;
+    let (base_w, base_h) = window_size_for_view(view, Scale::ONE);
+    let factor = (cw_dip / base_w).min(ch_dip / base_h);
+    Scale::new(factor)
 }
 
 /// Restituisce l'identificativo del tasto (`key.id`) che corrisponde all'azione o scorciatoia richiesta nella vista corrente.
@@ -3807,5 +3913,280 @@ mod tests {
                 "L'altezza del rettangolo deve coincidere con ERROR_NOTICE_BOX_HEIGHT di rpn-layout"
             );
         }
+    }
+
+    // =========================================================================
+    // FASE 10b: SCALA, RIDIMENSIONAMENTO E HIT-TESTING PER WIN32
+    // =========================================================================
+
+    /// Fase 10b: a s = 1.0 (Scale::ONE), i rect dei tasti, le geometrie e le dimensioni
+    /// coincidono esattamente con quelli della tavola 1x (nessuna regressione).
+    #[test]
+    fn test_fase_10b_scale_1_0_coincide_con_tavola_1x() {
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let orig_buttons = buttons_for_view(mode);
+            let scaled_buttons = buttons_for_view_scaled(mode, Scale::ONE);
+            assert_eq!(orig_buttons, scaled_buttons);
+
+            let orig_keys = interactive_keys_for_view(mode, AngleMode::Deg);
+            let scaled_keys = interactive_keys_for_view_scaled(mode, AngleMode::Deg, Scale::ONE);
+            assert_eq!(orig_keys.len(), scaled_keys.len());
+
+            for (orig, scaled) in orig_keys.iter().zip(scaled_keys.iter()) {
+                assert_eq!(orig.id, scaled.id);
+                assert_eq!(orig.spec, scaled.spec);
+                assert_eq!(orig.rect(), scaled.rect());
+                assert_eq!(orig.rect(), orig.spec.rect());
+                assert_eq!(scaled.rect(), scaled.spec.rect());
+            }
+
+            // Dimensioni finestra e display a scala 1x
+            let (w_1x, h_1x) = window_size_for_view(mode, Scale::ONE);
+            assert_eq!(w_1x, mode.window_width());
+            assert_eq!(h_1x, mode.window_height());
+            assert_eq!(
+                display_base_y_for_view(mode, Scale::ONE),
+                mode.display_base_y()
+            );
+
+            let (dim_w, dim_h) = window_dimensions_for_view(mode);
+            let (dim_scaled_w, dim_scaled_h) =
+                scaled_window_dimensions_for_view_and_scale(mode, 96, Scale::ONE);
+            assert_eq!(dim_w, dim_scaled_w);
+            assert_eq!(dim_h, dim_scaled_h);
+
+            // Hit-testing a scala 1.0 coincide con hit_test_dip standard
+            for key in &orig_keys {
+                let (cx, cy) = key.center_win_dip(mode.window_height());
+                let hit_std = hit_test_dip(mode, AngleMode::Deg, cx, cy);
+                let hit_s1 = hit_test_dip_scaled(mode, AngleMode::Deg, Scale::ONE, cx, cy);
+                assert_eq!(hit_std.map(|k| k.id), Some(key.id));
+                assert_eq!(hit_s1.map(|k| k.id), Some(key.id));
+            }
+        }
+    }
+
+    /// Fase 10b: a s = 1.5 e s = 0.75, i rect derivano dalla tavola scalata,
+    /// il centro scalato di ogni tasto colpisce quel tasto e nessun altro
+    /// (hit-testing coerente col disegno), e non vi è alcuna sovrapposizione tra tasti.
+    #[test]
+    fn test_fase_10b_scale_1_5_e_0_75_rect_hit_testing_e_nessuna_sovrapposizione() {
+        let test_scales = [Scale::new(1.5), Scale::new(0.75)];
+
+        for scale in test_scales {
+            let s_factor = scale.factor();
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let orig_keys = interactive_keys_for_view(mode, AngleMode::Deg);
+                let scaled_keys = interactive_keys_for_view_scaled(mode, AngleMode::Deg, scale);
+                assert_eq!(orig_keys.len(), scaled_keys.len());
+
+                let win_h_scaled = window_height_for_view(mode, scale);
+
+                // 1. Verifica proporzionalità dei rect
+                for (orig, scaled) in orig_keys.iter().zip(scaled_keys.iter()) {
+                    assert_eq!(orig.id, scaled.id);
+                    assert!((scaled.spec.x - orig.spec.x * s_factor).abs() < 1e-9);
+                    assert!((scaled.spec.y - orig.spec.y * s_factor).abs() < 1e-9);
+                    assert!((scaled.spec.width - orig.spec.width * s_factor).abs() < 1e-9);
+                    assert!((scaled.spec.height - orig.spec.height * s_factor).abs() < 1e-9);
+
+                    assert_eq!(scaled.rect(), orig.rect().scaled(scale));
+                }
+
+                // 2. Verifica hit-testing logico DIP: ogni centro scalato colpisce quel tasto
+                for key in &scaled_keys {
+                    let (cx, cy) = key.center_win_dip(win_h_scaled);
+                    let hit = hit_test_dip_scaled(mode, AngleMode::Deg, scale, cx, cy);
+                    assert!(
+                        hit.is_some(),
+                        "Hit-testing fallito per tasto '{}' in {mode:?} a scala {s_factor} al centro ({cx}, {cy})",
+                        key.id
+                    );
+                    let hit_key = hit.unwrap();
+                    assert_eq!(
+                        hit_key.id, key.id,
+                        "Il centro di '{}' ha colpito un altro tasto: '{}'",
+                        key.id, hit_key.id
+                    );
+                    assert_eq!(hit_key.spec.title, key.spec.title);
+                }
+
+                // 3. Verifica hit-testing fisico pixel a diversi valori DPI (96, 144, 192)
+                for dpi in [96, 144, 192] {
+                    let dpi_factor = dpi as f64 / 96.0;
+                    for key in &scaled_keys {
+                        let (cx, cy) = key.center_win_dip(win_h_scaled);
+                        let px_x = (cx * dpi_factor).round() as i32;
+                        let px_y = (cy * dpi_factor).round() as i32;
+                        let hit_px =
+                            hit_test_pixel_scaled(mode, AngleMode::Deg, scale, px_x, px_y, dpi);
+                        assert!(
+                            hit_px.is_some(),
+                            "Hit-testing pixel fallito per '{}' a scala {s_factor}, DPI {dpi} at ({px_x}, {px_y})",
+                            key.id
+                        );
+                        assert_eq!(hit_px.unwrap().id, key.id);
+                    }
+                }
+
+                // 4. Verifica assenza di sovrapposizioni tra tasti scalati
+                for i in 0..scaled_keys.len() {
+                    let r_i = scaled_keys[i].win_rect_dip(win_h_scaled);
+                    for j in (i + 1)..scaled_keys.len() {
+                        let r_j = scaled_keys[j].win_rect_dip(win_h_scaled);
+                        let overlap = r_i.x < r_j.x + r_j.width
+                            && r_i.x + r_i.width > r_j.x
+                            && r_i.y < r_j.y + r_j.height
+                            && r_i.y + r_i.height > r_j.y;
+                        assert!(
+                            !overlap,
+                            "Sovrapposizione rilevata in {mode:?} a scala {s_factor} tra '{}' ({:?}) e '{}' ({:?})",
+                            scaled_keys[i].id, r_i, scaled_keys[j].id, r_j
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fase 10b: dimensioni della finestra e base del display seguono
+    /// window_size_for_view e display_base_y_for_view scalati.
+    #[test]
+    fn test_fase_10b_finestra_e_display_scalati() {
+        for scale in [
+            Scale::new(0.6),
+            Scale::new(0.75),
+            Scale::ONE,
+            Scale::new(1.5),
+            Scale::new(2.0),
+            Scale::new(2.5),
+        ] {
+            let s = scale.factor();
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let (w, h) = window_size_for_view(mode, scale);
+                assert!((w - mode.window_width() * s).abs() < 1e-9);
+                assert!((h - mode.window_height() * s).abs() < 1e-9);
+
+                let base_y = display_base_y_for_view(mode, scale);
+                assert!((base_y - mode.display_base_y() * s).abs() < 1e-9);
+
+                let disp_h = display_height_for_view(mode, scale);
+                let orig_disp_h = mode.window_height() - mode.display_base_y();
+                assert!((disp_h - orig_disp_h * s).abs() < 1e-9);
+
+                // Verifica conversioni in pixel per l'API Win32
+                let (px_w, px_h) = scaled_window_dimensions_for_view_and_scale(mode, 96, scale);
+                assert_eq!(px_w, (mode.window_width() * s).round() as i32);
+                assert_eq!(px_h, (mode.window_height() * s).round() as i32);
+            }
+        }
+    }
+
+    /// Fase 10b: la dimensione del font di disegno per un tasto è font_size x scala.
+    #[test]
+    fn test_fase_10b_font_scalati_proporzionalmente() {
+        for scale in [
+            Scale::new(0.6),
+            Scale::new(0.75),
+            Scale::new(1.25),
+            Scale::new(1.5),
+            Scale::new(2.0),
+            Scale::new(2.5),
+        ] {
+            let s = scale.factor();
+
+            for mode in [
+                ViewMode::Standard,
+                ViewMode::Scientific,
+                ViewMode::Programmer,
+            ] {
+                let orig_keys = interactive_keys_for_view(mode, AngleMode::Deg);
+                let scaled_keys = interactive_keys_for_view_scaled(mode, AngleMode::Deg, scale);
+
+                for (orig, scaled) in orig_keys.iter().zip(scaled_keys.iter()) {
+                    let expected_font = orig.spec.font_size * s;
+                    assert!(
+                        (scaled.spec.font_size - expected_font).abs() < 1e-9,
+                        "Font size mismatch per tasto '{}' in {mode:?}: atteso {expected_font}, ottenuto {}",
+                        orig.id,
+                        scaled.spec.font_size
+                    );
+                }
+
+                // Verifica delle costanti di font per etichette doppie e fasce
+                assert!((scale.apply(13.0) - 13.0 * s).abs() < 1e-9);
+                assert!((scale.apply(20.0) - 20.0 * s).abs() < 1e-9);
+                assert!(
+                    (scale.apply(WIN32_FONT_SIZE_ERROR_NOTICE as f64)
+                        - (WIN32_FONT_SIZE_ERROR_NOTICE as f64) * s)
+                        .abs()
+                        < 1e-9
+                );
+            }
+        }
+    }
+
+    /// Fase 10b: calcolo della scala dalla dimensione del cliente e aspetto bloccato (min tra cw e ch).
+    #[test]
+    fn test_fase_10b_calcolo_scala_da_dimensione_cliente_e_aspetto_bloccato() {
+        // 1. A 96 DPI, dimensioni standard 528x660 producono esattamente scala 1.0
+        let s_std = calculate_scale_from_client_size(ViewMode::Standard, 528, 660, 96);
+        assert_eq!(s_std, Scale::ONE);
+        assert_eq!(s_std.factor(), 1.0);
+
+        // 2. A 144 DPI (150%), dimensioni fisiche scalate producono esattamente scala 1.0 (nessuna regressione)
+        let s_150dpi = calculate_scale_from_client_size(ViewMode::Standard, 792, 990, 144);
+        assert_eq!(s_150dpi, Scale::ONE);
+        assert_eq!(s_150dpi.factor(), 1.0);
+
+        // 3. Ridimensionamento proporzionale 1.5x e 0.75x a 96 DPI
+        let s_1_5x = calculate_scale_from_client_size(ViewMode::Standard, 792, 990, 96);
+        assert_eq!(s_1_5x, Scale::new(1.5));
+        assert_eq!(s_1_5x.factor(), 1.5);
+
+        let s_0_75x = calculate_scale_from_client_size(ViewMode::Standard, 396, 495, 96);
+        assert_eq!(s_0_75x, Scale::new(0.75));
+        assert_eq!(s_0_75x.factor(), 0.75);
+
+        // 4. Aspetto bloccato: se la larghezza cresce più dell'altezza (es. 1000x660),
+        // la scala è vincolata dall'altezza (min = 1.0)
+        let s_locked_w = calculate_scale_from_client_size(ViewMode::Standard, 1000, 660, 96);
+        assert_eq!(s_locked_w, Scale::ONE);
+
+        // Se l'altezza cresce più della larghezza (es. 528x1200),
+        // la scala è vincolata dalla larghezza (min = 1.0)
+        let s_locked_h = calculate_scale_from_client_size(ViewMode::Standard, 528, 1200, 96);
+        assert_eq!(s_locked_h, Scale::ONE);
+
+        // 5. Clamping ai limiti Scale::MIN (0.6) e Scale::MAX (2.5)
+        let s_min = calculate_scale_from_client_size(ViewMode::Standard, 100, 100, 96);
+        assert_eq!(s_min.factor(), Scale::MIN);
+
+        let s_max = calculate_scale_from_client_size(ViewMode::Standard, 5000, 5000, 96);
+        assert_eq!(s_max.factor(), Scale::MAX);
+
+        // 6. Vista Scientifica (528x780) e Programmatore (528x840)
+        assert_eq!(
+            calculate_scale_from_client_size(ViewMode::Scientific, 528, 780, 96),
+            Scale::ONE
+        );
+        assert_eq!(
+            calculate_scale_from_client_size(ViewMode::Programmer, 528, 840, 96),
+            Scale::ONE
+        );
     }
 }

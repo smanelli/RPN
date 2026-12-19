@@ -37,6 +37,7 @@ fn main() {
     let mut appearance_arg = None;
     let mut is_dark_arg = false;
     let mut dpi_info_arg = false;
+    let mut scale_arg = None;
     let args: Vec<String> = std::env::args().collect();
     let mut iter = args.into_iter().skip(1);
     while let Some(arg) = iter.next() {
@@ -80,6 +81,12 @@ fn main() {
             is_dark_arg = true;
         } else if arg == "--dpi-info" {
             dpi_info_arg = true;
+        } else if arg == "--scale" {
+            if let Some(val) = iter.next() {
+                scale_arg = val.parse::<f64>().ok();
+            }
+        } else if let Some(val) = arg.strip_prefix("--scale=") {
+            scale_arg = val.parse::<f64>().ok();
         }
     }
 
@@ -208,7 +215,16 @@ fn main() {
         prefs.appearance = prefs::AppearanceMode::from_str_lossy(app_str);
     }
 
-    let hwnd = match ui::win::create_main_window(&prefs) {
+    let scale_opt = scale_arg.or_else(|| {
+        std::env::var("RPN_SCALE")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+    });
+    let initial_scale = scale_opt
+        .map(rpn_layout::scale::Scale::new)
+        .unwrap_or(rpn_layout::scale::Scale::ONE);
+
+    let hwnd = match ui::win::create_main_window_with_scale(&prefs, initial_scale) {
         Ok(h) => h,
         Err(err) => {
             eprintln!("rpn-app-win32: inizializzazione fallita: {err}");
