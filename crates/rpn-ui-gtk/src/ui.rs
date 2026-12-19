@@ -1,6 +1,6 @@
 //! Costruzione dell'interfaccia grafica GTK4 / libadwaita e gestione degli eventi.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -648,15 +648,19 @@ pub fn update_dual_label_styled(
     update_dual_label_scaled(btn, top_text, bot_text, is_second, is_dark, Scale::ONE);
 }
 
-/// Imposta o aggiorna la visualizzazione a due righe su un pulsante specificando tema e scala (Fase 10d).
-pub fn update_dual_label_scaled(
-    btn: &gtk4::Button,
+/// Genera il markup Pango per le due righe di testo di un tasto a doppia etichetta (Fase 0.9.2).
+///
+/// La dimensione del testo NON e' inclusa nel markup: il `size` di Pango e' in punti tipografici (1/72")
+/// e a 96 dpi rendeva 21 pt come 28 px, mentre la tavola e la CSS sono in pixel (su macOS GTK lavorava
+/// a 72 dpi e tornava per caso). La misura in px la imposta esclusivamente la CSS (classi `dual-primary`
+/// e `dual-secondary`, gia' scalate da `build_css_data`).
+#[must_use]
+pub fn dual_label_markup(
     top_text: &str,
     bot_text: &str,
     is_second: bool,
     is_dark: bool,
-    scale: Scale,
-) {
+) -> (String, String) {
     let top_color = if is_second {
         DUAL_LABEL_TOP_ACTIVE.as_hex()
     } else if is_dark {
@@ -678,12 +682,21 @@ pub fn update_dual_label_scaled(
     };
 
     let top_weight = if is_second { "weight=\"bold\"" } else { "" };
-    let s = scale.factor();
-    let top_size = (FONT_SIZE_DUAL_SECONDARY as f64 * 1024.0 * s) as u32;
-    let bot_size = (FONT_SIZE_DUAL_PRIMARY as f64 * 1024.0 * s) as u32;
-    let top_markup =
-        format!("<span size=\"{top_size}\" color=\"{top_color}\" {top_weight}>{top_text}</span>");
-    let bot_markup = format!("<span size=\"{bot_size}\" color=\"{bot_color}\">{bot_text}</span>");
+    let top_markup = format!("<span color=\"{top_color}\" {top_weight}>{top_text}</span>");
+    let bot_markup = format!("<span color=\"{bot_color}\">{bot_text}</span>");
+    (top_markup, bot_markup)
+}
+
+/// Imposta o aggiorna la visualizzazione a due righe su un pulsante specificando tema e scala (Fase 10d).
+pub fn update_dual_label_scaled(
+    btn: &gtk4::Button,
+    top_text: &str,
+    bot_text: &str,
+    is_second: bool,
+    is_dark: bool,
+    _scale: Scale,
+) {
+    let (top_markup, bot_markup) = dual_label_markup(top_text, bot_text, is_second, is_dark);
 
     if let Some(child) = btn.child()
         && let Ok(vbox) = child.downcast::<gtk4::Box>()
@@ -762,6 +775,7 @@ pub struct UiWidgets {
     pub programmer_box: gtk4::Box,
     pub programmer_mid_box: gtk4::Box,
     pub root_fixed: gtk4::Fixed,
+    pub stage_scroller: gtk4::ScrolledWindow,
     pub display_box: gtk4::Box,
     pub capsule_buttons: Vec<gtk4::Button>,
     pub memory_buttons: Vec<gtk4::Button>,
@@ -788,6 +802,11 @@ pub struct AppState {
     /// giusto quando l'azione arriva da una scorciatoia di tastiera.
     pub key_buttons: RefCell<Vec<(String, gtk4::Button)>>,
     pub resize_save_timer: RefCell<Option<glib::SourceId>>,
+    /// Cornice della finestra GTK (ombre CSD + barra del titolo) fra surface e contenuto:
+    /// misurata alla prima allocazione (Fase 0.9.2).
+    pub window_chrome: Cell<(i32, i32)>,
+    /// Vero quando `window_chrome` e' stata misurata.
+    pub window_chrome_known: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -1067,6 +1086,8 @@ impl AppController {
             widgets,
             window,
             resize_save_timer: RefCell::new(None),
+            window_chrome: Cell::new((0, 0)),
+            window_chrome_known: Cell::new(false),
         }))
     }
 
@@ -1085,6 +1106,9 @@ impl AppController {
         let ctrl = self.clone();
         let source_id =
             glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                // Il timer e' scaduto: azzera l'identificatore, altrimenti il prossimo
+                // schedule_save_scale chiamerebbe remove() su una sorgente gia' morta.
+                *ctrl.0.resize_save_timer.borrow_mut() = None;
                 let s = ctrl.scale().factor();
                 crate::prefs::save_pref_scale(s);
             });
@@ -1123,10 +1147,46 @@ impl AppController {
         self.apply_layout(mode, new_scale);
     }
 
-    /// Gestisce il ridimensionamento della finestra ricalcolando la scala geometrica (Fase 10d).
-    pub fn handle_window_resize(&self, w: f64, h: f64) {
+    /// Imposta la dimensione della finestra affinche' il *contenuto* (l'area della tavola) abbia
+    /// la misura indicata, sommando la cornice GTK misurata (Fase 0.9.2).
+    pub fn set_window_content_size(&self, content_w: i32, content_h: i32) {
+        let (cw, ch) = self.0.window_chrome.get();
+        let (win_w, win_h) =
+            crate::placement::window_size_with_chrome(content_w, content_h, cw, ch);
+        self.0.window.set_default_size(win_w, win_h);
+    }
+
+    /// Riceve la dimensione allocata del contenuto e ricalcola la scala geometrica (Fase 0.9.2).
+    ///
+    /// La misura e' quella del contenuto (sotto la barra del titolo), non della surface:
+    /// la surface comprende ombre CSD e barra del titolo.
+    pub fn handle_content_resize(&self, w: i32, h: i32) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        if !self.0.window_chrome_known.get()
+            && let Some(surface) = self.0.window.surface()
+        {
+            let cw = surface.width() - w;
+            let ch = surface.height() - h;
+            if cw >= 0 && ch >= 0 {
+                self.0.window_chrome.set((cw, ch));
+                self.0.window_chrome_known.set(true);
+                let mode = *self.0.view_mode.borrow();
+                let (min_win_w, min_win_h) =
+                    crate::placement::min_window_size_with_chrome(mode, cw, ch);
+                self.0.window.set_size_request(min_win_w, min_win_h);
+                let s = *self.0.scale.borrow();
+                let tw = s.apply(mode.window_width()) as i32;
+                let th = s.apply(mode.window_height()) as i32;
+                if (tw, th) != (w, h) {
+                    self.set_window_content_size(tw, th);
+                    return;
+                }
+            }
+        }
         let mode = *self.0.view_mode.borrow();
-        let s = scale_for_content_size_and_mode(mode, w, h);
+        let s = scale_for_content_size_and_mode(mode, w as f64, h as f64);
         self.set_scale(s);
         self.schedule_save_scale();
     }
@@ -1467,8 +1527,11 @@ impl AppController {
         let min_w = (Scale::new(Scale::MIN).apply(new_mode.window_width())) as i32;
         let min_h = (Scale::new(Scale::MIN).apply(new_mode.window_height())) as i32;
 
-        self.0.window.set_default_size(target_w, target_h);
-        self.0.window.set_size_request(min_w, min_h);
+        let (chrome_w, chrome_h) = self.0.window_chrome.get();
+        self.set_window_content_size(target_w, target_h);
+        let (min_win_w, min_win_h) =
+            crate::placement::min_window_size_with_chrome(new_mode, chrome_w, chrome_h);
+        self.0.window.set_size_request(min_win_w, min_win_h);
         self.0.widgets.root_fixed.set_size_request(min_w, min_h);
 
         // 3. Fascia display (y e altezze scalate da rpn_layout)
@@ -2240,6 +2303,14 @@ pub fn build_ui(
 
     let root_fixed = gtk4::Fixed::new();
     root_fixed.add_css_class("main-container");
+    // Contenitore senza minimo (Fase 0.9.2): lo ScrolledWindow con policy EXTERNAL non
+    // propaga la misura dei figli (minimo 0) e alloca il contenuto all'area visibile della
+    // finestra, che e' la misura da cui si calcola la scala. Il GtkFixed da solo riportava come
+    // minimo l'estensione dei figli scalati: la finestra cresceva a ogni giro e non si poteva
+    // rimpicciolire.
+    let stage_scroller = gtk4::ScrolledWindow::new();
+    stage_scroller.set_policy(gtk4::PolicyType::External, gtk4::PolicyType::External);
+    stage_scroller.set_child(Some(&root_fixed));
     root_fixed.set_size_request(min_w, min_h);
 
     // 1. Display e commutatori
@@ -2458,6 +2529,7 @@ pub fn build_ui(
         programmer_box: gtk4::Box::new(gtk4::Orientation::Horizontal, 0),
         programmer_mid_box: gtk4::Box::new(gtk4::Orientation::Vertical, 0),
         root_fixed: root_fixed.clone(),
+        stage_scroller: stage_scroller.clone(),
         display_box: display_box.clone(),
         capsule_buttons: Vec::new(),
         memory_buttons: Vec::new(),
@@ -2817,7 +2889,7 @@ pub fn build_ui(
         root_fixed.put(btn, 0.0, 0.0);
     }
 
-    window.set_child(Some(&root_fixed));
+    window.set_child(Some(&stage_scroller));
 
     // Configura la visualizzazione iniziale
     controller.apply_view_mode(initial_view);
@@ -2825,45 +2897,32 @@ pub fn build_ui(
         controller.set_scale(initial_scale);
     }
 
-    // Ascolta notifiche di ridimensionamento della finestra per ricalcolare la scala
-    let ctrl_for_w = controller.clone();
-    window.connect_default_width_notify(move |win| {
-        let w = if win.width() > 0 {
-            win.width() as f64
-        } else {
-            win.default_width() as f64
-        };
-        let h = if win.height() > 0 {
-            win.height() as f64
-        } else {
-            win.default_height() as f64
-        };
-        ctrl_for_w.handle_window_resize(w, h);
-    });
-
-    let ctrl_for_h = controller.clone();
-    window.connect_default_height_notify(move |win| {
-        let w = if win.width() > 0 {
-            win.width() as f64
-        } else {
-            win.default_width() as f64
-        };
-        let h = if win.height() > 0 {
-            win.height() as f64
-        } else {
-            win.default_height() as f64
-        };
-        ctrl_for_h.handle_window_resize(w, h);
-    });
-
-    let ctrl_for_realize = controller.clone();
-    window.connect_realize(move |win| {
-        if let Some(surface) = win.surface() {
-            let ctrl = ctrl_for_realize.clone();
-            surface.connect_layout(move |_surface, width, height| {
-                ctrl.handle_window_resize(width as f64, height as f64);
+    // La scala si ricalcola dalla misura del contenuto vero (Fase 0.9.2): dopo ogni configure
+    // della surface si legge l'allocazione dello scroller (area sotto la barra del titolo),
+    // non la surface che comprende ombre e barra.
+    let schedule_resize: Rc<dyn Fn()> = Rc::new({
+        let ctrl = controller.clone();
+        move || {
+            let ctrl2 = ctrl.clone();
+            glib::idle_add_local_once(move || {
+                let w = ctrl2.0.widgets.stage_scroller.width();
+                let h = ctrl2.0.widgets.stage_scroller.height();
+                ctrl2.handle_content_resize(w, h);
             });
         }
+    });
+    let schedule_for_realize = schedule_resize.clone();
+    window.connect_realize(move |win| {
+        if let Some(surface) = win.surface() {
+            let schedule = schedule_for_realize.clone();
+            surface.connect_layout(move |_surface, _width, _height| {
+                schedule();
+            });
+        }
+    });
+    let schedule_for_map = schedule_resize.clone();
+    window.connect_map(move |_win| {
+        schedule_for_map();
     });
 
     // Configura l'aspetto iniziale
@@ -3414,5 +3473,63 @@ mod tests {
                 assert!(win_w > 0.0);
             }
         }
+    }
+
+    /// Fase 0.9.2: il markup Pango per le doppie etichette scientifiche non deve contenere l'attributo `size`,
+    /// la cui interpretazione in punti tipografici a 96 dpi sovradimensionava i testi a 28 px anziche' 21 px.
+    /// La dimensione corretta e' delegata alle regole CSS per le classi `dual-primary` e `dual-secondary`.
+    #[test]
+    fn test_fase_0_9_2_dual_labels_markup_senza_size_pango_e_css_font_px() {
+        for is_second in [false, true] {
+            for is_dark in [false, true] {
+                let (top, bot) = dual_label_markup("sin", "asin", is_second, is_dark);
+                assert!(
+                    !top.contains("size="),
+                    "il markup superiore '{top}' non deve contenere size="
+                );
+                assert!(
+                    !bot.contains("size="),
+                    "il markup inferiore '{bot}' non deve contenere size="
+                );
+                assert!(top.contains("sin"));
+                assert!(bot.contains("asin"));
+                if is_second {
+                    assert!(
+                        top.contains("weight=\"bold\""),
+                        "la seconda funzione deve impostare il grassetto sull'etichetta superiore"
+                    );
+                }
+            }
+        }
+
+        // Verifica che le classi CSS dual-primary e dual-secondary ricevano le dimensioni font corrette in px
+        let css_1x = build_css_data(Scale::ONE);
+        let expected_primary_1x = format!("font-size: {:.0}px;", FONT_SIZE_DUAL_PRIMARY);
+        let expected_secondary_1x = format!("font-size: {:.0}px;", FONT_SIZE_DUAL_SECONDARY);
+        assert!(css_1x.contains(&format!(
+            "button.calc-btn.sci-btn label.dual-primary,\nbutton.calc-btn label.dual-primary {{\n    {expected_primary_1x}"
+        )));
+        assert!(css_1x.contains(&format!(
+            "button.calc-btn.sci-btn label.dual-secondary,\nbutton.calc-btn label.dual-secondary {{\n    {expected_secondary_1x}"
+        )));
+
+        let s_1_5 = Scale::new(1.5);
+        let css_1_5 = build_css_data(s_1_5);
+        let expected_primary_1_5 = format!(
+            "font-size: {:.0}px;",
+            s_1_5.apply(FONT_SIZE_DUAL_PRIMARY as f64)
+        );
+        let expected_secondary_1_5 = format!(
+            "font-size: {:.0}px;",
+            s_1_5.apply(FONT_SIZE_DUAL_SECONDARY as f64)
+        );
+        assert!(
+            css_1_5.contains(&expected_primary_1_5),
+            "dual-primary a 1.5x deve essere {expected_primary_1_5}"
+        );
+        assert!(
+            css_1_5.contains(&expected_secondary_1_5),
+            "dual-secondary a 1.5x deve essere {expected_secondary_1_5}"
+        );
     }
 }

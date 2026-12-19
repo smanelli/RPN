@@ -74,6 +74,44 @@ pub fn scale_for_content_size_and_mode(mode: ViewMode, w: f64, h: f64) -> Scale 
     Scale::new(factor)
 }
 
+/// Calcola le dimensioni complessive della finestra GTK sommando la cornice misurata (surface − contenuto)
+/// alle dimensioni richieste per il contenuto (Fase 0.9.2).
+#[allow(dead_code)]
+#[inline]
+#[must_use]
+pub fn window_size_with_chrome(
+    content_w: i32,
+    content_h: i32,
+    chrome_w: i32,
+    chrome_h: i32,
+) -> (i32, i32) {
+    (content_w + chrome_w, content_h + chrome_h)
+}
+
+/// Ricava le dimensioni del contenuto della finestra GTK sottraendo la cornice dalla surface (Fase 0.9.2).
+#[allow(dead_code)]
+#[inline]
+#[must_use]
+pub fn content_size_from_surface(
+    surface_w: i32,
+    surface_h: i32,
+    chrome_w: i32,
+    chrome_h: i32,
+) -> (i32, i32) {
+    (surface_w - chrome_w, surface_h - chrome_h)
+}
+
+/// Calcola le dimensioni minime della finestra GTK per la vista indicata, sommando la cornice alle
+/// dimensioni minime ammesse (`Scale::MIN`, Fase 0.9.2).
+#[allow(dead_code)]
+#[must_use]
+pub fn min_window_size_with_chrome(mode: ViewMode, chrome_w: i32, chrome_h: i32) -> (i32, i32) {
+    let min_scale = Scale::new(Scale::MIN);
+    let min_w = min_scale.apply(mode.window_width()) as i32;
+    let min_h = min_scale.apply(mode.window_height()) as i32;
+    (min_w + chrome_w, min_h + chrome_h)
+}
+
 /// Converte la specifica di un pulsante (con origine in basso a sinistra)
 /// nel corrispondente `Rect` GTK (con origine in alto a sinistra).
 ///
@@ -686,6 +724,92 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Fase 0.9.2: calcolo della dimensione della finestra GTK con la cornice (surface − contenuto).
+    ///
+    /// Verifica che:
+    /// 1. Sommare la cornice al contenuto atteso produca la corretta dimensione della finestra;
+    /// 2. Sottrarre la cornice dalla surface restituisca esattamente l'area del contenuto;
+    /// 3. Il calcolo della scala sul solo contenuto produca Scale::ONE (528×660), mentre
+    ///    il calcolo errato sulla surface (difetto 0.9.0) avrebbe gonfiato la scala innescando il loop;
+    /// 4. Il calcolo funzioni coerentemente per tutte le viste e per tutte le scale.
+    #[test]
+    fn test_fase_0_9_2_cornice_e_dimensione_contenuto() {
+        // Cornice tipica CSD (barra del titolo di 47 px, ombre laterali di 10 px per lato)
+        let chrome_w = 20;
+        let chrome_h = 67;
+
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            for scale in [Scale::ONE, Scale::new(1.5), Scale::new(0.75)] {
+                let content_w = scale.apply(mode.window_width()) as i32;
+                let content_h = scale.apply(mode.window_height()) as i32;
+
+                let (win_w, win_h) =
+                    window_size_with_chrome(content_w, content_h, chrome_w, chrome_h);
+                assert_eq!(win_w, content_w + chrome_w);
+                assert_eq!(win_h, content_h + chrome_h);
+
+                let (rec_w, rec_h) = content_size_from_surface(win_w, win_h, chrome_w, chrome_h);
+                assert_eq!(rec_w, content_w);
+                assert_eq!(rec_h, content_h);
+
+                // La scala calcolata dal contenuto coincide con la scala impostata
+                let s_content = scale_for_content_size_and_mode(mode, rec_w as f64, rec_h as f64);
+                assert!(
+                    (s_content.factor() - scale.factor()).abs() < 1e-4,
+                    "In vista {mode:?} a scala {:?}: atteso {}, ottenuto {}",
+                    scale.factor(),
+                    scale.factor(),
+                    s_content.factor()
+                );
+
+                // La scala calcolata sulla surface (con la cornice inclusa) sarebbe > scala (difetto 0.9.0)
+                let s_surface = scale_for_content_size_and_mode(mode, win_w as f64, win_h as f64);
+                assert!(
+                    s_surface.factor() > scale.factor(),
+                    "In vista {mode:?}: la surface ({win_w}x{win_h}) deve produrre scala maggiore del contenuto ({content_w}x{content_h})"
+                );
+            }
+        }
+    }
+
+    /// Fase 0.9.2: le dimensioni minime richieste per la finestra GTK includono la cornice
+    /// e garantiscono che il contenuto non scenda mai sotto Scale::MIN.
+    #[test]
+    fn test_fase_0_9_2_min_window_size_con_cornice() {
+        let chrome_w = 16;
+        let chrome_h = 47;
+        let min_scale = Scale::new(Scale::MIN);
+
+        for mode in [
+            ViewMode::Standard,
+            ViewMode::Scientific,
+            ViewMode::Programmer,
+        ] {
+            let (min_w, min_h) = min_window_size_with_chrome(mode, chrome_w, chrome_h);
+            let expected_min_w = min_scale.apply(mode.window_width()) as i32 + chrome_w;
+            let expected_min_h = min_scale.apply(mode.window_height()) as i32 + chrome_h;
+
+            assert_eq!(min_w, expected_min_w);
+            assert_eq!(min_h, expected_min_h);
+
+            // Sottraendo la cornice, il contenuto minimo resta esattamente pari a Scale::MIN
+            let (content_min_w, content_min_h) =
+                content_size_from_surface(min_w, min_h, chrome_w, chrome_h);
+            let s_min =
+                scale_for_content_size_and_mode(mode, content_min_w as f64, content_min_h as f64);
+            assert!(
+                (s_min.factor() - Scale::MIN).abs() < 1e-4,
+                "In vista {mode:?}: la scala minima deve essere {}, ottenuto {}",
+                Scale::MIN,
+                s_min.factor()
+            );
         }
     }
 }

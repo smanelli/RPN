@@ -186,7 +186,7 @@ fn main() {
             controller.set_scale(initial_scale);
             let w = initial_scale.apply(initial_view.window_width()) as i32;
             let h = initial_scale.apply(initial_view.window_height()) as i32;
-            window.set_default_size(w, h);
+            controller.set_window_content_size(w, h);
         }
         window.present();
 
