@@ -31,3 +31,8 @@ rpn-prefs = { path = "crates/rpn-prefs" }
 lto = true
 codegen-units = 1
 strip = true
+# Niente tabelle di unwinding nei binari: un panic chiude il processo, come gia' succedeva
+# in pratica (nessuno cattura i panic). Riduce la dimensione e libera i registri.
+# I test girano col profilo di default; `cargo test --release` li costruisce comunque con
+# unwinding, quindi questa riga non li tocca (regola di Cargo per i target di test).
+panic = "abort"

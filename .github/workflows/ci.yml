@@ -66,6 +66,15 @@ jobs:
         run: cargo test -p rpn-core -p rpn-cli -p rpn-catalog -p rpn-layout -p rpn-prefs -p rpn-ui-win32
       - name: Compilazione binario Windows (release)
         run: cargo build --release -p rpn-ui-win32
+      - name: Verifica che l'eseguibile non dipenda da VCRUNTIME140.dll
+        # +crt-static in .cargo/config.toml: la dipendenza esterna al runtime MSVC sparisce.
+        # Il controllo sta qui perché la configurazione potrebbe sparire senza che il resto se ne accorga.
+        run: |
+          set -euo pipefail
+          if grep -aq 'VCRUNTIME140' target/release/rpn-app-win32.exe; then
+            echo "ERRORE: rpn-app-win32.exe importa ancora VCRUNTIME140.dll"; exit 1
+          fi
+          echo "OK: rpn-app-win32.exe non dipende da VCRUNTIME140.dll"
       - name: Verifica consapevolezza DPI (la finestra non deve essere unaware)
         # `--dpi-info` esce con codice 1 se la consapevolezza DPI e' 0 (PROCESS_DPI_UNAWARE):
         # il verdetto lo da' l'applicazione, non un'asserzione scritta qui. Se un giorno la

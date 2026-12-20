@@ -98,6 +98,17 @@ jobs:
           ./target/release/rpn-app-win32.exe --view=standard --dump-png=target/ci-dump-win32.png
           test -s target/ci-dump-win32.png
           ./target/release/rpn-app-win32.exe --verify-png=target/ci-dump-win32.png
+      - name: Verifica che i binari Windows non dipendano da VCRUNTIME140.dll
+        # +crt-static in .cargo/config.toml: niente VC++ Redistributable da installare.
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          for f in target/release/rpn-app-win32.exe target/release/rpn.exe; do
+            if grep -aq 'VCRUNTIME140' "$f"; then
+              echo "ERRORE: $f importa ancora VCRUNTIME140.dll"; exit 1
+            fi
+            echo "OK: $f non dipende da VCRUNTIME140.dll"
+          done
       - name: Pacchetto Windows della UI Win32
         if: runner.os == 'Windows'
         run: |

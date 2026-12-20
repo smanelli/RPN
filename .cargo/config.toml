@@ -1,0 +1,9 @@
+# Configurazione Cargo valida su tutte le macchine e per tutti i target.
+#
+# Windows (MSVC): la libreria C va collegata staticamente.
+# Senza questa riga rpn-app-win32.exe (e rpn.exe) importano VCRUNTIME140.dll, che arriva
+# col VC++ Redistributable e su un Windows pulito puo' mancare: l'app si rifiuterebbe di
+# partire con "VCRUNTIME140.dll non trovato". Con +crt-static l'eseguibile dipende solo
+# dalle DLL di sistema (KERNEL32, user32, gdi32, dwmapi, ...), presente su ogni Windows.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
