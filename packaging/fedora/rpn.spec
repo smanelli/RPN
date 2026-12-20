@@ -6,7 +6,7 @@
 %global debug_package %{nil}
 
 Name:           rpn
-Version:        0.9.6
+Version:        0.10.0
 Release:        1%{?dist}
 Summary:        Calcolatrice RPN con interfaccia grafica GTK4 e riga di comando
 License:        MIT
@@ -45,5 +45,7 @@ install -Dm644 packaging/common/rpn.svg     %{buildroot}%{_datadir}/icons/hicolo
 %license LICENSE
 
 %changelog
+* Sun Dec 20 2026 Stefano Manelli <smanelli@gmail.com> - 0.10.0-1
+- Pacchetti .deb e .rpm nella release
 * Sun Dec 20 2026 Stefano Manelli <smanelli@gmail.com> - 0.9.6-1
 - Ricetta iniziale
