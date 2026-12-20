@@ -35,7 +35,7 @@ package() {
   cd "RPN-$pkgver"
   install -Dm755 target/release/rpn          "$pkgdir/usr/bin/rpn"
   install -Dm755 target/release/rpn-app-gtk  "$pkgdir/usr/bin/rpn-app-gtk"
-  install -Dm644 packaging/arch/rpn.desktop  "$pkgdir/usr/share/applications/rpn.desktop"
-  install -Dm644 packaging/arch/rpn.svg      "$pkgdir/usr/share/icons/hicolor/scalable/apps/rpn.svg"
+  install -Dm644 packaging/common/rpn.desktop "$pkgdir/usr/share/applications/rpn.desktop"
+  install -Dm644 packaging/common/rpn.svg     "$pkgdir/usr/share/icons/hicolor/scalable/apps/rpn.svg"
   install -Dm644 LICENSE                     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

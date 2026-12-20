@@ -198,6 +198,110 @@ jobs:
           path: ./*.pkg.tar.*
           if-no-files-found: error
 
+  # Pacchetto Debian/Ubuntu. Si compila qui sul runner (x86_64 nativo, Ubuntu 24.04 come la
+  # release) e si confeziona con lo stesso script che si può lanciare in locale
+  # (`packaging/debian/build.sh`). Le dipendenze nel control sono libgtk-4-1 e libadwaita-1-0:
+  # il pacchetto le chiede al gestore dei pacchetti, non le porta dentro.
+  deb:
+    name: pacchetto Debian/Ubuntu
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Librerie GTK4 per la compilazione
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev xvfb
+      - name: Costruisci il pacchetto .deb
+        run: bash packaging/debian/build.sh
+      - name: Contenuto del pacchetto
+        run: |
+          set -euo pipefail
+          deb=$(ls dist/rpn_*.deb | head -1)
+          echo "$deb"
+          dpkg-deb -I "$deb"
+          mapfile -t entries < <(dpkg-deb -c "$deb" | awk '{print $6}' | grep -v '/$')
+          printf '%s\n' "${entries[@]}" | sort
+          for f in ./usr/bin/rpn ./usr/bin/rpn-app-gtk ./usr/share/applications/rpn.desktop \
+                   ./usr/share/icons/hicolor/scalable/apps/rpn.svg; do
+            presente=0
+            for e in "${entries[@]}"; do
+              if [ "$e" = "$f" ]; then presente=1; break; fi
+            done
+            [ "$presente" = 1 ] || { echo "MANCA nel pacchetto: $f"; exit 1; }
+          done
+      - name: Installa il pacchetto e usa CLI e UI installate
+        # Non basta che il .deb esista: si installa con apt (che risolve le dipendenze dai
+        # repo Ubuntu, come farebbe chi lo scarica) e si eseguono i binari installati.
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./dist/rpn_*.deb
+          test "$(command -v rpn)" = "/usr/bin/rpn"
+          test "$(command -v rpn-app-gtk)" = "/usr/bin/rpn-app-gtk"
+          rpn -e '3 4 +' | grep -qx 7
+          expected=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          rpn --version | grep -qx "rpn $expected"
+          xvfb-run -a env GSK_RENDERER=cairo RPN_DUMP_PNG="$PWD/ci-deb-dump.png" timeout 60 rpn-app-gtk
+          test -s ci-deb-dump.png
+          size=$(stat -c%s ci-deb-dump.png)
+          echo "dump UI GTK dal pacchetto deb: $size byte"
+          test "$size" -gt 2000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RPN-deb-package
+          path: dist/rpn_*.deb
+          if-no-files-found: error
+
+  # Pacchetto Fedora. Come per Arch la ricetta (rpn.spec) viene eseguita per davvero dentro
+  # un container fedora:latest: compila dal tarball dell'albero e installa con rpm. Poi il
+  # pacchetto prodotto viene installato in un container pulito e i binari eseguiti.
+  rpm:
+    name: pacchetto Fedora
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Costruisci il pacchetto dentro un container Fedora
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/pkg" -w /pkg fedora:latest bash -eu -c '
+            dnf install -y rpm-build cargo rust gtk4-devel libadwaita-devel
+            bash packaging/fedora/build.sh
+          '
+          ls -l dist/*.rpm
+      - name: Contenuto del pacchetto
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y rpm
+          pkg=$(ls dist/rpn-*.rpm | head -1)
+          echo "$pkg"
+          mapfile -t entries < <(rpm -qlp "$pkg")
+          printf '%s\n' "${entries[@]}" | sort
+          for f in /usr/bin/rpn /usr/bin/rpn-app-gtk /usr/share/applications/rpn.desktop \
+                   /usr/share/icons/hicolor/scalable/apps/rpn.svg; do
+            presente=0
+            for e in "${entries[@]}"; do
+              if [ "$e" = "$f" ]; then presente=1; break; fi
+            done
+            [ "$presente" = 1 ] || { echo "MANCA nel pacchetto: $f"; exit 1; }
+          done
+      - name: Installa il pacchetto in un Fedora pulito e usa CLI e UI installate
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD:/pkg" -w /pkg fedora:latest bash -eu -c '
+            dnf install -y /pkg/dist/rpn-*.rpm xorg-x11-server-Xvfb dejavu-sans-fonts
+            test "$(command -v rpn)" = "/usr/bin/rpn"
+            rpn -e "3 4 +" | grep -qx 7
+            rpn --version
+            xvfb-run -a env GSK_RENDERER=cairo RPN_DUMP_PNG=/pkg/ci-rpm-dump.png timeout 60 rpn-app-gtk
+          '
+          size=$(stat -c%s ci-rpm-dump.png)
+          echo "dump UI GTK dal pacchetto rpm: $size byte"
+          test "$size" -gt 2000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RPN-rpm-package
+          path: dist/*.rpm
+          if-no-files-found: error
+
   # La pubblicazione è un job a sé perché la matrice costruisce su tre sistemi: la release
   # si crea quando TUTTI E TRE hanno finito, con tutti e sei i pacchetti.
   #
@@ -207,8 +311,8 @@ jobs:
   # la 0.4.0 è stata pubblicata a mano con `gh release create` prima di scrivere questo job.
   publish:
     name: pubblica la release
-    # Aspetta anche il pacchetto Arch: la release si crea quando è pronto *tutto*, non a metà.
-    needs: [release, arch]
+    # Aspetta anche i pacchetti Arch, .deb e .rpm: la release si crea quando è pronto *tutto*, non a metà.
+    needs: [release, arch, deb, rpm]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
@@ -251,6 +355,10 @@ jobs:
           # prende col glob invece di scriverlo a mano — così non va aggiornato a ogni versione.
           shopt -s nullglob
           for p in pacchetti/RPN-arch-package/*.pkg.tar.*; do files+=("$p"); done
+          # Stesso discorso per .deb e .rpm: il nome lo decidono dpkg-deb e rpmbuild
+          # (rpn_0.10.0-1_amd64.deb, rpn-0.10.0-1.fc45.x86_64.rpm).
+          for p in pacchetti/RPN-deb-package/*.deb; do files+=("$p"); done
+          for p in pacchetti/RPN-rpm-package/*.rpm; do files+=("$p"); done
           shopt -u nullglob
           ls -l "${files[@]}"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

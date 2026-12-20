@@ -42,6 +42,9 @@ Dalla pagina delle [Release](https://github.com/smanelli/RPN/releases), per ogni
 | `rpn-cli-macos-arm64` | la CLI per macOS |
 | `rpn-cli-linux-x86_64` | la CLI per Linux |
 | `rpn-cli-windows-x86_64.exe` | la CLI per Windows |
+| `rpn-<ver>-1-x86_64.pkg.tar.zst` | il pacchetto Arch Linux |
+| `rpn_<ver>-1_amd64.deb` | il pacchetto Debian / Ubuntu |
+| `rpn-<ver>-1.fcNN.x86_64.rpm` | il pacchetto Fedora |
 
 Gli eseguibili **non sono ancora firmati**: Windows mostrerà l'avviso di SmartScreen («Ulteriori informazioni» →
 «Esegui comunque») e macOS chiederà conferma per un'app non identificata. È la conseguenza normale di
@@ -59,8 +62,34 @@ makepkg -si          # compila, impacchetta e installa
 ```
 
 Installa **due binari** — `rpn-app-gtk` (l'interfaccia) e `rpn` (la CLI) — più la voce di menu e l'icona.
-Dipendenze: `gtk4` e `libadwaita`. È il primo pacchetto per un gestore di pacchetti; gli altri verranno dopo,
-e ognuno nascerà **dalla stessa sorgente del tag**, non da binari ripacchettizzati.
+Dipendenze: `gtk4` e `libadwaita`. Ogni pacchetto nasce **dalla stessa sorgente del tag**, non da binari
+ripacchettizzati.
+
+## Installare su Debian / Ubuntu
+
+Il pacchetto `.deb` è fra i file della release; le dipendenze (`libgtk-4-1`, `libadwaita-1-0`) le
+risolve il gestore dei pacchetti:
+
+```bash
+sudo apt install ./rpn_<ver>-1_amd64.deb
+```
+
+Si costruisce dal repository con:
+
+```bash
+bash packaging/debian/build.sh     # produce dist/rpn_<ver>-1_<arch>.deb
+```
+
+## Installare su Fedora
+
+Il pacchetto `.rpm` è fra i file della release:
+
+```bash
+sudo dnf install ./rpn-<ver>-1.fcNN.x86_64.rpm
+```
+
+La ricetta è `packaging/fedora/rpn.spec`; si costruisce in un sistema Fedora con
+`bash packaging/fedora/build.sh` (servono `rpm-build cargo rust gtk4-devel libadwaita-devel`).
 
 ## Costruire dai sorgenti
 
