@@ -290,7 +290,9 @@ jobs:
           docker run --rm -v "$PWD:/pkg" -w /pkg fedora:latest bash -eu -x -c '
             dnf install -y /pkg/dist/rpn-*.rpm xorg-x11-server-Xvfb dejavu-sans-fonts
             ls -l /usr/bin/rpn /usr/bin/rpn-app-gtk
-            test "$(command -v rpn)" = "/usr/bin/rpn"
+            # Niente confronto fra `command -v rpn` e /usr/bin/rpn: su Fedora 45 le directory
+            # sono fuse (usrmerge) e `command -v` restituisce /usr/sbin/rpn per lo stesso file.
+            test -x /usr/bin/rpn
             echo "versione: $(rpn --version)"
             out=$(rpn -e "3 4 +")
             echo "3 4 + -> $out"
